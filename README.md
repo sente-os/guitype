@@ -53,7 +53,13 @@ let counter () =
 let () =
   Eio_main.run @@ fun _env ->
   App.main ~id:"application/x-vnd.example-counter"
-    ~about:{ name = "Counter"; version = "0.1"; copyright = "© 2026 Me" }
+    ~about:{
+      name = "Counter";
+      version = "0.1";
+      description = "A button that counts its clicks.";
+      maker = "Me";
+      since = 2026;
+    }
     counter
 ```
 

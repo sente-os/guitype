@@ -35,7 +35,7 @@ type step =
 type path = step list
 type cut = End | Middle
 type align = Left | Center | Right
-type face = Regular | Italic | Fixed
+type face = System.face = Regular | Italic | Fixed
 
 type text = {
   text : string;
@@ -132,12 +132,10 @@ let text ?(align : align = Left) ?(bold = false) ?(face = Regular) ?within ?(cut
     at text =
   Shape (Text { text; at; align; color; size; bold; within; cut; face })
 
-external font_size : unit -> float = "gui_font_size"
-
-external native_text_width : string -> float -> bool -> face -> float = "gui_text_width"
+let font_size = System.font_size
 
 let text_width ?(bold = false) ?(face = Regular) ~size text =
-  native_text_width text size bold face
+  System.text_width text size bold face
 
 let centered { left; top; right; bottom } ~width ~height =
   let left = left +. ((right -. left -. width) /. 2.) in

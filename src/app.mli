@@ -1,4 +1,10 @@
-type about = { name : string; version : string; copyright : string }
+type about = {
+  name : string;
+  version : string;
+  description : string;
+  maker : string;
+  since : int;
+}
 
 type error = [ `Toolkit of [ `Unavailable | `Unsupported ] ]
 

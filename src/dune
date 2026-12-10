@@ -2,7 +2,7 @@
  (name guitype)
  (public_name guitype)
  (libraries eio eio.unix mtime ptime unix)
- (private_modules native ui time_edit)
+ (private_modules native system time_edit toolkit ui wording)
  (foreign_archives guitype_toolkit)
  (c_library_flags
   (:include link_flags.sexp)))
@@ -22,7 +22,17 @@
  (enabled_if
   (<> %{system} beos))
  (language c)
- (names elsewhere_stubs))
+ (names no_toolkit))
+
+(copy_files#
+ (enabled_if
+  (= %{system} beos))
+ (files haiku/*.ml))
+
+(copy_files#
+ (enabled_if
+  (<> %{system} beos))
+ (files elsewhere/*.ml))
 
 (rule
  (enabled_if

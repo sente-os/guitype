@@ -48,6 +48,7 @@
 #include <TranslationUtils.h>
 #include <TextView.h>
 #include <Window.h>
+#include <private/interface/AboutWindow.h>
 #include <private/interface/ColumnListView.h>
 #include <private/interface/ColumnTypes.h>
 #include <NodeMonitor.h>
@@ -65,6 +66,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <errno.h>
+#include <stdio.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -326,7 +329,8 @@ status_t app_status = B_ERROR;
 std::string app_signature;
 bool stopping = false;
 
-std::string app_name, app_version, app_copyright;
+std::string app_name, app_version, app_description, app_maker;
+int32 app_since = 0;
 
 int32 main_window = -1;
 const char* const kFrameField = "main window frame";
@@ -341,19 +345,40 @@ status_t read_settings(BMessage* settings) {
   if (!settings_path(&path)) return B_ERROR;
   BFile file(path.Path(), B_READ_ONLY);
   status_t status = file.InitCheck();
-  return status == B_OK ? settings->Unflatten(&file) : status;
+  if (status != B_OK) return status;
+  off_t size;
+  status = file.GetSize(&size);
+  if (status != B_OK) return status;
+  return size == 0 ? B_ENTRY_NOT_FOUND : settings->Unflatten(&file);
+}
+
+status_t flatten_whole(const BMessage& message, BFile* file) {
+  status_t status = message.Flatten(file);
+  if (status != B_OK) return status;
+  off_t size;
+  status = file->GetSize(&size);
+  if (status != B_OK) return status;
+  return size == message.FlattenedSize() ? B_OK : B_DEVICE_FULL;
 }
 
 template <typename F>
 status_t write_setting(F change) {
   BMessage settings;
-  if (read_settings(&settings) != B_OK) settings.MakeEmpty();
+  status_t status = read_settings(&settings);
+  if (status != B_OK && status != B_ENTRY_NOT_FOUND) return status;
   change(&settings);
   BPath path;
   if (!settings_path(&path)) return B_ERROR;
-  BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-  status_t status = file.InitCheck();
-  return status == B_OK ? settings.Flatten(&file) : status;
+  const std::string fresh = std::string(path.Path()) + ".new";
+  {
+    BFile file(fresh.c_str(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+    status = file.InitCheck();
+    if (status != B_OK) return status;
+    status = flatten_whole(settings, &file);
+  }
+  if (status == B_OK && rename(fresh.c_str(), path.Path()) != 0) status = errno;
+  if (status != B_OK) unlink(fresh.c_str());
+  return status;
 }
 
 value written(status_t status) {
@@ -541,14 +566,13 @@ class App : public BApplication {
   }
 
   void AboutRequested() override {
-    BString text;
-    text.SetToFormat("%s\nVersion %s\n\n%s", app_name.c_str(), app_version.c_str(),
-                     app_copyright.c_str());
-    BString title;
-    title.SetToFormat("About %s", app_name.c_str());
-    BAlert* alert = new BAlert(title.String(), text.String(), "OK");
-    alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-    alert->Go(nullptr);
+    BAboutWindow* window = new BAboutWindow(app_name.c_str(), app_signature.c_str());
+    window->SetVersion(("Version " + app_version).c_str());
+    window->AddDescription(app_description.c_str());
+    const char* authors[] = {app_maker.c_str(), nullptr};
+    window->AddAuthors(authors);
+    window->AddCopyright(app_since, app_maker.c_str());
+    window->Show();
   }
 
   bool QuitRequested() override {
@@ -4621,15 +4645,17 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
 
 extern "C" {
 
-value gui_start(value fd, value signature, value name, value version, value copyright) {
-  CAMLparam5(fd, signature, name, version, copyright);
+value gui_start(value fd, value signature, value about) {
+  CAMLparam3(fd, signature, about);
   if (app_thread >= 0) caml_invalid_argument("Guitype.App.run: already running");
   wake_fd = Int_val(fd);
   fcntl(wake_fd, F_SETFL, fcntl(wake_fd, F_GETFL) | O_NONBLOCK);
   app_signature = String_val(signature);
-  app_name = String_val(name);
-  app_version = String_val(version);
-  app_copyright = String_val(copyright);
+  app_name = String_val(Field(about, 0));
+  app_version = String_val(Field(about, 1));
+  app_description = String_val(Field(about, 2));
+  app_maker = String_val(Field(about, 3));
+  app_since = Int_val(Field(about, 4));
   main_window = -1;
   stopping = false;
   app_ready = create_sem(0, "gui ready");

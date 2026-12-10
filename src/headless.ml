@@ -56,7 +56,7 @@ let key_name : Native.key -> string = function
 
 let shortcut_name : Native.shortcut -> string = function
   | Escape -> "Escape"
-  | Command key -> "Alt+" ^ key_name key
+  | Command key -> Wording.command (key_name key)
 
 let side_line : Native.side_line -> string = function
   | Side_heading text -> "[" ^ text ^ "]"
@@ -132,7 +132,7 @@ let apply t (op : Native.op) =
   | Tool_button_create (id, arrow) ->
       add id
         (node
-           ~text:(match arrow with 0 -> "Back" | 1 -> "Forward" | _ -> "Up")
+           ~text:(Native.arrow_name arrow)
            "button")
   | Set_toolbar (id, bar) -> put id 0 bar
   | Add_shortcut (_, shortcut, id) ->
@@ -513,10 +513,21 @@ let choose_files t files =
          if String.equal n.kind "panel" then Some (Native.Chosen (id, files))
          else None))
 
+let kept () : System.settings =
+  let flags = Hashtbl.create 8 and texts = Hashtbl.create 8 in
+  let read kept name default = Option.value (Hashtbl.find_opt kept name) ~default in
+  let write kept name value = Ok (Hashtbl.replace kept name value) in
+  {
+    flag = read flags;
+    set_flag = write flags;
+    text = read texts;
+    set_text = write texts;
+  }
+
 let run app f =
   Eio.Switch.run @@ fun sw ->
   let applied = ref (fun (_ : Native.op) -> ()) in
-  Ui.within ~sw ~apply:(List.iter (fun op -> !applied op)) @@ fun ui ->
+  Ui.within ~sw ~apply:(List.iter (fun op -> !applied op)) ~settings:(kept ()) @@ fun ui ->
   let t = { ui; nodes = Ids.empty; shortcuts = []; unsized = []; unread = [] } in
   applied := apply t;
   let dispose =

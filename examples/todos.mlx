@@ -46,5 +46,11 @@ let todos () =
 let () =
   Eio_main.run @@ fun _env ->
   App.main ~id:"application/x-vnd.sente-todos"
-    ~about:{ name = "Todos"; version = "0.1"; copyright = "© 2026 Sente" }
+    ~about:{
+        name = "Todos";
+        version = "0.1";
+        description = "What there is to do.";
+        maker = "Sente";
+        since = 2026;
+      }
       todos

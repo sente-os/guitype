@@ -1,11 +1,17 @@
-type about = { name : string; version : string; copyright : string }
+type about = Native.about = {
+  name : string;
+  version : string;
+  description : string;
+  maker : string;
+  since : int;
+}
 type error = [ `Toolkit of [ `Unavailable | `Unsupported ] ]
 type frame = { left : float; top : float; right : float; bottom : float }
 
 let error_to_string = function
   | `Toolkit `Unavailable ->
       "the native toolkit could not start: no display server for this program"
-  | `Toolkit `Unsupported -> "guitype programs run only on Haiku and air/OS"
+  | `Toolkit `Unsupported -> "guitype programs run only on " ^ Wording.systems
 
 let wake_buffer_size = 64
 
@@ -22,7 +28,7 @@ let fork f =
 let rec read_events ~wake ui buffer =
   Eio_unix.await_readable wake;
   ignore (Unix.read wake buffer 0 wake_buffer_size : int);
-  List.iter (Ui.dispatch ui) (Native.poll ());
+  List.iter (Ui.dispatch ui) (Toolkit.poll ());
   read_events ~wake ui buffer
 
 let rec apply_changes (ui : Ui.t) =
@@ -45,7 +51,7 @@ let quit () = (Ui.current ()).quit ()
 
 let serve ~wake app =
   Eio.Switch.run @@ fun sw ->
-  Ui.within ~sw ~apply:Native.apply @@ fun ui ->
+  Ui.within ~sw ~apply:Toolkit.apply ~settings:System.settings @@ fun ui ->
   let quitting, quit = Eio.Promise.create () in
   ui.quit <- (fun () -> ignore (Eio.Promise.try_resolve quit () : bool));
   let dispose =
@@ -67,12 +73,12 @@ let run ~id ~about app =
       Unix.close wake;
       Unix.close signal)
     (fun () ->
-      match Native.start signal id about.name about.version about.copyright with
+      match Toolkit.start signal id about with
       | Unavailable -> Error (`Toolkit `Unavailable)
       | Unsupported -> Error (`Toolkit `Unsupported)
       | Already_running -> Ok ()
       | Started ->
-          Fun.protect ~finally:Native.stop (fun () ->
+          Fun.protect ~finally:Toolkit.stop (fun () ->
               serve ~wake app;
               Ok ()))
 

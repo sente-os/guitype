@@ -1,16 +1,10 @@
-external date_raw : int64 -> string = "gui_locale_date"
+let date t = System.date (Int64.of_float (Float.round (Ptime.to_float_s t)))
 
-let date t = date_raw (Int64.of_float (Float.round (Ptime.to_float_s t)))
+type clock = System.clock = System | Twelve_hours | Twenty_four_hours
 
-external first_weekday_index : unit -> int = "gui_locale_first_weekday"
-external weekday_of : int -> bool -> string = "gui_locale_weekday"
-type clock = System | Twelve_hours | Twenty_four_hours
-
-external time_of : clock -> int64 -> string = "gui_locale_time"
-external month_of : int -> int -> string = "gui_locale_month"
 
 let first_weekday () : Ptime.weekday =
-  match first_weekday_index () with
+  match System.first_weekday () with
   | 2 -> `Tue
   | 3 -> `Wed
   | 4 -> `Thu
@@ -28,12 +22,11 @@ let place : Ptime.weekday -> int = function
   | `Sat -> 6
   | `Sun -> 7
 
-let weekday day = weekday_of (place day) true
-let weekday_initial day = weekday_of (place day) false
-let time ?(clock = System) t = time_of clock (Int64.of_float (Float.round (Ptime.to_float_s t)))
+let weekday day = System.weekday (place day) true
+let weekday_initial day = System.weekday (place day) false
+let time ?(clock = System) t = System.time clock (Int64.of_float (Float.round (Ptime.to_float_s t)))
 
-let month ((year, month, _) : Ptime.date) = month_of year month
+let month ((year, month, _) : Ptime.date) = System.month year month
 
-external country_code : unit -> string = "gui_locale_country"
 
-let country () = match country_code () with "" -> None | code -> Some code
+let country () = match System.country () with "" -> None | code -> Some code
