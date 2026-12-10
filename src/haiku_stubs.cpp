@@ -2086,6 +2086,16 @@ class SideList : public BListView {
     quiet_ = false;
   }
 
+  void MouseDown(BPoint where) override {
+    int32 pressed = IndexOf(where);
+    bool again = pressed >= 0 && pressed == CurrentSelection();
+    BListView::MouseDown(where);
+    if (!again || CurrentSelection() != pressed) return;
+    Event event{kSelect, id_, {}, false};
+    event.index = pressed;
+    push(event);
+  }
+
   void SelectionChanged() override {
     BListView::SelectionChanged();
     if (quiet_) return;
@@ -2491,6 +2501,20 @@ class TextArea : public BTextView {
     SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
   }
 
+  void BecomeField() {
+    field_ = true;
+    float em = be_plain_font->Size();
+    float inset = floorf(be_control_look->DefaultLabelSpacing() / 2);
+    SetInsets(inset, inset, inset, inset);
+    font_height height;
+    be_plain_font->GetHeight(&height);
+    float line = ceilf(height.ascent + height.descent + height.leading);
+    float tall = line * 4 + inset * 2;
+    SetExplicitMinSize(BSize(em * 20, tall));
+    SetExplicitPreferredSize(BSize(em * 40, tall));
+    SetExplicitMaxSize(BSize(em * 40, tall));
+  }
+
   void AttachedToWindow() override {
     BTextView::AttachedToWindow();
     SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
@@ -2618,6 +2642,7 @@ class TextArea : public BTextView {
   }
 
   void Center() {
+    if (field_) return;
     float em = be_plain_font->Size();
     float side = std::max(em * 2, floorf((Bounds().Width() - em * kColumn) / 2));
     if (side == side_) return;
@@ -2639,6 +2664,7 @@ class TextArea : public BTextView {
 
   static constexpr float kColumn = 38;
   int32 id_;
+  bool field_ = false;
   int32 revision_ = 0;
   int32 from_ = 0, upto_ = 0;
   bool quiet_ = false, changed_ = false;
@@ -3355,7 +3381,14 @@ class Form : public BGridView {
   void Add(BView* label, BView* field) {
     BGridLayout* layout = GridLayout();
     int32 row = layout->CountRows();
-    label->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
+    auto scroll = dynamic_cast<BScrollView*>(field);
+    auto area = scroll == nullptr ? nullptr : dynamic_cast<TextArea*>(scroll->Target());
+    if (area != nullptr) {
+      scroll->SetBorder(B_FANCY_BORDER);
+      area->BecomeField();
+    }
+    label->SetExplicitAlignment(
+        BAlignment(B_ALIGN_RIGHT, area == nullptr ? B_ALIGN_MIDDLE : B_ALIGN_TOP));
     field->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_MIDDLE));
     layout->AddView(label, 0, row);
     layout->AddView(field, 1, row);
