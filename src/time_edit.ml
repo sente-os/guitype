@@ -1,19 +1,13 @@
-type part = Hour | Minute | Half
+type part = System.part = Hour | Minute | Half
 
-external written_raw : Locale.clock -> int -> string * (int * int * int) list
-  = "gui_locale_time_parts"
-
-let written clock minutes =
-  let text, parts = written_raw clock minutes in
-  ( text,
-    List.filter_map
-      (fun (part, start, stop) ->
-        match part with
-        | 0 -> Some (Hour, start, stop)
-        | 1 -> Some (Minute, start, stop)
-        | 2 -> Some (Half, start, stop)
-        | _ -> None)
-      parts )
+let written (clock : Locale.clock) minutes =
+  let clock : System.clock =
+    match clock with
+    | System -> System
+    | Twelve_hours -> Twelve_hours
+    | Twenty_four_hours -> Twenty_four_hours
+  in
+  System.time_parts clock minutes
 
 let half_day = 12 * 60
 let day = 2 * half_day

@@ -1,5 +1,8 @@
+module App = Guitype.App
 module Haiku = Guitype.Haiku
 module Program = Guitype.Program
+module Reactive = Guitype.Reactive
+module Setting = Guitype.Setting
 
 let with_file f =
   let path = Filename.temp_file "guitype" ".test" in
@@ -240,9 +243,98 @@ let name_holds () =
   check "empty, every name" {|name=="**"|} "";
   Alcotest.(check string) "any attribute" {|Game:Title=="*[sS]*"|} (Haiku.Query.holds ~attribute:"Game:Title" "s")
 
+let settings_name = "guitype-test"
+
+let settings_path =
+  Filename.concat (Haiku.Folder.find Settings) (settings_name ^ " settings")
+
+let with_app f =
+  let about = {
+      App.name = settings_name;
+      version = "0";
+      description = "A test.";
+      maker = "Guitype";
+      since = 2026;
+    } in
+  Eio_main.run @@ fun _env ->
+  match
+    App.run ~id:"application/x-vnd.guitype-test" ~about (fun () ->
+        f ();
+        App.quit ())
+  with
+  | Ok () -> ()
+  | Error e -> Alcotest.fail (App.error_to_string e)
+
+let with_settings f =
+  let remove () =
+    List.iter
+      (fun path -> if Sys.file_exists path then Sys.remove path)
+      [ settings_path; settings_path ^ ".new" ]
+  in
+  remove ();
+  Fun.protect ~finally:remove f
+
+let contents () = In_channel.with_open_bin settings_path In_channel.input_all
+
+let holding text =
+  Out_channel.with_open_bin settings_path (fun out -> output_string out text)
+
+let set name text =
+  let _, set = Setting.text name ~default:"" in
+  Result.map_error (fun (`Setting _) -> ()) (set text)
+
+let saved = Alcotest.(result unit unit)
+let frame : Haiku.Message.value = Rect (10., 20., 810., 620.)
+
+let settings_kept () =
+  with_settings @@ fun () ->
+  Alcotest.check ok "an earlier version's" (Ok ())
+    (Haiku.Message.write settings_path [ ("dark", Bool true); ("main window frame", frame) ]);
+  with_app (fun () ->
+      let dark, _ = Setting.flag "dark" ~default:false in
+      Alcotest.(check bool) "read" true (Reactive.get dark);
+      Alcotest.check saved "one more" (Ok ()) (set "name" "Ada"));
+  Alcotest.(check (result message reject))
+    "all of them"
+    (Ok [ ("dark", Haiku.Message.Bool true); ("main window frame", frame); ("name", String "Ada") ])
+    (Result.map_error (fun (`Storage _) -> ()) (Haiku.Message.read settings_path));
+  Alcotest.(check bool) "nothing beside them" false (Sys.file_exists (settings_path ^ ".new"))
+
+let settings_first () =
+  with_settings @@ fun () ->
+  with_app (fun () -> Alcotest.check saved "with no file" (Ok ()) (set "name" "Ada"));
+  holding "";
+  with_app (fun () -> Alcotest.check saved "with an empty one" (Ok ()) (set "name" "Ada"))
+
+let settings_unreadable () =
+  with_settings @@ fun () ->
+  holding "not settings";
+  with_app (fun () ->
+      Alcotest.check saved "refused" (Error ()) (set "name" "Ada"));
+  Alcotest.(check string) "as they were" "not settings" (contents ())
+
+let settings_unwritable () =
+  with_settings @@ fun () ->
+  with_app (fun () ->
+      Alcotest.check saved "written" (Ok ()) (set "name" "Ada");
+      let before = contents () in
+      let blocked = settings_path ^ ".new" in
+      Sys.mkdir blocked 0o755;
+      Fun.protect
+        ~finally:(fun () -> Sys.rmdir blocked)
+        (fun () -> Alcotest.check saved "refused" (Error ()) (set "name" "Grace"));
+      Alcotest.(check string) "as they were" before (contents ()))
+
 let () =
   Alcotest.run "haiku"
     [
+      ( "settings",
+        [
+          Alcotest.test_case "kept, with another" `Quick settings_kept;
+          Alcotest.test_case "the first" `Quick settings_first;
+          Alcotest.test_case "that cannot be read" `Quick settings_unreadable;
+          Alcotest.test_case "that cannot be written" `Quick settings_unwritable;
+        ] );
       ( "attributes",
         [
           Alcotest.test_case "each type comes back as written" `Quick round_trip;

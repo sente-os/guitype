@@ -111,3 +111,11 @@
   (with-stdout-to
    link_flags.sexp
    (echo "(-cclib -lstdc++)"))))
+
+(test
+ (package guitype)
+ (name test_elsewhere)
+ (enabled_if
+  (<> %{system} beos))
+ (modules test_elsewhere)
+ (libraries guitype alcotest eio_main ptime))

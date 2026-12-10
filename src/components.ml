@@ -222,7 +222,15 @@ module Icon = struct
     | File a, File b | Type a, Type b | Picture a, Picture b -> String.equal a b
     | (File _ | Type _ | Picture _), _ -> false
 
-  let native = function File path -> (0, path) | Type mime -> (1, mime) | Picture file -> (2, file)
+  let native : source -> Native.icon_kind * string = function
+    | File path -> (Icon_file, path)
+    | Type mime -> (Icon_type, mime)
+    | Picture file -> (Icon_picture, file)
+
+  let same_kind (a : Native.icon_kind) (b : Native.icon_kind) =
+    match (a, b) with
+    | Icon_file, Icon_file | Icon_type, Icon_type | Icon_picture, Icon_picture -> true
+    | (Icon_file | Icon_type | Icon_picture), _ -> false
 
   let place ui size source =
     let view = control ui (fun id -> Icon_create (id, size)) in
@@ -286,16 +294,16 @@ module Pixel_canvas = struct
                on_drop files ~x ~y));
         Ui.push ui (Accept_drops (view.id, drops)))
       on_drop;
-    let place what =
+    let place (what : Native.place) =
       Option.iter (fun box ->
           R.create_effect (fun () ->
               let { x; y; width; height } = R.get box in
               Ui.push ui (Set_place (view.id, what, x, y, width, height))))
     in
-    place 0 drag;
-    place 1 menu;
-    place 2 minimize;
-    place 3 resize;
+    place Drag drag;
+    place Menu menu;
+    place Minimize minimize;
+    place Resize resize;
     R.create_effect (fun () -> Ui.push ui (Set_pixel_canvas (view.id, R.get width, R.get height, R.get scale)));
     let kept = ref Ids.empty in
     R.create_effect (fun () ->
@@ -1099,7 +1107,7 @@ module Time_field = struct
   type time = { hour : int; minute : int }
   type target = Part of int | Arrow
 
-  external height : unit -> float = "gui_field_height"
+  let height = System.field_height
 
   let border = 2.
   let pad em = Float.round (em *. 0.3)
@@ -1888,7 +1896,7 @@ module Sidebar = struct
     match (a, b) with
     | Side_heading a, Side_heading b -> String.equal a b
     | Side_entry (kind_a, icon_a, a), Side_entry (kind_b, icon_b, b) ->
-        kind_a = kind_b && String.equal icon_a icon_b && String.equal a b
+        Icon.same_kind kind_a kind_b && String.equal icon_a icon_b && String.equal a b
     | (Side_heading _ | Side_entry _), _ -> false
 
   let native : _ line -> Native.side_line = function
@@ -2146,7 +2154,7 @@ module Results = struct
         let left, arrow = draw_return ~em ~right:edge ~middle:(Float.round center) muted in
         (left -. (gap *. 3.), [ arrow ])
       else if i < 9 then
-        let hint = Printf.sprintf "Alt+%d" (i + 1) in
+        let hint = Wording.command (Int.to_string (i + 1)) in
         ( edge -. Drawing.text_width ~size:em hint -. (gap *. 3.),
           [ Drawing.text ~align:Right muted ~size:em { x = edge; y = center } hint ] )
       else (edge, [])
@@ -2256,7 +2264,7 @@ module Results = struct
   let keys ~on_reveal =
     let keys =
       ("Open", "Enter")
-      :: (if Option.is_some on_reveal then [ ("Show in Tracker", "Alt+Enter") ] else [])
+      :: (if Option.is_some on_reveal then [ (Wording.show_file, Wording.command "Enter") ] else [])
     in
     Canvas.make ~width:(Const 8.)
       ~height:(Const (fun ({ em; _ } : Drawing.size) -> keys_height em /. em))
@@ -2368,24 +2376,24 @@ module Navigator = struct
     insert_all ui view children;
     view
 
-  let arrow index ?enabled ~on_click () =
+  let arrow (sign : Native.arrow) ?enabled ~on_click () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let view = control ui (fun id -> Tool_button_create (id, index)) in
+    let view = control ui (fun id -> Tool_button_create (id, sign)) in
     Ui.handle ui view.id (On_click on_click);
     bind_enabled ui view enabled;
     view
 
   module Back = struct
-    let make = arrow 0
+    let make = arrow Back
   end
 
   module Forward = struct
-    let make = arrow 1
+    let make = arrow Forward
   end
 
   module Up = struct
-    let make = arrow 2
+    let make = arrow Up
   end
 
   module Place = struct

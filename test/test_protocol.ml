@@ -67,7 +67,8 @@ let reader = function
   | "float" -> Some "Double_val"
   | "bool" -> Some "Bool_val"
   | "string" -> Some "String_val"
-  | "font" | "alignment" | "spacing" | "alert" | "picture" -> Some "Int_val"
+  | "font" | "alignment" | "spacing" | "alert" | "picture" | "icon_kind" | "arrow"
+  | "place" -> Some "Int_val"
   | _ -> None
 
 let decoded =

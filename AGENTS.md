@@ -14,7 +14,8 @@ make release VERSION=0.1.0
 ## Layout
 
 ```
-src/       guitype, and its Haiku backend in C++
+src/       guitype, and its Haiku backend in C++; system.mli and toolkit.mli
+           are what a system provides, from haiku/ or elsewhere/
 ppx/       ppx_guitype
 test/      tests; test_haiku runs on Haiku alone
 examples/  never released

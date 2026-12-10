@@ -19,6 +19,7 @@ type t = {
   showing : (unit -> unit) Queue.t;
   applied : (unit -> unit) list Queue.t;
   apply : Native.op list -> unit;
+  settings : System.settings;
   mutable quit : unit -> unit;
   sw : Eio.Switch.t;
 }
@@ -30,7 +31,7 @@ let current () =
   | Some t -> t
   | None -> invalid_arg "Guitype: views are made inside Guitype.App.run"
 
-let within ~sw ~apply f =
+let within ~sw ~apply ~settings f =
   let t =
     {
       pending = Queue.create ();
@@ -40,6 +41,7 @@ let within ~sw ~apply f =
       showing = Queue.create ();
       applied = Queue.create ();
       apply;
+      settings;
       quit = ignore;
       sw;
     }

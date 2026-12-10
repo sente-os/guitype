@@ -9,7 +9,10 @@ type alert = Info | Idea | Warning | Stop
 type key = Left_arrow | Right_arrow | Up_arrow | Down_arrow | Char of char
 type shortcut = Escape | Command of key
 
-type side_line = Side_heading of string | Side_entry of int * string * string
+type icon_kind = Icon_file | Icon_type | Icon_picture
+type arrow = Back | Forward | Up
+type place = Drag | Menu | Minimize | Resize
+type side_line = Side_heading of string | Side_entry of icon_kind * string * string
 
 type canvas_key =
   | Key_left
@@ -85,11 +88,11 @@ type op =
   | Glue_create of id
   | Grid_create of id * float
   | Icon_create of id * float
-  | Set_icon of id * int * string
+  | Set_icon of id * icon_kind * string
   | Tabs_create of id
   | Add_tab of id * string * id
   | Toolbar_create of id
-  | Tool_button_create of id * int
+  | Tool_button_create of id * arrow
   | Set_toolbar of id * id
   | Add_shortcut of id * shortcut * id
   | Focus of id
@@ -134,7 +137,7 @@ type op =
   | Skin_window_create of id * id
   | Pixel_canvas_create of id
   | Set_pixel_canvas of id * int * int * int
-  | Set_place of id * int * int * int * int * int
+  | Set_place of id * place * int * int * int * int
   | Add_picture of id * int * int * int * string
   | Drop_picture of id * int
   | Set_pixels of id * mark list
@@ -148,6 +151,8 @@ type op =
   | Set_spans of id * int * span list
   | Text_command of id * text_command
   | Set_tips of id * (Drawing.rect * string) list
+
+let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 
 let describe = function
   | Window_create (id, _, _) -> Some (Printf.sprintf "%d window" id)
@@ -170,7 +175,7 @@ let describe = function
   | Tabs_create id -> Some (Printf.sprintf "%d tabs" id)
   | Add_tab (id, label, child) -> Some (Printf.sprintf "%d tab %S %d" id label child)
   | Toolbar_create id -> Some (Printf.sprintf "%d toolbar" id)
-  | Tool_button_create (id, arrow) -> Some (Printf.sprintf "%d tool button %d" id arrow)
+  | Tool_button_create (id, arrow) -> Some (Printf.sprintf "%d tool button %s" id (arrow_name arrow))
   | Add_shortcut (_, shortcut, id) ->
       let key = function
         | Left_arrow -> "Left"
@@ -179,7 +184,7 @@ let describe = function
         | Down_arrow -> "Down"
         | Char c -> String.make 1 (Char.uppercase_ascii c)
       in
-      let name = match shortcut with Escape -> "Escape" | Command k -> "Alt+" ^ key k in
+      let name = match shortcut with Escape -> "Escape" | Command k -> Wording.command (key k) in
       Some (Printf.sprintf "%d shortcut %s" id name)
   | List_create id -> Some (Printf.sprintf "%d list" id)
   | Set_items (id, items) ->
@@ -287,10 +292,12 @@ type event =
   | Edited of id * int * string * int * int
   | Applied
 
-type started = Started | Already_running | Unavailable | Unsupported
+type about = {
+  name : string;
+  version : string;
+  description : string;
+  maker : string;
+  since : int;
+}
 
-external start :
-  Unix.file_descr -> string -> string -> string -> string -> started = "gui_start"
-external stop : unit -> unit = "gui_stop"
-external poll : unit -> event list = "gui_poll"
-external apply : op list -> unit = "gui_apply"
+type started = Started | Already_running | Unavailable | Unsupported

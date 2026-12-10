@@ -1,1 +1,1 @@
-external copy : string -> unit = "gui_clipboard_copy"
+let copy = System.copy

@@ -58,5 +58,11 @@ let () =
   let folder = match Sys.argv with [| _; folder |] -> folder | _ -> "." in
   Eio_main.run @@ fun _env ->
   App.main ~id:"application/x-vnd.sente-shelf"
-    ~about:{ name = "Shelf"; version = "0.1"; copyright = "© 2026 Sente" }
+    ~about:{
+        name = "Shelf";
+        version = "0.1";
+        description = "A shelf of covers.";
+        maker = "Sente";
+        since = 2026;
+      }
       (shelf ~folder)
