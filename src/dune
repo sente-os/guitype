@@ -1,0 +1,41 @@
+(library
+ (name guitype)
+ (public_name guitype)
+ (libraries eio eio.unix mtime ptime unix)
+ (private_modules native ui time_edit)
+ (foreign_archives guitype_toolkit)
+ (c_library_flags
+  (:include link_flags.sexp)))
+
+(foreign_library
+ (archive_name guitype_toolkit)
+ (enabled_if
+  (= %{system} beos))
+ (language cxx)
+ (names haiku_stubs storage_stubs locale_stubs network_stubs)
+ (flags
+  (:standard -std=c++17 -Wall))
+ (extra_deps clock.h picture.h snap.h))
+
+(foreign_library
+ (archive_name guitype_toolkit)
+ (enabled_if
+  (<> %{system} beos))
+ (language c)
+ (names elsewhere_stubs))
+
+(rule
+ (enabled_if
+  (= %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "(-lcolumnlistview -lpackage -lbe -ltracker -ltranslation -lcurl -lstdc++)"))))
+
+(rule
+ (enabled_if
+  (<> %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "()"))))

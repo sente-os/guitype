@@ -1,0 +1,113 @@
+(test
+ (package guitype)
+ (name test_reactive)
+ (modules test_reactive)
+ (libraries guitype alcotest eio eio_main qcheck-core qcheck-alcotest))
+
+(test
+ (package guitype)
+ (name test_coverage)
+ (modules test_coverage)
+ (libraries alcotest)
+ (deps
+  ../COVERAGE.md
+  ../src/components.mli
+  ../src/setting.mli
+  ../src/dialog.mli
+  ../src/program.mli
+  ../src/haiku.mli
+  ../src/locale.mli
+  ../src/download.mli
+  ../src/clipboard.mli
+  ../src/app.mli))
+
+(test
+ (package guitype)
+ (name test_mlx)
+ (modules test_mlx)
+ (libraries guitype alcotest)
+ (preprocess
+  (pps ppx_guitype)))
+
+(test
+ (package guitype)
+ (name test_haiku)
+ (enabled_if
+  (= %{system} beos))
+ (modules test_haiku)
+ (libraries guitype alcotest eio eio_main mtime ptime))
+
+(test
+ (package guitype)
+ (name test_month)
+ (modules test_month)
+ (libraries guitype alcotest))
+
+(test
+ (package guitype)
+ (name test_time_field)
+ (modules test_time_field)
+ (libraries guitype alcotest eio_main)
+ (preprocess
+  (pps ppx_guitype)))
+
+(test
+ (package guitype)
+ (name test_snap)
+ (modules test_snap)
+ (libraries alcotest)
+ (foreign_stubs
+  (language cxx)
+  (names snap_stubs)
+  (flags (:standard -std=c++17 -Wall))
+  (extra_deps ../src/snap.h))
+ (link_flags
+  (:include link_flags.sexp)))
+
+(test
+ (package guitype)
+ (name test_components)
+ (modules test_components)
+ (libraries guitype alcotest eio_main qcheck-core qcheck-alcotest)
+ (preprocess
+  (pps ppx_guitype)))
+
+(test
+ (package guitype)
+ (name test_protocol)
+ (modules test_protocol)
+ (libraries alcotest str)
+ (deps ../src/native.ml ../src/haiku_stubs.cpp))
+
+(test
+ (package guitype)
+ (name test_drawing)
+ (modules test_drawing)
+ (libraries guitype alcotest qcheck-core qcheck-alcotest))
+
+(rule
+ (enabled_if
+  (= %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "(-cclib -lstdc++)"))))
+
+(rule
+ (enabled_if
+  (= %{system} macosx))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "(-cclib -lc++)"))))
+
+(rule
+ (enabled_if
+  (not
+   (or
+    (= %{system} beos)
+    (= %{system} macosx))))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "(-cclib -lstdc++)"))))

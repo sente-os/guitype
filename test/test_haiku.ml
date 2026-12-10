@@ -1,0 +1,273 @@
+module Haiku = Guitype.Haiku
+module Program = Guitype.Program
+
+let with_file f =
+  let path = Filename.temp_file "guitype" ".test" in
+  Fun.protect ~finally:(fun () -> Sys.remove path) (fun () -> f path)
+
+let value =
+  Alcotest.testable
+    (fun ppf (v : Haiku.Attribute.value) ->
+      match v with
+      | String s -> Format.fprintf ppf "String %S" s
+      | Int32 n -> Format.fprintf ppf "Int32 %ld" n
+      | Int64 n -> Format.fprintf ppf "Int64 %Ld" n
+      | Time t -> Format.fprintf ppf "Time %a" Ptime.pp t)
+    (fun a b ->
+      match (a, b) with
+      | String a, String b -> String.equal a b
+      | Int32 a, Int32 b -> Int32.equal a b
+      | Int64 a, Int64 b -> Int64.equal a b
+      | Time a, Time b -> Ptime.equal a b
+      | (String _ | Int32 _ | Int64 _ | Time _), _ -> false)
+
+let ok =
+  Alcotest.(
+    result unit
+      (testable
+         (fun ppf e -> Format.pp_print_string ppf (Haiku.error_to_string e))
+         (fun (`Storage a) (`Storage b) -> String.equal a b)))
+
+let round_trip () =
+  with_file @@ fun path ->
+  let played =
+    match Ptime.of_date_time ((2026, 12, 9), ((1, 30, 15), 0)) with
+    | Some t -> t
+    | None -> Alcotest.fail "no such date"
+  in
+  List.iter
+    (fun (name, v) ->
+      Alcotest.check ok ("write " ^ name) (Ok ()) (Haiku.Attribute.write ~name path v);
+      Alcotest.(check (option value)) ("read " ^ name) (Some v) (Haiku.Attribute.read ~name path))
+    [
+      ("Test:Title", Haiku.Attribute.String "Caesar III");
+      ("Test:Minutes", Int32 95l);
+      ("Test:Size", Int64 5_000_000_000L);
+      ("Test:Played", Time played);
+    ]
+
+let missing () =
+  with_file @@ fun path ->
+  Alcotest.(check (option value)) "no attribute" None (Haiku.Attribute.read ~name:"Test:None" path);
+  Alcotest.(check (option value))
+    "no file" None
+    (Haiku.Attribute.read ~name:"Test:Title" (path ^ ".gone"));
+  Alcotest.(check bool)
+    "writing to no file fails" true
+    (Result.is_error (Haiku.Attribute.write ~name:"Test:Title" (path ^ ".gone") (String "x")))
+
+let file_type () =
+  with_file @@ fun path ->
+  Alcotest.check ok "set" (Ok ()) (Haiku.File_type.set ~type_:"text/plain" path);
+  Alcotest.(check (option value))
+    "its type, a MIME string" (Some (String "text/plain"))
+    (Haiku.Attribute.read ~name:"BEOS:TYPE" path)
+
+let programs () =
+  Alcotest.(check bool)
+    "nothing runs by an unknown signature" false
+    (Program.activate "application/x-vnd.sente-nothing");
+  Alcotest.(check bool)
+    "no program at a missing path" true
+    (Result.is_error (Program.start "/boot/home/no-such-program"))
+
+let rec pp_message ppf (t : Haiku.Message.t) =
+  Format.fprintf ppf "[%a]"
+    (Format.pp_print_list
+       ~pp_sep:(fun ppf () -> Format.pp_print_string ppf "; ")
+       (fun ppf (name, (v : Haiku.Message.value)) ->
+         Format.fprintf ppf "%s = " name;
+         match v with
+         | String s -> Format.fprintf ppf "%S" s
+         | Int32 n -> Format.fprintf ppf "%ldl" n
+         | Int64 n -> Format.fprintf ppf "%LdL" n
+         | Bool b -> Format.pp_print_bool ppf b
+         | Float f -> Format.pp_print_float ppf f
+         | Rect (l, t, r, b) -> Format.fprintf ppf "(%g, %g, %g, %g)" l t r b
+         | Message m -> pp_message ppf m))
+    t
+
+let rec equal_message (a : Haiku.Message.t) (b : Haiku.Message.t) =
+  List.equal
+    (fun (na, (va : Haiku.Message.value)) (nb, (vb : Haiku.Message.value)) ->
+      String.equal na nb
+      &&
+      match (va, vb) with
+      | String a, String b -> String.equal a b
+      | Int32 a, Int32 b -> Int32.equal a b
+      | Int64 a, Int64 b -> Int64.equal a b
+      | Bool a, Bool b -> Bool.equal a b
+      | Float a, Float b -> Float.equal a b
+      | Rect (a1, a2, a3, a4), Rect (b1, b2, b3, b4) ->
+          Float.equal a1 b1 && Float.equal a2 b2 && Float.equal a3 b3 && Float.equal a4 b4
+      | Message a, Message b -> equal_message a b
+      | (String _ | Int32 _ | Int64 _ | Bool _ | Float _ | Rect _ | Message _), _ -> false)
+    a b
+
+let message = Alcotest.testable pp_message equal_message
+
+let message_round_trip () =
+  with_file @@ fun path ->
+  let game title : Haiku.Message.value = Message [ ("title", String title); ("crc", String "0") ] in
+  let t : Haiku.Message.t =
+    [
+      ("game", game "Earthworm Jim");
+      ("game", game "Sonic");
+      ("frame", Rect (10., 20., 810., 620.));
+      ("minutes", Int32 95l);
+      ("size", Int64 5_000_000_000L);
+      ("shown", Bool true);
+      ("scale", Float 1.5);
+    ]
+  in
+  Alcotest.check ok "written" (Ok ()) (Haiku.Message.write path t);
+  Alcotest.(check (result message reject)) "read back" (Ok t)
+    (Result.map_error (fun (`Storage _) -> ()) (Haiku.Message.read path));
+  Alcotest.(check int) "both games found" 2 (List.length (Haiku.Message.find "game" t))
+
+let message_missing () =
+  with_file @@ fun path ->
+  Alcotest.(check bool)
+    "no file" true
+    (Result.is_error (Haiku.Message.read (path ^ ".gone")));
+  Alcotest.(check bool) "an empty file is no message" true (Result.is_error (Haiku.Message.read path))
+
+let folders () =
+  List.iter
+    (fun (folder, expected) ->
+      Alcotest.(check string) expected expected (Haiku.Folder.find folder))
+    [
+      (Haiku.Folder.Settings, "/boot/home/config/settings");
+      (Cache, "/boot/home/config/cache");
+      (Data, "/boot/home/config/non-packaged/data");
+      (System_data, "/boot/system/data");
+    ]
+
+let trash () =
+  let path = Filename.concat (Haiku.Folder.find Cache) "guitype-trash-test" in
+  Out_channel.with_open_bin path (fun out -> output_string out "x");
+  Alcotest.check ok "moved" (Ok ()) (Haiku.Trash.move path);
+  Alcotest.(check bool) "gone from its folder" false (Sys.file_exists path);
+  let trashed = Filename.concat "/boot/trash" "guitype-trash-test" in
+  Alcotest.(check bool) "in the Trash" true (Sys.file_exists trashed);
+  Alcotest.(check (option value))
+    "where it was, for Restore" (Some (String path))
+    (Haiku.Attribute.read ~name:"_trk/original_path" trashed);
+  Sys.remove trashed;
+  Alcotest.(check bool) "nothing to move" true (Result.is_error (Haiku.Trash.move path))
+
+let contains ~sub s =
+  let n = String.length sub in
+  List.exists
+    (fun i -> String.equal sub (String.sub s i n))
+    (List.init (Int.max 0 (String.length s - n + 1)) Fun.id)
+
+let date () =
+  match Ptime.of_date_time ((2026, 12, 9), ((12, 0, 0), 0)) with
+  | None -> Alcotest.fail "no such date"
+  | Some t ->
+      let written = Guitype.Locale.date t in
+      Alcotest.(check bool) ("the year in " ^ written) true
+        (contains ~sub:"2026" written)
+
+let downloads () =
+  Eio_main.run @@ fun _env ->
+  with_file @@ fun source ->
+  Out_channel.with_open_bin source (fun out -> output_string out "picture");
+  let target = source ^ ".copy" in
+  let download = Guitype.Download.file ~url:("file://" ^ source) target in
+  Alcotest.(check bool) "fetched" true (Result.is_ok download);
+  Alcotest.(check string) "whole" "picture" (In_channel.with_open_bin target In_channel.input_all);
+  Sys.remove target;
+  let failed = Guitype.Download.file ~url:("file://" ^ source ^ ".gone") target in
+  Alcotest.(check bool) "an error" true (Result.is_error failed);
+  Alcotest.(check bool) "nothing written" false (Sys.file_exists target);
+  Alcotest.(check bool) "no partial file" false (Sys.file_exists (target ^ ".part"))
+
+let a_download_is_cancelled () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let net = Eio.Stdenv.net env and clock = Eio.Stdenv.mono_clock env in
+  let server =
+    Eio.Net.listen ~sw ~backlog:1 net (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0))
+  in
+  let port =
+    match Eio.Net.listening_addr server with `Tcp (_, port) -> port | `Unix _ -> 0
+  in
+  let target = Filename.temp_file "guitype" "download" in
+  let before = Eio.Time.Mono.now clock in
+  Eio.Fiber.first
+    (fun () ->
+      match
+        Guitype.Download.file ~url:(Printf.sprintf "http://127.0.0.1:%d/" port) target
+      with
+      | Ok _ | Error _ -> Alcotest.fail "it ended")
+    (fun () -> Eio.Time.Mono.sleep_span clock Mtime.Span.(200 * ms));
+  let waited = Mtime.span before (Eio.Time.Mono.now clock) in
+  Sys.remove target;
+  Alcotest.(check bool) "at once" true (Mtime.Span.is_shorter waited ~than:Mtime.Span.(5 * s))
+
+let copy () =
+  with_file @@ fun from ->
+  with_file @@ fun into ->
+  Alcotest.check ok "written" (Ok ()) (Haiku.Attribute.write ~name:"Test:N" from (Int32 7l));
+  Alcotest.check ok "copied" (Ok ()) (Haiku.Attribute.copy ~from ~into "Test:N");
+  Alcotest.(check (option value)) "the same" (Some (Int32 7l)) (Haiku.Attribute.read ~name:"Test:N" into);
+  Alcotest.(check bool) "none to copy" true
+    (Result.is_error (Haiku.Attribute.copy ~from ~into "Test:None"))
+
+let no_thumbnail_of_no_picture () =
+  Eio_main.run @@ fun _env ->
+  with_file @@ fun path ->
+  with_file @@ fun picture ->
+  Alcotest.(check bool) "of what is no picture, none" true
+    (Result.is_error (Haiku.Thumbnail.set path ~picture))
+
+let thumbnail_and_flags () =
+  with_file @@ fun path ->
+  Alcotest.(check bool) "no thumbnail" false (Haiku.Thumbnail.valid path);
+  Alcotest.(check bool) "a document" false (Haiku.App_file.is_background path);
+  Alcotest.(check bool) "StyledEdit" false (Haiku.App_file.is_background "/boot/system/apps/StyledEdit")
+
+let name_holds () =
+  let check name expected text =
+    Alcotest.(check string) name expected (Haiku.Query.holds ~attribute:"name" text)
+  in
+  check "any case" {|name=="*[sS][cC][rR]*"|} "sCr";
+  check "digits and spaces as they are" {|name=="*[aA] 2*"|} "a 2";
+  check "wildcards escaped" {|name=="*\*\?\[\]*"|} "*?[]";
+  check "quotes and backslashes escaped" {|name=="*\"\\*"|} {|"\|};
+  check "empty, every name" {|name=="**"|} "";
+  Alcotest.(check string) "any attribute" {|Game:Title=="*[sS]*"|} (Haiku.Query.holds ~attribute:"Game:Title" "s")
+
+let () =
+  Alcotest.run "haiku"
+    [
+      ( "attributes",
+        [
+          Alcotest.test_case "each type comes back as written" `Quick round_trip;
+          Alcotest.test_case "none where there is none" `Quick missing;
+          Alcotest.test_case "a file's type" `Quick file_type;
+          Alcotest.test_case "copied whatever its type" `Quick copy;
+          Alcotest.test_case "no thumbnail, no background" `Quick thumbnail_and_flags;
+          Alcotest.test_case "no thumbnail of no picture" `Quick no_thumbnail_of_no_picture;
+        ] );
+      ("programs", [ Alcotest.test_case "none found, none started" `Quick programs ]);
+      ( "messages",
+        [
+          Alcotest.test_case "each kind comes back as written" `Quick message_round_trip;
+          Alcotest.test_case "none from no file" `Quick message_missing;
+        ] );
+      ( "places",
+        [
+          Alcotest.test_case "the system's folders" `Quick folders;
+          Alcotest.test_case "the Trash, restorable" `Quick trash;
+        ] );
+      ("locale", [ Alcotest.test_case "a date as the locale writes it" `Quick date ]);
+      ( "downloads",
+        [
+          Alcotest.test_case "whole or not at all" `Quick downloads;
+          Alcotest.test_case "cancelled" `Quick a_download_is_cancelled;
+        ] );
+      ("queries", [ Alcotest.test_case "a string held, in any case" `Quick name_holds ]);
+    ]

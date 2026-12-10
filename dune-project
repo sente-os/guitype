@@ -1,0 +1,94 @@
+(lang dune 3.18)
+(name guitype)
+
+(implicit_transitive_deps false)
+
+(generate_opam_files true)
+
+(maintainers "Sente")
+
+(authors "Sente")
+
+(license MIT)
+
+(source
+ (github sente-os/guitype))
+
+(dialect
+ (name mlx)
+ (implementation
+  (extension mlx)
+  (merlin_reader mlx)
+  (format
+   (run ocamlformat-mlx --impl %{input-file}))
+  (preprocess
+   (run mlx-pp %{input-file}))))
+
+(package
+ (name guitype)
+ (synopsis "Desktop programs in OCaml, on the system's own controls")
+ (description
+  "Native, reactive programs for Haiku and air/OS.")
+ (depends
+  (ocaml
+   (>= 5.5))
+  (eio
+   (>= 1.5))
+  (mtime
+   (>= 2.1.0))
+  (ptime
+   (>= 1.2.0))
+  (eio_main
+   (>= 1.5))
+  (mlx
+   (>= 0.12))
+  (ppx_guitype
+   (= :version))
+  (alcotest
+   (and
+    :with-test
+    (>= 1.9.1)))
+  (qcheck-core
+   (and
+    :with-test
+    (>= 0.91)))
+  (qcheck-alcotest
+   (and
+    :with-test
+    (>= 0.91)))
+  (ocaml-lsp-server
+   (and
+    :with-dev-setup
+    (>= 1.25.0)))
+  (ocamlmerlin-mlx
+   (and
+    :with-dev-setup
+    (>= 0.12)))
+  (ocamlformat
+   (and
+    :with-dev-setup
+    (= 0.29.0)))
+  (ocamlformat-mlx
+   (and
+    :with-dev-setup
+    (= 0.29.0.1)))
+  (hypha-litany
+   (and
+    :with-dev-setup
+    (>= 1.6.0)
+    (< 2.0.0)))))
+
+(package
+ (name ppx_guitype)
+ (synopsis "Views for guitype in mlx: tags as calls on its components")
+ (description
+  "Turns mlx tags into calls on guitype's components.")
+ (depends
+  (ocaml
+   (>= 5.5))
+  (ppxlib
+   (>= 0.36.0))
+  (mlx
+   (and
+    :with-test
+    (>= 0.12)))))

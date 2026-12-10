@@ -1,0 +1,4887 @@
+#include "picture.h"
+#include "snap.h"
+#include <Alert.h>
+#include <Application.h>
+#include <AbstractLayout.h>
+#include <Bitmap.h>
+#include <Button.h>
+#include <CardLayout.h>
+#include <CardView.h>
+#include <CheckBox.h>
+#include <GradientLinear.h>
+#include <GridLayout.h>
+#include <GridView.h>
+#include <GroupLayout.h>
+#include <GroupView.h>
+#include <Clipboard.h>
+#include <ControlLook.h>
+#include <Entry.h>
+#include <File.h>
+#include <IconUtils.h>
+#include <FilePanel.h>
+#include <FindDirectory.h>
+#include <Menu.h>
+#include <MenuBar.h>
+#include <MenuField.h>
+#include <PopUpMenu.h>
+#include <MenuItem.h>
+#include <LayoutBuilder.h>
+#include <ListView.h>
+#include <MessageFilter.h>
+#include <MimeType.h>
+#include <NodeInfo.h>
+#include <OS.h>
+#include <Path.h>
+#include <List.h>
+#include <Roster.h>
+#include <Screen.h>
+#include <ScrollBar.h>
+#include <ScrollView.h>
+#include <SeparatorView.h>
+#include <Shape.h>
+#include <Slider.h>
+#include <StatusBar.h>
+#include <SpaceLayoutItem.h>
+#include <StringView.h>
+#include <TabView.h>
+#include <TextControl.h>
+#include <TranslationUtils.h>
+#include <TextView.h>
+#include <Window.h>
+#include <private/interface/ColumnListView.h>
+#include <private/interface/ColumnTypes.h>
+#include <NodeMonitor.h>
+#include <DataIO.h>
+#include <fs_attr.h>
+#include <Query.h>
+#include <package/PackageDefs.h>
+#include <package/PackageRoster.h>
+#include <fs_info.h>
+#include <Volume.h>
+#include <sys/stat.h>
+
+#include <ctype.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <functional>
+#include <memory>
+#include <deque>
+#include <mutex>
+#include <map>
+#include <set>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+extern "C" {
+#include <caml/alloc.h>
+#include <caml/fail.h>
+#include <caml/memory.h>
+#include <caml/mlvalues.h>
+#include <caml/threads.h>
+}
+
+namespace {
+
+const uint32 kEvent = 'GuiE';
+
+enum Kind : int32 {
+  kClick = 0,
+  kChange = 1,
+  kClose = 2,
+  kToggle = 3,
+  kSelect = 4,
+  kAnswer = 5,
+  kChosen = 6,
+  kPlaced = 7,
+  kCanvas = 8,
+  kPointer = 9,
+  kEdited = 10,
+  kApplied = 11
+};
+
+enum Op_tag {
+  kWindowCreate,
+  kWindowSetTitle,
+  kWindowShow,
+  kWindowDestroy,
+  kLabelCreate,
+  kButtonCreate,
+  kTextFieldCreate,
+  kGroupCreate,
+  kSetText,
+  kInsert,
+  kRemove,
+  kCheckboxCreate,
+  kSetChecked,
+  kSetEnabled,
+  kScrollCreate,
+  kItemCreate,
+  kPagesCreate,
+  kSetPage,
+  kProgressCreate,
+  kSetValue,
+  kParagraphCreate,
+  kGlueCreate,
+  kGridCreate,
+  kIconCreate,
+  kSetIcon,
+  kTabsCreate,
+  kAddTab,
+  kToolbarCreate,
+  kToolButtonCreate,
+  kSetToolbar,
+  kAddShortcut,
+  kFocus,
+  kListCreate,
+  kSetItems,
+  kSetSelected,
+  kSeparatorCreate,
+  kMenuCreate,
+  kMenuItemCreate,
+  kMenuSeparatorCreate,
+  kAddMenuItem,
+  kAddMenu,
+  kAddSettings,
+  kAddProgramItem,
+  kDetailsCreate,
+  kDetailsAdd,
+  kSetPictures,
+  kAlertShow,
+  kPanelShow,
+  kAcceptDrops,
+  kSetMargin,
+  kPaletteCreate,
+  kPaletteShow,
+  kQueryOpen,
+  kQueryClose,
+  kPopoverCreate,
+  kPopoverShow,
+  kPopoverDismiss,
+  kCanvasCreate,
+  kSetCanvasSize,
+  kCanvasScroll,
+  kMenuShow,
+  kSetDrawing,
+  kMakeDefault,
+  kFormCreate,
+  kFormAdd,
+  kChoiceCreate,
+  kSetChoices,
+  kTableCreate,
+  kSetRows,
+  kDialogDismiss,
+  kSkinWindowCreate,
+  kPixelCanvasCreate,
+  kSetPixelCanvas,
+  kSetPlace,
+  kAddPicture,
+  kDropPicture,
+  kSetPixels,
+  kSliderCreate,
+  kSavePanelShow,
+  kMenuAsk,
+  kWindowFullScreen,
+  kSetTip,
+  kTextAreaCreate,
+  kSetTextArea,
+  kSetSpans,
+  kTextCommand,
+  kSetTips,
+};
+
+enum Canvas_event { kSized, kPressed, kMoved, kKey, kFocused, kScrolled, kRead, kSeen, kLeftIt, kLetGo };
+
+enum Canvas_key {
+  kKeyLeft,
+  kKeyRight,
+  kKeyUp,
+  kKeyDown,
+  kKeyPageUp,
+  kKeyPageDown,
+  kKeyHome,
+  kKeyEnd,
+  kKeyEnter,
+  kKeyBackspace,
+  kKeyDelete,
+  kKeyTyped,
+  kKeyCommand,
+};
+
+using Color = std::function<rgb_color(const BView*)>;
+
+struct Shape {
+  enum { kFill, kStroke, kText, kField, kButton, kImage, kIcon, kGradient, kPixels } kind;
+  Color color;
+  std::shared_ptr<BShape> path;
+  float width = 0;
+  std::string text;
+  BPoint at;
+  int32 align = 0;
+  float size = 0;
+  bool bold = false;
+  int32 face = 0;
+  float within = -1;
+  bool cut_middle = false;
+  BRect frame;
+  bool pressed = false;
+  uint32 borders = 0;
+  bool focused = false, enabled = true;
+  float kept = 0;
+  BRect part;
+  int32 icon = 0;
+  BPoint to;
+  Color to_color;
+  std::shared_ptr<std::string> pixels;
+  int32 across = 0, down = 0;
+};
+
+struct Event {
+  Kind kind;
+  int32 id;
+  std::string text;
+  bool checked;
+  int32 index = 0;
+  std::vector<std::string> files;
+  BRect place;
+  Canvas_event canvas{};
+  float x = 0, y = 0, em = 0;
+  Canvas_key key{};
+  char typed = 0;
+  bool command = false;
+  int32 presses = 1;
+  float kept = 0;
+  int32 from = 0, upto = 0;
+};
+
+struct Op {
+  int tag;
+  int32 id;
+  int32 index;
+  int32 child;
+  float width, height;
+  bool flag;
+  int32 font, alignment, spacing;
+  std::string text;
+  struct Line {
+    bool heading;
+    int32 icon_kind;
+    std::string icon, text;
+  };
+  std::vector<Line> items;
+  std::vector<Shape> shapes;
+  bool traits[5] = {};
+  int32 rows_shown = 0;
+  float place[4];
+  std::vector<std::string> files;
+  std::vector<std::pair<std::string, float>> pictures;
+  std::string label;
+  struct Column {
+    std::string title;
+    float width;
+  };
+  std::vector<Column> columns;
+  std::vector<std::vector<std::string>> rows;
+  struct Mark {
+    enum { kPiece, kFilled, kWritten } kind;
+    int32 picture;
+    int32 from_x, from_y, width, height, x, y;
+    bool right;
+    std::string text;
+  };
+  std::vector<Mark> marks;
+  struct Span {
+    int32 from, upto, size;
+    bool bold, italic, fixed;
+    int32 tone;
+  };
+  std::vector<Span> spans;
+  std::vector<std::pair<BRect, std::string>> tips;
+  int32 from = 0, upto = 0;
+};
+
+std::mutex shared;
+std::deque<Event> events;
+std::unordered_map<int32, BWindow*> windows;
+int wake_fd = -1;
+
+std::unordered_map<int32, BView*> views;
+std::unordered_map<BView*, int32> ids;
+std::unordered_map<int32, BLayout*> layouts;
+std::unordered_map<int32, BMenu*> menus;
+std::unordered_map<int32, BMenuItem*> menu_items;
+std::unordered_map<int32, BMessenger> alerts;
+
+thread_id app_thread = -1;
+sem_id app_ready = -1;
+status_t app_status = B_ERROR;
+std::string app_signature;
+bool stopping = false;
+
+std::string app_name, app_version, app_copyright;
+
+int32 main_window = -1;
+const char* const kFrameField = "main window frame";
+
+bool settings_path(BPath* path) {
+  if (find_directory(B_USER_SETTINGS_DIRECTORY, path) != B_OK) return false;
+  return path->Append((app_name + " settings").c_str()) == B_OK;
+}
+
+status_t read_settings(BMessage* settings) {
+  BPath path;
+  if (!settings_path(&path)) return B_ERROR;
+  BFile file(path.Path(), B_READ_ONLY);
+  status_t status = file.InitCheck();
+  return status == B_OK ? settings->Unflatten(&file) : status;
+}
+
+template <typename F>
+status_t write_setting(F change) {
+  BMessage settings;
+  if (read_settings(&settings) != B_OK) settings.MakeEmpty();
+  change(&settings);
+  BPath path;
+  if (!settings_path(&path)) return B_ERROR;
+  BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+  status_t status = file.InitCheck();
+  return status == B_OK ? settings.Flatten(&file) : status;
+}
+
+value written(status_t status) {
+  CAMLparam0();
+  CAMLlocal2(result, text);
+  if (status == B_OK) {
+    result = caml_alloc_small(1, 0);
+    Field(result, 0) = Val_unit;
+  } else {
+    text = caml_copy_string(strerror(status));
+    result = caml_alloc_small(1, 1);
+    Field(result, 0) = text;
+  }
+  CAMLreturn(result);
+}
+
+bool saved_frame(BRect* frame, const char* field = kFrameField) {
+  BMessage settings;
+  if (read_settings(&settings) != B_OK || settings.FindRect(field, frame) != B_OK)
+    return false;
+  return frame->IsValid() && BScreen().Frame().Intersects(*frame);
+}
+
+void save_frame(BRect frame, const char* field = kFrameField) {
+  write_setting([&](BMessage* settings) {
+    settings->RemoveName(field);
+    settings->AddRect(field, frame);
+  });
+}
+
+void wake() {
+  char byte = 0;
+  if (write(wake_fd, &byte, 1) < 0) {
+  }
+}
+
+void push(Event event) {
+  {
+    std::lock_guard<std::mutex> guard(shared);
+    events.push_back(std::move(event));
+  }
+  wake();
+}
+
+BMessage* event_message(int32 id, Kind kind) {
+  BMessage* message = new BMessage(kEvent);
+  message->AddInt32("gui:id", id);
+  message->AddInt32("gui:kind", kind);
+  return message;
+}
+
+std::vector<std::string> paths_of(BMessage* message) {
+  std::vector<std::string> paths;
+  entry_ref ref;
+  for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++)
+    paths.push_back(BPath(&ref).Path());
+  return paths;
+}
+
+const int32 kOpened = 0;
+
+const int32 kReopened = -1;
+const int32 kSettingsAsked = -2;
+const int32 kQuitAsked = -3;
+const uint32 kSettingsMessage = 'gset';
+const int32 kTrayClicked = -4;
+const uint32 kTrayMessage = 'gtry';
+
+enum {
+  kAlertAnswered = 'gaan',
+  kPanelAsked = 'gpsh',
+  kPanelChosen = 'gpch',
+  kPanelDismissed = 'gpdi'
+};
+
+class App : public BApplication {
+ public:
+  App(const char* signature, status_t* status) : BApplication(signature, status) {}
+
+  void DispatchMessage(BMessage* message, BHandler* handler) override {
+    if (message->what == B_SILENT_RELAUNCH) {
+      push({kClick, kReopened, {}, false});
+      BMessage restore(B_MINIMIZE);
+      restore.AddBool("minimize", false);
+      for (int32 i = 0; BWindow* window = WindowAt(i); i++) window->PostMessage(&restore);
+    }
+    if (message->what == B_QUIT_REQUESTED && handler == this && !stopping &&
+        message->GetBool("_shutdown_", false))
+      QuitRequested();
+    else
+      BApplication::DispatchMessage(message, handler);
+  }
+
+  void RefsReceived(BMessage* message) override {
+    Event event{kChosen, kOpened, {}, false};
+    event.files = paths_of(message);
+    push(std::move(event));
+  }
+
+  void ArgvReceived(int32 argc, char** argv) override {
+    Event event{kChosen, kOpened, {}, false};
+    for (int32 i = 1; i < argc; i++) {
+      BPath path;
+      if (BEntry(argv[i]).GetPath(&path) == B_OK) event.files.push_back(path.Path());
+    }
+    if (!event.files.empty()) push(std::move(event));
+  }
+
+  void MessageReceived(BMessage* message) override {
+    switch (message->what) {
+      case kAlertAnswered:
+        push({kAnswer, message->GetInt32("gui:id", 0), {}, false, message->GetInt32("which", 0)});
+        break;
+      case kPanelAsked: {
+        int32 id = message->GetInt32("gui:id", 0);
+        bool folder = message->GetBool("gui:folder", false);
+        BMessage chosen(kPanelChosen);
+        chosen.AddInt32("gui:id", id);
+        BMessenger target(this);
+        const char* name = message->GetString("gui:name", nullptr);
+        entry_ref in;
+        bool starts = get_ref_for_path(message->GetString("gui:in", ""), &in) == B_OK;
+        auto panel = new BFilePanel(name != nullptr ? B_SAVE_PANEL : B_OPEN_PANEL, &target,
+                                    starts ? &in : nullptr,
+                                    folder ? B_DIRECTORY_NODE : B_FILE_NODE | B_DIRECTORY_NODE,
+                                    !folder && name == nullptr, &chosen);
+        if (name != nullptr)
+          panel->SetSaveText(name);
+        else
+          panel->SetButtonLabel(B_DEFAULT_BUTTON, message->GetString("gui:button", ""));
+        if (panel->Window()->Lock()) {
+          panel->Window()->SetTitle(message->GetString("gui:title", ""));
+          panel->Window()->CenterOnScreen();
+          panel->Window()->Unlock();
+        }
+        panels_[panel] = {id, false};
+        panel->Show();
+        break;
+      }
+      case kPanelChosen: {
+        int32 id = message->GetInt32("gui:id", 0);
+        Event event{kChosen, id, {}, false};
+        event.files = paths_of(message);
+        entry_ref folder;
+        const char* name;
+        if (message->FindRef("directory", &folder) == B_OK &&
+            message->FindString("name", &name) == B_OK)
+          event.files = {BPath(BPath(&folder).Path(), name).Path()};
+        for (auto& entry : panels_)
+          if (entry.second.id == id) entry.second.answered = true;
+        push(std::move(event));
+        break;
+      }
+      case kPanelDismissed: {
+        int32 id = message->GetInt32("gui:id", 0);
+        for (auto entry = panels_.begin(); entry != panels_.end(); ++entry) {
+          if (entry->second.id != id || entry->second.answered) continue;
+          delete entry->first;
+          panels_.erase(entry);
+          break;
+        }
+        break;
+      }
+      case B_CANCEL: {
+        void* source = nullptr;
+        if (message->FindPointer("source", &source) != B_OK) break;
+        auto found = panels_.find(static_cast<BFilePanel*>(source));
+        if (found == panels_.end()) break;
+        if (!found->second.answered) push({kChosen, found->second.id, {}, false});
+        delete found->first;
+        panels_.erase(found);
+        break;
+      }
+      case kSettingsMessage:
+        push({kClick, kSettingsAsked, {}, false});
+        break;
+      case kTrayMessage: {
+        Event event{kPlaced, kTrayClicked, {}, false};
+        if (message->FindRect("frame", &event.place) == B_OK) push(std::move(event));
+        break;
+      }
+      default:
+        BApplication::MessageReceived(message);
+    }
+  }
+
+  void AboutRequested() override {
+    BString text;
+    text.SetToFormat("%s\nVersion %s\n\n%s", app_name.c_str(), app_version.c_str(),
+                     app_copyright.c_str());
+    BString title;
+    title.SetToFormat("About %s", app_name.c_str());
+    BAlert* alert = new BAlert(title.String(), text.String(), "OK");
+    alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+    alert->Go(nullptr);
+  }
+
+  bool QuitRequested() override {
+    if (stopping) return true;
+    {
+      std::lock_guard<std::mutex> guard(shared);
+      events.push_back({kClick, kQuitAsked, {}, false});
+      for (auto& entry : windows) events.push_back({kClose, entry.first, {}, false});
+    }
+    wake();
+    return false;
+  }
+
+ private:
+  struct Asked {
+    int32 id;
+    bool answered;
+  };
+  std::map<BFilePanel*, Asked> panels_;
+};
+
+struct Declared_key {
+  int32 raw_char;
+  bool command;
+  int32 id;
+};
+
+void ask_menu(int32 id, const std::vector<std::string>& items) {
+  std::thread([id, items] {
+    BPopUpMenu menu("asked", false, false);
+    for (const std::string& item : items) {
+      if (item.empty())
+        menu.AddSeparatorItem();
+      else
+        menu.AddItem(new BMenuItem(item.c_str(), nullptr));
+    }
+    BPoint where;
+    uint32 buttons;
+    get_mouse(&where, &buttons);
+    BRect pressed(where, where);
+    pressed.InsetBy(-4, -4);
+    BMenuItem* chosen = menu.Go(where, false, true, pressed);
+    Event event{kAnswer, id, {}, false};
+    event.index = chosen == nullptr ? -1 : menu.IndexOf(chosen);
+    push(std::move(event));
+  }).detach();
+}
+
+void report(BMessage* message) {
+  int32 id = message->GetInt32("gui:id", -1);
+  switch (message->GetInt32("gui:kind", -1)) {
+    case kClick:
+      push({kClick, id, {}, false});
+      break;
+    case kChange:
+      push({kChange, id, message->GetString("gui:text", ""), false});
+      break;
+    case kToggle:
+      push({kToggle, id, {}, message->GetBool("gui:checked", false)});
+      break;
+    case kSelect: {
+      Event event{kSelect, id, {}, false};
+      event.index = message->GetInt32("gui:index", 0);
+      push(event);
+      break;
+    }
+    case kCanvas: {
+      Event event{kCanvas, id, {}, false};
+      BPoint at = message->GetPoint("gui:at", BPoint(0, 0));
+      event.canvas = kPressed;
+      event.x = at.x;
+      event.y = at.y;
+      event.presses = message->GetInt32("gui:presses", 1);
+      push(event);
+      event.canvas = kLetGo;
+      push(event);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+class Window : public BWindow {
+ public:
+  Window(int32 id, bool main, bool margin, bool resizable,
+         window_look look = B_TITLED_WINDOW_LOOK)
+      : BWindow(BRect(0, 0, 320, 200), "", look, B_NORMAL_WINDOW_FEEL,
+                B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS |
+                    (resizable ? 0 : B_NOT_RESIZABLE | B_NOT_ZOOMABLE)),
+        id_(id) {
+    AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN,
+                                       &Window::FilterKey));
+    BGroupLayout* layout = new BGroupLayout(B_VERTICAL, 0);
+    SetLayout(layout);
+    if (main) {
+      bar_ = ProgramMenu(&program_);
+      layout->AddView(bar_);
+    }
+    content_ = new BGroupView(B_VERTICAL);
+    if (margin)
+      content_->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING);
+    else
+      content_->GroupLayout()->SetInsets(0);
+    content_->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+    layout->AddView(content_);
+  }
+
+  BGroupLayout* Content() const { return content_->GroupLayout(); }
+
+  virtual void AddMenu(BMenu* menu) {
+    if (bar_ != nullptr) bar_->AddItem(menu);
+  }
+
+  void AddToProgram(BMenuItem* item) {
+    if (program_ == nullptr) return;
+    constexpr int32 bare = 3;
+    if (program_->CountItems() == bare) program_->AddItem(new BSeparatorItem(), bare - 1);
+    program_->AddItem(item, program_->CountItems() - 2);
+  }
+
+  void AddSettings(int32 id) {
+    AddToProgram(new BMenuItem("Settings" B_UTF8_ELLIPSIS, event_message(id, kClick), ','));
+  }
+
+  void SetFullScreen(bool full) {
+    if (full == full_) return;
+    full_ = full;
+    if (full) {
+      windowed_ = Frame();
+      BRect screen = BScreen(this).Frame();
+      SetLook(B_NO_BORDER_WINDOW_LOOK);
+      SetFlags(Flags() & ~B_AUTO_UPDATE_SIZE_LIMITS);
+      SetSizeLimits(0, screen.Width(), 0, screen.Height());
+      MoveTo(screen.LeftTop());
+      ResizeTo(screen.Width(), screen.Height());
+      be_app->ObscureCursor();
+    } else {
+      SetLook(B_TITLED_WINDOW_LOOK);
+      SetFlags(Flags() | B_AUTO_UPDATE_SIZE_LIMITS);
+      MoveTo(windowed_.LeftTop());
+      ResizeTo(windowed_.Width(), windowed_.Height());
+    }
+  }
+
+  void Declare(Declared_key key) { keys_.push_back(key); }
+
+  void SetToolbar(BView* bar) {
+    if (bar->Parent() != nullptr) bar->RemoveSelf();
+    static_cast<BGroupLayout*>(GetLayout())->AddView(bar_ != nullptr ? 1 : 0, bar);
+  }
+
+ private:
+  static BMenuBar* ProgramMenu(BMenu** program) {
+    BMenuBar* bar = new BMenuBar("menu bar");
+    BMenu* menu = new BMenu(app_name.c_str());
+    *program = menu;
+    BString about;
+    about.SetToFormat("About %s" B_UTF8_ELLIPSIS, app_name.c_str());
+    menu->AddItem(new BMenuItem(about.String(), new BMessage(B_ABOUT_REQUESTED)));
+    menu->AddSeparatorItem();
+    menu->AddItem(new BMenuItem("Quit", new BMessage(B_QUIT_REQUESTED), 'Q'));
+    menu->SetTargetForItems(be_app);
+    bar->AddItem(menu);
+    return bar;
+  }
+
+ public:
+
+  bool QuitRequested() override {
+    push({kClose, id_, {}, false});
+    return false;
+  }
+
+  void AcceptDrops(int32 id) { drop_id_ = id; }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what == B_SIMPLE_DATA && drop_id_ >= 0 && message->HasRef("refs")) {
+      Event event{kChosen, drop_id_, {}, false};
+      event.files = paths_of(message);
+      push(std::move(event));
+      return;
+    }
+    if (message->what == kEvent)
+      report(message);
+    else
+      BWindow::MessageReceived(message);
+  }
+
+ private:
+  static filter_result FilterKey(BMessage* message, BHandler**, BMessageFilter* filter) {
+    Window* window = static_cast<Window*>(filter->Looper());
+    int32 modifiers = message->GetInt32("modifiers", 0);
+    if (modifiers & (B_SHIFT_KEY | B_CONTROL_KEY | B_OPTION_KEY)) return B_DISPATCH_MESSAGE;
+    bool command = (modifiers & B_COMMAND_KEY) != 0;
+    int32 raw_char = tolower(message->GetInt32("raw_char", 0));
+    for (const Declared_key& shortcut : window->keys_) {
+      if (shortcut.raw_char == raw_char && shortcut.command == command) {
+        push({kClick, shortcut.id, {}, false});
+        return B_SKIP_MESSAGE;
+      }
+    }
+    return B_DISPATCH_MESSAGE;
+  }
+
+ protected:
+  int32 id_;
+
+ private:
+  BGroupView* content_;
+  BMenuBar* bar_ = nullptr;
+  BMenu* program_ = nullptr;
+  bool full_ = false;
+  BRect windowed_;
+  int32 drop_id_ = -1;
+  std::vector<Declared_key> keys_;
+};
+
+class SkinWindow : public Window {
+ public:
+  SkinWindow(int32 id, int32 keys)
+      : Window(id, false, false, false, B_NO_BORDER_WINDOW_LOOK),
+        keys_id_(keys),
+        menu_(new BPopUpMenu("skin", false, false)) {
+    BString about;
+    about.SetToFormat("About %s" B_UTF8_ELLIPSIS, app_name.c_str());
+    menu_->AddItem(new BMenuItem(about.String(), new BMessage(B_ABOUT_REQUESTED)));
+    menu_->AddSeparatorItem();
+    menu_->AddItem(new BMenuItem("Quit", new BMessage(B_QUIT_REQUESTED), 'Q'));
+    menu_->SetTargetForItems(be_app);
+    std::lock_guard<std::mutex> guard(all_lock);
+    all.push_back(this);
+  }
+
+  ~SkinWindow() override {
+    {
+      std::lock_guard<std::mutex> guard(all_lock);
+      all.erase(std::find(all.begin(), all.end(), this));
+      if (front == this) front = nullptr;
+    }
+    delete menu_;
+  }
+
+  void Show() override {
+    Window::Show();
+    Keep();
+  }
+
+  void Minimize(bool minimize) override {
+    Window::Minimize(minimize);
+    Keep();
+  }
+
+  void FrameMoved(BPoint) override { Keep(); }
+  void FrameResized(float, float) override { Keep(); }
+
+  void WindowActivated(bool active) override {
+    Window::WindowActivated(active);
+    if (!active) return;
+    std::lock_guard<std::mutex> guard(all_lock);
+    front = this;
+    for (SkinWindow* window : all)
+      if (window != this && window->on_screen_) window->PostMessage(kFollow);
+  }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what == kFollow) return Follow();
+    if (message->what == kLead) {
+      if (IsActive()) Activate(true);
+      return;
+    }
+    if (message->what != kMoveTo) return Window::MessageReceived(message);
+    BPoint to;
+    {
+      std::lock_guard<std::mutex> guard(all_lock);
+      asked_ = false;
+      to = target_;
+    }
+    MoveTo(to);
+  }
+
+  static void MinimizeAll() {
+    std::lock_guard<std::mutex> guard(all_lock);
+    for (SkinWindow* window : all) {
+      BMessage minimize(B_MINIMIZE);
+      minimize.AddBool("minimize", true);
+      window->PostMessage(&minimize);
+    }
+  }
+
+  std::string PlaceField() const { return std::string(Title()) + " frame"; }
+
+  void Stack(const Window* main) {
+    std::lock_guard<std::mutex> guard(all_lock);
+    std::vector<snap::Box> boxes;
+    size_t first = 0;
+    for (SkinWindow* window : all) {
+      if (window == this) continue;
+      if (window == main) first = boxes.size();
+      boxes.push_back(box_of(window->Frame()));
+    }
+    float bottom = main->Frame().bottom;
+    for (size_t i : snap::touching(boxes, first)) bottom = std::max(bottom, boxes[i].bottom);
+    BRect screen = BScreen(this).Frame(), place = main->Frame();
+    bool wider = Bounds().Width() > place.Width();
+    if (!wider && bottom + 1 + Bounds().Height() <= screen.bottom)
+      MoveTo(place.left, bottom + 1);
+    else if (place.right + 1 + Bounds().Width() <= screen.right)
+      MoveTo(place.right + 1, place.top);
+    else
+      MoveTo(place.left - 1 - Bounds().Width(), place.top);
+  }
+
+  void StartDrag() {
+    std::lock_guard<std::mutex> guard(all_lock);
+    std::vector<snap::Box> boxes{box_of(Frame())};
+    std::vector<SkinWindow*> windows{this};
+    for (SkinWindow* window : all) {
+      if (window == this || !window->on_screen_) continue;
+      boxes.push_back(window->frame_);
+      windows.push_back(window);
+    }
+    std::vector<size_t> held{0};
+    if (id_ == main_window) held = snap::touching(boxes, 0);
+    dragged_.clear();
+    still_.clear();
+    for (size_t i = 0; i < boxes.size(); i++) {
+      if (std::find(held.begin(), held.end(), i) != held.end())
+        dragged_.push_back({windows[i], boxes[i]});
+      else
+        still_.push_back(boxes[i]);
+    }
+  }
+
+  void Drag(BPoint by) {
+    std::vector<snap::Box> moved;
+    for (const auto& one : dragged_) moved.push_back(snap::moved(one.second, by.x, by.y));
+    snap::Offset more = snap::nearest(moved, still_, box_of(BScreen(this).Frame()));
+    std::lock_guard<std::mutex> guard(all_lock);
+    for (const auto& one : dragged_) {
+      SkinWindow* window = one.first;
+      if (std::find(all.begin(), all.end(), window) == all.end()) continue;
+      BPoint to(one.second.left + by.x + more.x, one.second.top + by.y + more.y);
+      if (window == this) {
+        MoveTo(to);
+      } else {
+        window->target_ = to;
+        if (!window->asked_) window->asked_ = window->PostMessage(kMoveTo) == B_OK;
+      }
+    }
+  }
+
+  BPoint Stretch(BPoint size) {
+    std::lock_guard<std::mutex> guard(all_lock);
+    std::vector<snap::Box> others;
+    for (SkinWindow* window : all)
+      if (window != this && window->on_screen_) others.push_back(window->frame_);
+    snap::Box wanted = box_of(Frame());
+    wanted.right = wanted.left + size.x;
+    wanted.bottom = wanted.top + size.y;
+    snap::Offset more = snap::stretched(wanted, others, box_of(BScreen(this).Frame()));
+    return BPoint(more.x, more.y);
+  }
+
+  void AddMenu(BMenu* menu) override {
+    if (menu_->CountItems() == 3) menu_->AddItem(new BSeparatorItem(), 0);
+    menu_->AddItem(menu, menu_->CountItems() - 4);
+  }
+
+  BMenu* Menu() const { return menu_; }
+
+  void OpenMenu(BPoint where) {
+    for (int32 i = 0; i < menu_->CountItems(); i++)
+      if (BMenu* submenu = menu_->SubmenuAt(i)) submenu->SetTargetForItems(this);
+    menu_->Go(where, true, true, true);
+  }
+
+  void Fit() {
+    BSize size = GetLayout()->PreferredSize();
+    if (size.Width() == Bounds().Width() && size.Height() == Bounds().Height()) return;
+    float down = size.Height() - Bounds().Height();
+    if (!IsHidden() && down != 0) {
+      std::vector<SkinWindow*> windows{this};
+      std::vector<snap::Box> boxes{box_of(Frame())};
+      {
+        std::lock_guard<std::mutex> guard(all_lock);
+        for (SkinWindow* window : all)
+          if (window != this && window->IsLocked() && !window->IsHidden()) {
+            windows.push_back(window);
+            boxes.push_back(box_of(window->Frame()));
+          }
+      }
+      for (size_t i : snap::hanging(boxes, 0))
+        if (i != 0) windows[i]->MoveBy(0, down);
+    }
+    SetSizeLimits(size.Width(), size.Width(), size.Height(), size.Height());
+    ResizeTo(size.Width(), size.Height());
+  }
+
+  void DispatchMessage(BMessage* message, BHandler* handler) override {
+    const char* bytes;
+    const int32 others = B_COMMAND_KEY | B_CONTROL_KEY | B_OPTION_KEY | B_SHIFT_KEY;
+    if (message->what == B_KEY_DOWN && (message->GetInt32("modifiers", 0) & others) == 0 &&
+        message->FindString("bytes", &bytes) == B_OK && strlen(bytes) == 1)
+      push({kChange, keys_id_, std::string(1, tolower(bytes[0])), false});
+    BWindow::DispatchMessage(message, handler);
+  }
+
+ private:
+  static constexpr uint32 kMoveTo = 'skmv', kFollow = 'skfl', kLead = 'skld';
+
+  void Follow() {
+    if (IsActive() || IsHidden() || IsMinimized()) return;
+    uint32 flags = Flags();
+    SetFlags(flags | B_AVOID_FOCUS | B_NO_WORKSPACE_ACTIVATION);
+    Activate(true);
+    SetFlags(flags);
+    std::lock_guard<std::mutex> guard(all_lock);
+    if (front != nullptr) front->PostMessage(kLead);
+  }
+
+  void Keep() {
+    std::lock_guard<std::mutex> guard(all_lock);
+    frame_ = box_of(Frame());
+    on_screen_ = !IsHidden() && !IsMinimized();
+  }
+
+  static snap::Box box_of(BRect frame) {
+    return {frame.left, frame.top, frame.right, frame.bottom};
+  }
+
+  static inline std::mutex all_lock;
+  static inline std::vector<SkinWindow*> all;
+  static inline SkinWindow* front = nullptr;
+
+  int32 keys_id_;
+  BPopUpMenu* menu_;
+  snap::Box frame_{};
+  bool on_screen_ = false, asked_ = false;
+  BPoint target_;
+  std::vector<std::pair<SkinWindow*, snap::Box>> dragged_;
+  std::vector<snap::Box> still_;
+};
+
+class PixelCanvas : public BView {
+ public:
+  explicit PixelCanvas(int32 id)
+      : BView("pixels", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE), id_(id) {
+    SetViewColor(B_TRANSPARENT_COLOR);
+  }
+
+  ~PixelCanvas() override { delete shown_; }
+
+  void SetShape(int32 width, int32 height, int32 scale) {
+    scale_ = std::max(scale, (int32)1);
+    if (shown_ == nullptr || width != width_ || height != height_) {
+      width_ = width;
+      height_ = height;
+      delete shown_;
+      shown_ = new BBitmap(BRect(0, 0, width - 1, height - 1), B_RGB32);
+      memset(shown_->Bits(), 0, shown_->BitsLength());
+    }
+    SetExplicitSize(BSize(width * scale_ - 1, height * scale_ - 1));
+    Invalidate();
+  }
+
+  void SetPlace(int32 what, BRect place) {
+    (what == 0 ? drag_ : what == 1 ? menu_ : what == 2 ? minimize_ : resize_) = place;
+  }
+
+  void AddPicture(int32 id, int32 width, int32 height, std::string&& pixels) {
+    pictures_[id] = {width, height, std::move(pixels)};
+  }
+
+  void DropPicture(int32 id) { pictures_.erase(id); }
+
+  void SetPixels(const std::vector<Op::Mark>& marks) {
+    if (shown_ == nullptr) return;
+    memset(shown_->Bits(), 0, shown_->BitsLength());
+    written_.clear();
+    for (const Op::Mark& mark : marks) {
+      if (mark.kind == Op::Mark::kWritten)
+        written_.push_back(mark);
+      else
+        Compose(mark);
+    }
+    Invalidate();
+  }
+
+  void Draw(BRect) override {
+    if (shown_ == nullptr) return;
+    DrawBitmap(shown_, shown_->Bounds(), Bounds());
+    BFont font(be_plain_font);
+    font.SetSize(9 * scale_);
+    SetFont(&font);
+    SetDrawingMode(B_OP_OVER);
+    for (const Op::Mark& mark : written_) {
+      BString text(mark.text.c_str());
+      font.TruncateString(&text, B_TRUNCATE_END, mark.width * scale_);
+      float left = mark.x * scale_;
+      if (mark.right) left -= font.StringWidth(text.String());
+      SetHighColor((mark.picture >> 16) & 0xff, (mark.picture >> 8) & 0xff, mark.picture & 0xff);
+      DrawString(text.String(), BPoint(left, mark.y * scale_));
+    }
+    SetDrawingMode(B_OP_COPY);
+    Sync();
+  }
+
+  void MouseDown(BPoint where) override {
+    int32 buttons = Window()->CurrentMessage()->GetInt32("buttons", 0);
+    if (buttons & B_SECONDARY_MOUSE_BUTTON || menu_.Contains(Pixel(where))) {
+      if (auto window = dynamic_cast<SkinWindow*>(Window()))
+        window->OpenMenu(ConvertToScreen(where));
+      return;
+    }
+    if (!(buttons & B_PRIMARY_MOUSE_BUTTON)) return;
+    if (minimize_.Contains(Pixel(where))) {
+      SkinWindow::MinimizeAll();
+      return;
+    }
+    SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
+    if (drag_.Contains(Pixel(where))) {
+      if (Window()->CurrentMessage()->GetInt32("clicks", 1) == 2) {
+        Say(4, where);
+        return;
+      }
+      held_ = kDragging;
+      grip_ = ScreenWhere(where);
+      if (auto window = dynamic_cast<SkinWindow*>(Window())) window->StartDrag();
+    } else if (resize_.Contains(Pixel(where))) {
+      held_ = kResizing;
+      grip_ = ScreenWhere(where) - Bounds().RightBottom();
+    } else {
+      held_ = kPressed;
+      int32 modifiers = Window()->CurrentMessage()->GetInt32("modifiers", 0);
+      Say(modifiers & B_SHIFT_KEY ? 6 : modifiers & B_COMMAND_KEY ? 7 : 0, where);
+    }
+  }
+
+  void MouseMoved(BPoint where, uint32, const BMessage*) override {
+    if (held_ == kDragging) {
+      if (auto window = dynamic_cast<SkinWindow*>(Window()))
+        window->Drag(ScreenWhere(where) - grip_);
+    } else if (held_ == kResizing) {
+      BPoint size = ScreenWhere(where) - grip_;
+      if (auto window = dynamic_cast<SkinWindow*>(Window())) size += window->Stretch(size);
+      SayAt(5, BPoint(roundf((size.x + 1) / scale_), roundf((size.y + 1) / scale_)));
+    } else if (held_ == kPressed && Pixel(where) != last_)
+      Say(1, where);
+  }
+
+  void MouseUp(BPoint where) override {
+    if (held_ == kPressed || held_ == kResizing) Say(2, where);
+    held_ = kFree;
+  }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what == B_MOUSE_WHEEL_CHANGED) {
+      Say(3, BPoint(0, message->GetFloat("be:wheel_delta_y", 0) * scale_));
+    } else if (message->what == B_SIMPLE_DATA && drop_id_ >= 0 && message->HasRef("refs")) {
+      BPoint where;
+      if (message->WasDropped()) where = ConvertFromScreen(message->DropPoint());
+      Say(8, where);
+      Event event{kChosen, drop_id_, {}, false};
+      event.files = paths_of(message);
+      push(std::move(event));
+    } else {
+      BView::MessageReceived(message);
+    }
+  }
+
+  void AcceptDrops(int32 id) { drop_id_ = id; }
+
+ private:
+  enum Held { kFree, kPressed, kDragging, kResizing };
+  struct Picture {
+    int32 width, height;
+    std::string pixels;
+  };
+
+  BPoint ScreenWhere(BPoint where) const {
+    BPoint screen;
+    BMessage* message = Window()->CurrentMessage();
+    if (message != nullptr && message->FindPoint("screen_where", &screen) == B_OK) return screen;
+    return ConvertToScreen(where);
+  }
+
+  BPoint Pixel(BPoint where) const {
+    return BPoint(floorf(where.x / scale_), floorf(where.y / scale_));
+  }
+
+  void Say(int32 what, BPoint where) {
+    SayAt(what, Pixel(where));
+  }
+
+  void SayAt(int32 what, BPoint pixel) {
+    if (what == 5 && pixel == last_) return;
+    last_ = pixel;
+    Event event{kPointer, id_, {}, false};
+    event.index = what;
+    event.place = BRect(last_, last_);
+    push(std::move(event));
+  }
+
+  void Compose(Op::Mark mark) {
+    const Picture* picture = nullptr;
+    if (mark.kind == Op::Mark::kPiece) {
+      auto found = pictures_.find(mark.picture);
+      if (found == pictures_.end()) return;
+      picture = &found->second;
+    }
+    int32 left = std::max(0, -mark.x), top = std::max(0, -mark.y);
+    int32 right = std::min(mark.width, width_ - mark.x);
+    int32 bottom = std::min(mark.height, height_ - mark.y);
+    if (picture != nullptr) {
+      left = std::max(left, -mark.from_x);
+      top = std::max(top, -mark.from_y);
+      right = std::min(right, picture->width - mark.from_x);
+      bottom = std::min(bottom, picture->height - mark.from_y);
+    }
+    if (left >= right) return;
+    uint8* bits = static_cast<uint8*>(shown_->Bits());
+    int32 row = shown_->BytesPerRow();
+    for (int32 y = top; y < bottom; y++) {
+      uint8* to = bits + (mark.y + y) * row + (mark.x + left) * 4;
+      if (picture != nullptr) {
+        size_t at = ((size_t)(mark.from_y + y) * picture->width + mark.from_x + left) * 4;
+        memcpy(to, picture->pixels.data() + at, (right - left) * 4);
+      } else {
+        std::fill_n(reinterpret_cast<uint32*>(to), right - left, (uint32)mark.picture);
+      }
+    }
+  }
+
+  int32 id_;
+  int32 width_ = 0, height_ = 0, scale_ = 1;
+  BBitmap* shown_ = nullptr;
+  std::map<int32, Picture> pictures_;
+  std::vector<Op::Mark> written_;
+  BRect drag_, menu_, minimize_, resize_;
+  Held held_ = kFree;
+  int32 drop_id_ = -1;
+  BPoint grip_, last_;
+};
+
+class TextField : public BTextControl {
+ public:
+  explicit TextField(const char* label) : BTextControl(label, "", nullptr) {}
+
+  void SetTextQuietly(const char* text) {
+    quiet_ = true;
+    SetText(text);
+    quiet_ = false;
+  }
+
+  status_t Invoke(BMessage* message) override {
+    if (message == nullptr || message->what != kEvent) return BTextControl::Invoke(message);
+    if (quiet_) return B_OK;
+    BMessage copy(*message);
+    copy.AddString("gui:text", Text());
+    return BTextControl::Invoke(&copy);
+  }
+
+ private:
+  bool quiet_ = false;
+};
+
+class Button : public BButton {
+ public:
+  Button(const char* label, BMessage* message) : BButton(label, message) {}
+
+  void DetachedFromWindow() override {
+    if (Window()->DefaultButton() == this) Window()->SetDefaultButton(nullptr);
+    BButton::DetachedFromWindow();
+  }
+};
+
+class CheckBox : public BCheckBox {
+ public:
+  CheckBox(const char* label, BMessage* message) : BCheckBox(label, message) {}
+
+  status_t Invoke(BMessage* message) override {
+    BMessage* sent = message != nullptr ? message : Message();
+    if (sent == nullptr || sent->what != kEvent) return BCheckBox::Invoke(message);
+    BMessage copy(*sent);
+    copy.AddBool("gui:checked", Value() == B_CONTROL_ON);
+    return BCheckBox::Invoke(&copy);
+  }
+
+  void AttachedToWindow() override {
+    BCheckBox::AttachedToWindow();
+    AdoptParentColors();
+  }
+};
+
+class Slider : public BSlider {
+ public:
+  Slider(int32 id, bool triangle, int32 color, float thickness, float width)
+      : BSlider("slider", nullptr, event_message(id, kSelect), 0, kSteps, B_HORIZONTAL,
+                triangle ? B_TRIANGLE_THUMB : B_BLOCK_THUMB) {
+    float em = be_plain_font->Size();
+    SetModificationMessage(event_message(id, kSelect));
+    SetBarThickness(roundf(thickness * em));
+    rgb_color fill = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_3_TINT);
+    if (color >= 0)
+      fill = make_color((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
+    UseFillColor(true, &fill);
+    SetExplicitMinSize(BSize(ceilf(width * em), B_SIZE_UNSET));
+    SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+  }
+
+  void Move(float value) {
+    if (!IsTracking()) SetValue(static_cast<int32>(roundf(std::clamp(value, 0.0f, 1.0f) * kSteps)));
+  }
+
+  void SetValue(int32 value) override {
+    int32 before = Value();
+    BSlider::SetValue(value);
+    if (Style() != B_TRIANGLE_THUMB || Value() == before) return;
+    BRect under = Bounds();
+    under.top = BarFrame().bottom;
+    Invalidate(under);
+  }
+
+  status_t Invoke(BMessage* message) override {
+    BMessage* sent = message != nullptr ? message : Message();
+    if (sent == nullptr || sent->what != kEvent) return BSlider::Invoke(message);
+    BMessage copy(*sent);
+    copy.AddInt32("gui:index", Value());
+    return BSlider::Invoke(&copy);
+  }
+
+  BRect BarFrame() const override {
+    BRect frame = BSlider::BarFrame();
+    frame.left = 0;
+    frame.right = Bounds().Width();
+    return frame;
+  }
+
+  BRect ThumbFrame() const override {
+    BRect frame = BSlider::ThumbFrame();
+    frame.OffsetBy(std::max(0.0f, -frame.left), 0);
+    frame.OffsetBy(std::min(0.0f, Bounds().Width() - frame.right), 0);
+    if (Style() == B_BLOCK_THUMB) {
+      frame.InsetBy(2, 2);
+      frame.bottom += 1;
+    }
+    return frame;
+  }
+
+  void DrawThumb() override {
+    if (!IsEnabled()) return;
+    if (Style() == B_BLOCK_THUMB) return BSlider::DrawThumb();
+    BRect frame = ThumbFrame();
+    be_control_look->DrawSliderTriangle(this, frame, frame, make_color(255, 52, 52), 0,
+                                        B_HORIZONTAL);
+  }
+
+ private:
+  static const int32 kSteps = 1000;
+};
+
+class ScrollableGroup : public BView {
+ public:
+  explicit ScrollableGroup(bool document)
+      : BView(nullptr, B_FRAME_EVENTS), content_(new BGroupView(B_VERTICAL, 0.0)) {
+    color_which background = document ? B_DOCUMENT_BACKGROUND_COLOR : B_PANEL_BACKGROUND_COLOR;
+    color_which text = document ? B_DOCUMENT_TEXT_COLOR : B_PANEL_TEXT_COLOR;
+    for (BView* view : {static_cast<BView*>(this), static_cast<BView*>(content_)}) {
+      view->SetViewUIColor(background);
+      view->SetLowUIColor(background);
+      view->SetHighUIColor(text);
+    }
+    if (document)
+      content_->GroupLayout()->SetInsets(0);
+    else
+      content_->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING);
+    content_->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+    AddChild(content_);
+  }
+
+  BGroupLayout* Content() const { return content_->GroupLayout(); }
+
+  BSize MinSize() override {
+    return BSize(content_->MinSize().width, be_plain_font->Size() * kMinimumLines);
+  }
+
+  BSize MaxSize() override { return BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED); }
+
+  BSize PreferredSize() override {
+    BSize size = content_->PreferredSize();
+    size.height = std::min(size.height, be_plain_font->Size() * kPreferredLines);
+    return size;
+  }
+
+  void DoLayout() override { Fit(); }
+
+  void FrameResized(float width, float height) override {
+    BView::FrameResized(width, height);
+    Fit();
+  }
+
+  void KeyDown(const char* bytes, int32 count) override {
+    BScrollBar* bar = ScrollBar(B_VERTICAL);
+    if (bar == nullptr || count != 1) return BView::KeyDown(bytes, count);
+    float step, page, first, last;
+    bar->GetSteps(&step, &page);
+    bar->GetRange(&first, &last);
+    page -= step;
+    bool back = (modifiers() & B_SHIFT_KEY) != 0;
+    switch (bytes[0]) {
+      case B_UP_ARROW:
+        return bar->SetValue(bar->Value() - step);
+      case B_DOWN_ARROW:
+        return bar->SetValue(bar->Value() + step);
+      case B_PAGE_UP:
+        return bar->SetValue(bar->Value() - page);
+      case B_PAGE_DOWN:
+        return bar->SetValue(bar->Value() + page);
+      case B_SPACE:
+        return bar->SetValue(bar->Value() + (back ? -page : page));
+      case B_HOME:
+        return bar->SetValue(first);
+      case B_END:
+        return bar->SetValue(last);
+    }
+    BView::KeyDown(bytes, count);
+  }
+
+  void Fit() {
+    float width = Bounds().Width();
+    float visible = Bounds().Height();
+    float height = content_->PreferredSize().height;
+    if (content_->HasHeightForWidth()) {
+      float least, most;
+      content_->GetHeightForWidth(width, &least, &most, &height);
+      height = std::max(height, least);
+    }
+    content_->MoveTo(0, 0);
+    content_->ResizeTo(width, std::max(height, visible));
+    BScrollBar* bar = ScrollBar(B_VERTICAL);
+    if (bar == nullptr) return;
+    bar->SetRange(0, std::max(0.0f, height - visible));
+    bar->SetProportion(height > 0 ? std::min(1.0f, visible / height) : 1);
+    bar->SetSteps(be_plain_font->Size() * 2, visible);
+  }
+
+ private:
+  static constexpr float kMinimumLines = 6;
+  static constexpr float kPreferredLines = 30;
+  BGroupView* content_;
+};
+
+class Face : public BGroupView {
+ public:
+  Face() : BGroupView(B_VERTICAL, 0) {
+    SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
+    GroupLayout()->SetInsets(be_control_look->DefaultLabelSpacing() * 2);
+    SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+  }
+
+  void Draw(BRect update) override {
+    BGroupView::Draw(update);
+    SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_4_TINT));
+    StrokeRect(Bounds());
+  }
+
+  static float Radius() { return be_plain_font->Size() * 0.55f; }
+
+  static void DrawShape(BView* view) {
+    Face* face = nullptr;
+    for (BView* up = view->Parent(); up != nullptr && face == nullptr; up = up->Parent())
+      face = dynamic_cast<Face*>(up);
+    if (face == nullptr) return;
+    BView* query = face->FindView(kQueryPlace);
+    if (query == nullptr) return;
+    BView* list = face->FindView(kList);
+    for (BView* up = list; up != nullptr && up != face; up = up->Parent())
+      if (up->IsHidden(up)) {
+        list = nullptr;
+        break;
+      }
+    auto frame = [view](BView* of) {
+      return view->ConvertFromScreen(of->ConvertToScreen(of->Bounds()));
+    };
+    BRect head = frame(query).InsetBySelf(0, 1);
+    head.right -= 1;
+    BRect under = head;
+    if (list != nullptr) under = frame(list).InsetBySelf(1, 1);
+    BShape shape = Stepped(head, under);
+    view->PushState();
+    view->SetHighUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+    view->MovePenTo(B_ORIGIN);
+    view->FillShape(&shape);
+    if (list != nullptr) {
+      view->SetHighUIColor(B_PANEL_BACKGROUND_COLOR);
+      view->StrokeLine(BPoint(head.left - Radius(), under.top), BPoint(head.right, under.top));
+    }
+    view->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+                                 ui_color(B_PANEL_TEXT_COLOR), 97));
+    view->MovePenTo(B_ORIGIN);
+    view->StrokeShape(&shape);
+    view->PopState();
+  }
+
+  static float NamesLeft() {
+    float em = be_plain_font->Size(), gap = roundf(em / 2);
+    return kSide + roundf(gap * 2.5f) + roundf(em * 8 / 3) + gap * 2;
+  }
+
+  static constexpr float kSide = 5;
+  static constexpr const char* kQueryPlace = "query place";
+  static constexpr const char* kList = "fitted scroll";
+
+ private:
+  static BShape Stepped(BRect head, BRect list) {
+    float r = Radius();
+    std::vector<BPoint> corners = {head.LeftTop(), head.RightTop(), list.RightBottom()};
+    if (list.left < head.left) {
+      corners.push_back(list.LeftBottom());
+      corners.push_back(list.LeftTop());
+      corners.push_back(BPoint(head.left, list.top));
+    } else {
+      corners.push_back(head.LeftBottom());
+    }
+    BShape shape;
+    size_t n = corners.size();
+    for (size_t i = 0; i < n; i++) {
+      BPoint corner = corners[i];
+      auto toward = [&](BPoint other) {
+        auto step = [r](float by) { return by > 0 ? r : by < 0 ? -r : 0; };
+        return corner + BPoint(step(other.x - corner.x), step(other.y - corner.y));
+      };
+      BPoint in = toward(corners[(i + n - 1) % n]), out = toward(corners[(i + 1) % n]);
+      if (i == 0)
+        shape.MoveTo(in);
+      else
+        shape.LineTo(in);
+      const float k = 0.5523f;
+      auto near = [&](BPoint end) {
+        return BPoint(end.x + (corner.x - end.x) * k, end.y + (corner.y - end.y) * k);
+      };
+      shape.BezierTo(near(in), near(out), out);
+    }
+    shape.Close();
+    return shape;
+  }
+};
+
+class FittedScroll : public BView {
+ public:
+  FittedScroll()
+      : BView(Face::kList, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
+        group_(new ScrollableGroup(true)),
+        bar_(new BScrollBar(BRect(0, 0, 14, 40), nullptr, group_, 0, 0, B_VERTICAL)) {
+    SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+    AddChild(group_);
+    AddChild(bar_);
+    bar_->Hide();
+  }
+
+  BGroupLayout* Content() const { return group_->Content(); }
+
+  BSize MinSize() override { return BSize(group_->MinSize().width, Height()); }
+  BSize MaxSize() override { return BSize(B_SIZE_UNLIMITED, Height()); }
+  BSize PreferredSize() override { return MinSize(); }
+
+  void DoLayout() override {
+    BRect within = Within();
+    group_->MoveTo(within.LeftTop());
+    group_->ResizeTo(within.Width(), within.Height());
+    group_->Fit();
+  }
+
+  void Draw(BRect update) override {
+    BView::Draw(update);
+    Face::DrawShape(this);
+  }
+
+  static void Rewind(BWindow* window) {
+    if (window == nullptr) return;
+    if (auto scroll = dynamic_cast<FittedScroll*>(window->FindView(Face::kList)))
+      scroll->bar_->SetValue(0);
+  }
+
+ private:
+  BRect Within() {
+    BRect within = Bounds().InsetByCopy(Face::kSide, 0);
+    within.top += kTop;
+    within.bottom -= kBottom;
+    return within;
+  }
+  float Height() {
+    float wanted = group_->Content()->View()->PreferredSize().height + kTop + kBottom;
+    return std::min(wanted, floorf(BScreen(Window()).Frame().Height() * kMost));
+  }
+
+  static constexpr float kTop = 3;
+  static constexpr float kBottom = 5;
+  static constexpr float kMost = 0.55f;
+  ScrollableGroup* group_;
+  BScrollBar* bar_;
+};
+
+void pass_click(BView* view, BPoint where) {
+  if (BView* parent = view->Parent()) parent->MouseDown(view->ConvertToParent(where));
+}
+
+class Group : public BGroupView {
+ public:
+  Group(orientation axis, float spacing) : BGroupView(axis, spacing) {}
+
+  void Fit() {
+    bool empty = CountChildren() == 0;
+    if (empty == collapsed_) return;
+    collapsed_ = empty;
+    if (empty)
+      Hide();
+    else
+      Show();
+  }
+
+  void AttachedToWindow() override {
+    BGroupView::AttachedToWindow();
+    AdoptParentColors();
+  }
+
+  void MouseDown(BPoint where) override { pass_click(this, where); }
+
+ private:
+  bool collapsed_ = false;
+};
+
+class Label : public BStringView {
+ public:
+  explicit Label(bool truncate = false) : BStringView(nullptr, ""), truncate_(truncate) {}
+
+  void AttachedToWindow() override {
+    BStringView::AttachedToWindow();
+    AdoptParentColors();
+    if (muted_) {
+      float tint;
+      color_which which = HighUIColor(&tint);
+      if (which != B_NO_COLOR)
+        SetHighUIColor(which, B_LIGHTEN_1_TINT);
+      else
+        SetHighColor(tint_color(HighColor(), B_LIGHTEN_1_TINT));
+    }
+  }
+
+  void Mute() { muted_ = true; }
+
+  void MouseDown(BPoint where) override { pass_click(this, where); }
+
+  BSize MinSize() override {
+    BSize size = BStringView::MinSize();
+    if (truncate_) size.width = StringWidth("M") * 4;
+    return size;
+  }
+
+  void Draw(BRect update) override {
+    if (!truncate_) {
+      BStringView::Draw(update);
+      return;
+    }
+    BRect bounds = Bounds();
+    BString text(Text());
+    BFont font;
+    GetFont(&font);
+    font.TruncateString(&text, B_TRUNCATE_END, bounds.Width());
+    font_height height;
+    font.GetHeight(&height);
+    float width = font.StringWidth(text.String());
+    float x = 0;
+    if (Alignment() == B_ALIGN_RIGHT)
+      x = bounds.Width() - width;
+    else if (Alignment() == B_ALIGN_CENTER)
+      x = (bounds.Width() - width) / 2;
+    float y = (bounds.Height() - ceilf(height.ascent + height.descent)) / 2 + ceilf(height.ascent);
+    DrawString(text.String(), BPoint(x, y));
+  }
+
+ private:
+  bool muted_ = false;
+  bool truncate_;
+};
+
+static BBitmap* fit_icon(BBitmap* picture, float pixels) {
+  BRect square(0, 0, pixels - 1, pixels - 1);
+  BBitmap* icon;
+  BRect source = picture->Bounds();
+  float scale = std::min(pixels / (source.Width() + 1), pixels / (source.Height() + 1));
+  float width = roundf((source.Width() + 1) * scale), height = roundf((source.Height() + 1) * scale);
+  BRect fitted(0, 0, width - 1, height - 1);
+  fitted.OffsetTo(floorf((pixels - width) / 2), floorf((pixels - height) / 2));
+  icon = new BBitmap(square, B_BITMAP_ACCEPTS_VIEWS, B_RGBA32);
+  BView* view = new BView(square, "icon", 0, 0);
+  icon->AddChild(view);
+  if (icon->Lock()) {
+    view->SetHighColor(0, 0, 0, 0);
+    view->FillRect(square);
+    draw_picture(view, icon, picture, fitted);
+    icon->RemoveChild(view);
+    icon->Unlock();
+  }
+  delete view;
+  delete picture;
+  return icon;
+}
+
+static BBitmap* picture_icon(const char* file, float pixels) {
+  BRect square(0, 0, pixels - 1, pixels - 1);
+  BFile in(file, B_READ_ONLY);
+  off_t size = 0;
+  if (in.GetSize(&size) != B_OK || size <= 0 || size > 1024 * 1024) return nullptr;
+  std::vector<uint8> data(size);
+  if (in.Read(data.data(), size) != size) return nullptr;
+  BBitmap* icon = new BBitmap(square, B_RGBA32);
+  if (BIconUtils::GetVectorIcon(data.data(), size, icon) == B_OK) return icon;
+  delete icon;
+  BBitmap* picture = BTranslationUtils::GetBitmapFile(file);
+  if (picture == nullptr) return nullptr;
+  return fit_icon(picture, pixels);
+}
+
+static BBitmap* thumbnail_icon(const char* path, float pixels) {
+  BNode node(path);
+  time_t modified;
+  int64 created;
+  attr_info info;
+  if (node.InitCheck() != B_OK || node.GetModificationTime(&modified) != B_OK ||
+      node.ReadAttr("Media:Thumbnail:CreationTime", B_TIME_TYPE, 0, &created, sizeof(created)) !=
+          sizeof(created) ||
+      created <= modified || node.GetAttrInfo("Media:Thumbnail", &info) != B_OK)
+    return nullptr;
+  BMallocIO data;
+  data.SetSize(info.size);
+  if (node.ReadAttr("Media:Thumbnail", info.type, 0, const_cast<void*>(data.Buffer()),
+                    info.size) != info.size)
+    return nullptr;
+  BBitmap* picture = BTranslationUtils::GetBitmap(&data);
+  return picture == nullptr ? nullptr : fit_icon(picture, pixels);
+}
+
+static BBitmap* load_icon(int32 kind, const char* source, float pixels) {
+  if (kind == 2) return picture_icon(source, pixels);
+  BBitmap* bitmap = new BBitmap(BRect(0, 0, pixels - 1, pixels - 1), B_RGBA32);
+  status_t status = B_ERROR;
+  if (kind == 0) {
+    BNodeInfo info;
+    BNode node(source);
+    char type[B_MIME_TYPE_LENGTH];
+    bool program = info.SetTo(&node) == B_OK && info.GetType(type) == B_OK &&
+                   strcmp(type, B_APP_MIME_TYPE) == 0;
+    if (!program) {
+      if (BBitmap* thumbnail = thumbnail_icon(source, pixels)) {
+        delete bitmap;
+        return thumbnail;
+      }
+    }
+    entry_ref ref;
+    if (get_ref_for_path(source, &ref) == B_OK)
+      status = BNodeInfo::GetTrackerIcon(&ref, bitmap, static_cast<icon_size>(pixels));
+  }
+  const char* type = kind == 0 ? "application/x-vnd.Be-elfexecutable" : source;
+  if (status != B_OK) status = BMimeType(type).GetIcon(bitmap, static_cast<icon_size>(pixels));
+  if (status != B_OK) {
+    delete bitmap;
+    return nullptr;
+  }
+  return bitmap;
+}
+
+class Icon : public BView {
+ public:
+  explicit Icon(float size)
+      : BView(nullptr, B_WILL_DRAW), pixels_(roundf(size * be_plain_font->Size() / 12)) {
+    SetExplicitMinSize(BSize(pixels_ - 1, pixels_ - 1));
+    SetExplicitMaxSize(BSize(pixels_ - 1, pixels_ - 1));
+  }
+
+  ~Icon() override { delete bitmap_; }
+
+  void AttachedToWindow() override {
+    BView::AttachedToWindow();
+    AdoptParentColors();
+  }
+
+  void MouseDown(BPoint where) override { pass_click(this, where); }
+
+  void Set(int32 kind, const char* source) {
+    delete bitmap_;
+    bitmap_ = load_icon(kind, source, pixels_);
+    Invalidate();
+  }
+
+  void Draw(BRect) override {
+    if (bitmap_ == nullptr) return;
+    SetDrawingMode(B_OP_ALPHA);
+    SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+    DrawBitmap(bitmap_, Bounds());
+    SetDrawingMode(B_OP_COPY);
+  }
+
+ private:
+  float pixels_;
+  BBitmap* bitmap_ = nullptr;
+};
+
+bool is_canvas(BView* view);
+
+class Item : public BGroupView {
+ public:
+  Item(int32 id, bool card) : BGroupView(B_VERTICAL, 0), id_(id), card_(card) {
+    GroupLayout()->SetInsets(card ? B_USE_ITEM_INSETS : B_USE_HALF_ITEM_INSETS);
+    if (card) SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
+  }
+
+  void AttachedToWindow() override {
+    BGroupView::AttachedToWindow();
+    Rest(this);
+  }
+
+  void Draw(BRect update) override {
+    BGroupView::Draw(update);
+    if (!card_) return;
+    float radius = be_control_look->DefaultItemSpacing() / 2;
+    BRect bounds = Bounds();
+    if (Parent() != nullptr) {
+      SetHighColor(Parent()->ViewColor());
+      FillRect(bounds);
+    }
+    SetHighColor(ViewColor());
+    FillRoundRect(bounds, radius, radius);
+    SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT));
+    StrokeRoundRect(bounds, radius, radius);
+  }
+
+  void MouseDown(BPoint) override {
+    SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
+    pressed_ = true;
+    Highlight(true);
+  }
+
+  void MouseMoved(BPoint where, uint32, const BMessage*) override {
+    if (pressed_) Highlight(Bounds().Contains(where));
+  }
+
+  void MouseUp(BPoint where) override {
+    if (!pressed_) return;
+    pressed_ = false;
+    Highlight(false);
+    if (Bounds().Contains(where)) push({kClick, id_, {}, false});
+  }
+
+ private:
+  void Highlight(bool on) {
+    if (on == lit_) return;
+    lit_ = on;
+    Paint(this, on);
+  }
+
+  void Rest(BView* view) {
+    if (view == this && card_) {
+      SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+      SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+      SetHighUIColor(B_DOCUMENT_TEXT_COLOR);
+    } else {
+      view->AdoptParentColors();
+    }
+  }
+
+  void Paint(BView* view, bool on) {
+    if (on) {
+      view->SetViewUIColor(B_LIST_SELECTED_BACKGROUND_COLOR);
+      view->SetLowUIColor(B_LIST_SELECTED_BACKGROUND_COLOR);
+      view->SetHighUIColor(B_LIST_SELECTED_ITEM_TEXT_COLOR);
+    } else {
+      Rest(view);
+    }
+    view->Invalidate();
+    for (int32 i = 0; i < view->CountChildren(); i++) {
+      BView* child = view->ChildAt(i);
+      if (dynamic_cast<Group*>(child) != nullptr || dynamic_cast<Label*>(child) != nullptr ||
+          dynamic_cast<Icon*>(child) != nullptr || is_canvas(child))
+        Paint(child, on);
+    }
+  }
+
+  int32 id_;
+  bool card_;
+  bool pressed_ = false;
+  bool lit_ = false;
+};
+
+class FlowLayout : public BAbstractLayout {
+ public:
+  explicit FlowLayout(float em) : em_(em) {}
+
+  BSize BaseMinSize() override { return BSize(Column(), Height(B_SIZE_UNLIMITED / 2)); }
+  BSize BasePreferredSize() override {
+    float width = Column() * 3 + Spacing() * 2;
+    return BSize(width, Height(width));
+  }
+  BSize BaseMaxSize() override { return BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED); }
+
+  bool HasHeightForWidth() override { return true; }
+  void GetHeightForWidth(float width, float* min, float* max, float* preferred) override {
+    float height = Height(width);
+    if (min != nullptr) *min = height;
+    if (max != nullptr) *max = height;
+    if (preferred != nullptr) *preferred = height;
+  }
+
+  void DoLayout() override {
+    BRect area = LayoutArea();
+    int columns = Columns(area.Width());
+    float width = (area.Width() - Spacing() * (columns - 1)) / columns;
+    float y = area.top;
+    std::vector<BLayoutItem*> row;
+    auto place = [&]() {
+      float tallest = Tallest(row, width);
+      for (size_t i = 0; i < row.size(); i++) {
+        float x = area.left + i * (width + Spacing());
+        row[i]->AlignInFrame(BRect(x, y, x + width, y + tallest));
+      }
+      y += tallest + Spacing();
+      row.clear();
+    };
+    for (BLayoutItem* item : Visible()) {
+      row.push_back(item);
+      if (static_cast<int>(row.size()) == columns) place();
+    }
+    if (!row.empty()) place();
+  }
+
+ private:
+  float Column() const { return be_plain_font->Size() * em_; }
+  float Spacing() const { return be_control_look->DefaultItemSpacing(); }
+  int Columns(float width) const {
+    return std::max(1, static_cast<int>((width + Spacing()) / (Column() + Spacing())));
+  }
+
+  std::vector<BLayoutItem*> Visible() {
+    std::vector<BLayoutItem*> items;
+    for (int32 i = 0; i < CountItems(); i++)
+      if (ItemAt(i)->IsVisible()) items.push_back(ItemAt(i));
+    return items;
+  }
+
+  static float Tallest(const std::vector<BLayoutItem*>& row, float width) {
+    float tallest = 0;
+    for (BLayoutItem* item : row) {
+      float height = item->PreferredSize().height;
+      if (item->HasHeightForWidth()) item->GetHeightForWidth(width, nullptr, nullptr, &height);
+      tallest = std::max(tallest, height);
+    }
+    return tallest;
+  }
+
+  float Height(float width) {
+    std::vector<BLayoutItem*> items = Visible();
+    if (items.empty()) return 0;
+    int columns = Columns(width);
+    float column = (width - Spacing() * (columns - 1)) / columns;
+    float height = 0;
+    for (size_t start = 0; start < items.size(); start += columns) {
+      std::vector<BLayoutItem*> row(items.begin() + start,
+                                    items.begin() + std::min(items.size(), start + columns));
+      height += Tallest(row, column) + (start > 0 ? Spacing() : 0);
+    }
+    return height;
+  }
+
+  float em_;
+};
+
+class Grid : public BView {
+ public:
+  explicit Grid(float em) : BView(nullptr, 0), layout_(new FlowLayout(em)) { SetLayout(layout_); }
+
+  void AttachedToWindow() override {
+    BView::AttachedToWindow();
+    AdoptParentColors();
+  }
+
+  FlowLayout* Flow() const { return layout_; }
+
+ private:
+  FlowLayout* layout_;
+};
+
+class SideItem : public BListItem {
+ public:
+  explicit SideItem(const Op::Line& line) : heading_(line.heading), text_(line.text) {
+    if (!heading_) icon_ = load_icon(line.icon_kind, line.icon.c_str(), IconPixels());
+  }
+
+  ~SideItem() override { delete icon_; }
+
+  static float IconPixels() { return be_control_look->ComposeIconSize(16).Width() + 1; }
+
+  bool IsHeading() const { return heading_; }
+
+  static BFont HeadingFont() {
+    BFont font(be_bold_font);
+    font.SetSize(be_plain_font->Size() * 0.85f);
+    return font;
+  }
+
+  float Width() const {
+    BFont font = heading_ ? HeadingFont() : BFont(be_plain_font);
+    float spacing = be_control_look->DefaultLabelSpacing();
+    float icon = heading_ ? 0 : IconPixels() + spacing;
+    return font.StringWidth(text_.c_str()) + icon + spacing * 4;
+  }
+
+  void Update(BView* owner, const BFont* font) override {
+    BFont own = heading_ ? HeadingFont() : *font;
+    BListItem::Update(owner, &own);
+    if (!heading_) SetHeight(std::max(Height(), IconPixels() + 1));
+    float padding = roundf(be_control_look->DefaultLabelSpacing() * 0.5f);
+    SetHeight(Height() + padding * (heading_ ? 4 : 2));
+  }
+
+  void DrawItem(BView* owner, BRect frame, bool complete) override {
+    rgb_color low = owner->LowColor();
+    rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
+    if (IsSelected() && !heading_) {
+      owner->SetLowColor(ui_color(B_LIST_SELECTED_BACKGROUND_COLOR));
+      text = ui_color(B_LIST_SELECTED_ITEM_TEXT_COLOR);
+    }
+    if (IsSelected() || complete) {
+      owner->SetHighColor(owner->LowColor());
+      owner->FillRect(frame);
+    }
+    BFont saved;
+    owner->GetFont(&saved);
+    float spacing = be_control_look->DefaultLabelSpacing();
+    float x = frame.left + spacing;
+    if (heading_) {
+      BFont font = HeadingFont();
+      owner->SetFont(&font);
+      text = tint_color(ui_color(B_PANEL_TEXT_COLOR), B_LIGHTEN_1_TINT);
+    } else {
+      x += spacing;
+      float pixels = IconPixels();
+      if (icon_ != nullptr) {
+        BRect icon(0, 0, pixels - 1, pixels - 1);
+        icon.OffsetTo(x, frame.top + roundf((frame.Height() - icon.Height()) / 2));
+        owner->SetDrawingMode(B_OP_ALPHA);
+        owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+        owner->DrawBitmap(icon_, icon_->Bounds(), icon, B_FILTER_BITMAP_BILINEAR);
+        owner->SetDrawingMode(B_OP_COPY);
+      }
+      x += pixels + spacing;
+    }
+    font_height height;
+    owner->GetFontHeight(&height);
+    float padding = roundf(spacing * 0.5f);
+    float baseline =
+        heading_ ? frame.bottom - padding - height.descent
+                 : frame.top + roundf((frame.Height() + height.ascent - height.descent) / 2);
+    owner->SetHighColor(text);
+    owner->DrawString(text_.c_str(), BPoint(x, baseline));
+    owner->SetFont(&saved);
+    owner->SetLowColor(low);
+  }
+
+ private:
+  bool heading_;
+  std::string text_;
+  BBitmap* icon_ = nullptr;
+};
+
+class SideList : public BListView {
+ public:
+  explicit SideList(int32 id) : BListView("side list"), id_(id) {
+    SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+    SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
+  }
+
+  ~SideList() override { Clear(); }
+
+  void SetItems(const std::vector<Op::Line>& items) {
+    quiet_ = true;
+    int32 selected = CurrentSelection();
+    Clear();
+    float width = 0;
+    for (const auto& item : items) {
+      SideItem* line = new SideItem(item);
+      width = std::max(width, line->Width());
+      AddItem(line);
+    }
+    if (selected >= 0 && selected < CountItems()) Select(selected);
+    previous_ = CurrentSelection();
+    quiet_ = false;
+    SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
+    SetExplicitMaxSize(BSize(width, B_SIZE_UNLIMITED));
+    InvalidateLayout();
+  }
+
+  void SelectQuietly(int32 index) {
+    if (index == CurrentSelection()) return;
+    quiet_ = true;
+    if (index < 0 || index >= CountItems())
+      DeselectAll();
+    else
+      Select(index);
+    previous_ = CurrentSelection();
+    quiet_ = false;
+  }
+
+  void SelectionChanged() override {
+    BListView::SelectionChanged();
+    if (quiet_) return;
+    int32 index = CurrentSelection();
+    if (index < 0) return;
+    if (static_cast<SideItem*>(ItemAt(index))->IsHeading()) {
+      int32 step = index > previous_ ? 1 : -1;
+      int32 next = index;
+      while (next >= 0 && next < CountItems() &&
+             static_cast<SideItem*>(ItemAt(next))->IsHeading())
+        next += step;
+      quiet_ = true;
+      if (next >= 0 && next < CountItems())
+        Select(next);
+      else if (previous_ >= 0)
+        Select(previous_);
+      else
+        DeselectAll();
+      quiet_ = false;
+      index = CurrentSelection();
+      if (index < 0 || index == previous_) return;
+    }
+    previous_ = index;
+    Event event{kSelect, id_, {}, false};
+    event.index = index;
+    push(event);
+  }
+
+ private:
+  void Clear() {
+    for (int32 i = CountItems() - 1; i >= 0; i--) delete static_cast<SideItem*>(RemoveItem(i));
+  }
+
+  int32 id_;
+  int32 previous_ = -1;
+  bool quiet_ = false;
+};
+
+class TableRow : public BRow {
+ public:
+  TableRow(int32 index, const std::vector<std::string>& cells) : index_(index) {
+    for (size_t i = 0; i < cells.size(); i++) SetField(new BStringField(cells[i].c_str()), i);
+  }
+
+  int32 Index() const { return index_; }
+
+ private:
+  int32 index_;
+};
+
+class Table : public BColumnListView {
+ public:
+  Table(int32 id, const std::vector<Op::Column>& columns)
+      : BColumnListView("table", B_NAVIGABLE, B_FANCY_BORDER), id_(id) {
+    float em = be_plain_font->Size();
+    for (size_t i = 0; i < columns.size(); i++)
+      AddColumn(new BStringColumn(columns[i].title.c_str(), columns[i].width * em, 3 * em,
+                                  100 * em, B_TRUNCATE_END),
+                i);
+    SetSelectionMode(B_SINGLE_SELECTION_LIST);
+    SetColumnFlags(B_ALLOW_COLUMN_RESIZE);
+    SetSortingEnabled(true);
+    if (CountColumns() > 0) SetSortColumn(ColumnAt(int32(0)), false, true);
+  }
+
+  void SetRows(const std::vector<std::vector<std::string>>& rows) {
+    quiet_ = true;
+    Clear();
+    for (size_t i = 0; i < rows.size(); i++) AddRow(new TableRow(i, rows[i]));
+    quiet_ = false;
+  }
+
+  void SelectQuietly(int32 index) {
+    if (index == Selected()) return;
+    quiet_ = true;
+    DeselectAll();
+    for (int32 i = 0; i < CountRows(); i++) {
+      BRow* row = RowAt(i);
+      if (static_cast<TableRow*>(row)->Index() == index) SetFocusRow(row, true);
+    }
+    quiet_ = false;
+  }
+
+  void SelectionChanged() override {
+    BColumnListView::SelectionChanged();
+    if (quiet_) return;
+    Event event{kSelect, id_, {}, false};
+    event.index = Selected();
+    push(event);
+  }
+
+ private:
+  int32 Selected() const {
+    BRow* row = CurrentSelection();
+    return row == nullptr ? -1 : static_cast<TableRow*>(row)->Index();
+  }
+
+  int32 id_;
+  bool quiet_ = false;
+};
+
+class Query : public BTextView {
+ public:
+  Query(int32 id, const std::string& hint) : BTextView("query"), id_(id), hint_(hint) {
+    SetWordWrap(false);
+    SetStylable(false);
+    DisallowChar('\n');
+    DisallowChar(B_TAB);
+    SetInsets(0, 0, 0, 0);
+    BFont font(be_plain_font);
+    font.SetSize(be_plain_font->Size() * kScale);
+    SetFontAndColor(&font);
+    font_height height;
+    font.GetHeight(&height);
+    float line = ceilf(height.ascent + height.descent + height.leading);
+    SetExplicitMinSize(BSize(B_SIZE_UNSET, line));
+    SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, line));
+  }
+
+  static constexpr float kScale = 1.8f;
+
+  void AttachedToWindow() override {
+    BTextView::AttachedToWindow();
+    SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+    SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+    rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
+    BFont font;
+    GetFontAndColor(0, &font);
+    SetFontAndColor(&font, B_FONT_ALL, &text);
+  }
+
+  void Draw(BRect update) override {
+    BTextView::Draw(update);
+    if (TextLength() > 0) return;
+    BFont font;
+    GetFontAndColor(0, &font);
+    font_height height;
+    font.GetHeight(&height);
+    PushState();
+    SetFont(&font);
+    SetDrawingMode(B_OP_OVER);
+    SetHighColor(mix_color(ViewColor(), ui_color(B_DOCUMENT_TEXT_COLOR), 115));
+    DrawString(hint_.c_str(), BPoint(TextRect().left + 4, ceilf(height.ascent)));
+    PopState();
+  }
+
+  void SetTextQuietly(const char* text) {
+    quiet_ = true;
+    SetText(text);
+    Select(TextLength(), TextLength());
+    quiet_ = false;
+  }
+
+ protected:
+  void InsertText(const char* text, int32 length, int32 offset,
+                  const text_run_array* runs) override {
+    bool hinted = TextLength() == 0;
+    BTextView::InsertText(text, length, offset, runs);
+    if (hinted) Invalidate();
+    Report();
+  }
+
+  void DeleteText(int32 from, int32 to) override {
+    BTextView::DeleteText(from, to);
+    if (TextLength() == 0) Invalidate();
+    Report();
+  }
+
+ private:
+  void Report() {
+    if (quiet_) return;
+    FittedScroll::Rewind(Window());
+    push({kChange, id_, Text(), false});
+  }
+
+  int32 id_;
+  std::string hint_;
+  bool quiet_ = false;
+};
+
+class Head : public BGroupView {
+ public:
+  Head(BView* icon, Query* query)
+      : BGroupView(B_HORIZONTAL, be_control_look->DefaultLabelSpacing() * 2) {
+    SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
+    SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+    float spacing = be_control_look->DefaultLabelSpacing();
+    if (icon != nullptr) {
+      BGroupView* corner = new BGroupView(B_HORIZONTAL, 0);
+      corner->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+      corner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+      corner->GroupLayout()->AddView(icon);
+      corner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+      BSize size(Face::NamesLeft() - spacing * 4 - 1, B_SIZE_UNSET);
+      corner->SetExplicitMinSize(size);
+      corner->SetExplicitMaxSize(size);
+      GroupLayout()->AddView(corner);
+    }
+    Place* place = new Place();
+    place->GroupLayout()->SetInsets(spacing * 2, spacing * 1.5f, spacing * 2, spacing * 1.5f);
+    place->GroupLayout()->AddView(query);
+    GroupLayout()->AddView(place);
+  }
+
+  void Draw(BRect update) override {
+    BGroupView::Draw(update);
+    Face::DrawShape(this);
+  }
+
+ private:
+  class Place : public BGroupView {
+   public:
+    Place() : BGroupView(B_HORIZONTAL, 0) {
+      SetName(Face::kQueryPlace);
+      SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
+      SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+    }
+    void Draw(BRect update) override {
+      BGroupView::Draw(update);
+      Face::DrawShape(this);
+    }
+  };
+};
+
+class Popover : public BWindow {
+ public:
+  explicit Popover(int32 id)
+      : BWindow(BRect(0, 0, 100, 100), "", B_BORDERED_WINDOW_LOOK, B_FLOATING_ALL_WINDOW_FEEL,
+                B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
+                    B_NOT_MINIMIZABLE | B_ASYNCHRONOUS_CONTROLS,
+                B_ALL_WORKSPACES),
+        id_(id) {
+    AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN,
+                                       &Popover::FilterKey));
+    BGroupLayout* layout = new BGroupLayout(B_VERTICAL, 0);
+    SetLayout(layout);
+    content_ = new BGroupView(B_VERTICAL);
+    content_->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING);
+    layout->AddView(content_);
+    AddShortcut(',', B_COMMAND_KEY, new BMessage(kSettingsMessage));
+  }
+
+  BGroupLayout* Content() const { return content_->GroupLayout(); }
+
+  void Present(BRect anchor) {
+    anchor_ = anchor;
+    Place();
+    if (IsHidden()) Show();
+    Activate(true);
+  }
+
+  void Dismiss() {
+    if (!IsHidden()) Hide();
+  }
+
+  void Fit() {
+    if (!IsHidden()) Place();
+  }
+
+  void WindowActivated(bool active) override {
+    BWindow::WindowActivated(active);
+    if (active || IsHidden()) return;
+    BPoint where;
+    uint32 buttons;
+    content_->GetMouse(&where, &buttons, false);
+    content_->ConvertToScreen(&where);
+    if (buttons != 0 && anchor_.InsetByCopy(-1, -1).Contains(where)) return;
+    push({kClose, id_, {}, false});
+  }
+
+  bool QuitRequested() override {
+    push({kClose, id_, {}, false});
+    return false;
+  }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what == kEvent)
+      report(message);
+    else
+      BWindow::MessageReceived(message);
+  }
+
+ private:
+  void Place() {
+    BSize size = GetLayout()->PreferredSize();
+    ResizeTo(size.Width(), size.Height());
+    BRect screen = BScreen(this).Frame();
+    float gap = be_control_look->DefaultLabelSpacing();
+    float left = roundf((anchor_.left + anchor_.right - size.Width()) / 2);
+    left = std::max(screen.left + gap, std::min(left, screen.right - size.Width() - gap));
+    float top = anchor_.bottom + gap;
+    float above = anchor_.top - gap - size.Height();
+    if (top + size.Height() > screen.bottom && above >= screen.top) top = above;
+    MoveTo(left, top);
+  }
+
+  static filter_result FilterKey(BMessage* message, BHandler**, BMessageFilter* filter) {
+    Popover* popover = static_cast<Popover*>(filter->Looper());
+    if (message->GetInt32("raw_char", 0) != B_ESCAPE) return B_DISPATCH_MESSAGE;
+    push({kClose, popover->id_, {}, false});
+    return B_SKIP_MESSAGE;
+  }
+
+  int32 id_;
+  BGroupView* content_;
+  BRect anchor_;
+};
+
+BBitmap* scaled(BBitmap* bitmap, float height) {
+  BRect bounds = bitmap->Bounds();
+  float width = roundf(height * (bounds.Width() + 1) / (bounds.Height() + 1));
+  BRect frame(0, 0, width - 1, height - 1);
+  BBitmap* copy = new BBitmap(frame, B_BITMAP_ACCEPTS_VIEWS, B_RGB32);
+  BView* view = new BView(frame, "scale", 0, 0);
+  copy->AddChild(view);
+  if (copy->Lock()) {
+    view->DrawBitmap(bitmap, bounds, frame, B_FILTER_BITMAP_BILINEAR);
+    view->Sync();
+    copy->RemoveChild(view);
+    copy->Unlock();
+  }
+  delete view;
+  return copy;
+}
+
+enum { kPictureRead = 'gpic' };
+
+class PictureReader {
+ public:
+  static void Read(BMessenger target, const std::string& file, float height) {
+    static PictureReader* reader = new PictureReader();
+    std::lock_guard<std::mutex> lock(reader->mutex_);
+    reader->jobs_.push_back({target, file, height});
+    reader->more_.notify_one();
+  }
+
+ private:
+  struct Job {
+    BMessenger target;
+    std::string file;
+    float height;
+  };
+
+  PictureReader() {
+    std::thread([this]() {
+      for (;;) Run(Next());
+    }).detach();
+  }
+
+  Job Next() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    more_.wait(lock, [this]() { return !jobs_.empty(); });
+    Job job = jobs_.front();
+    jobs_.pop_front();
+    return job;
+  }
+
+  static void Run(const Job& job) {
+    if (!job.target.IsValid()) return;
+    BBitmap* bitmap = BTranslationUtils::GetBitmapFile(job.file.c_str());
+    if (bitmap == nullptr) return;
+    if (job.height > 0) {
+      BBitmap* copy = scaled(bitmap, job.height);
+      delete bitmap;
+      bitmap = copy;
+    }
+    BMessage message(kPictureRead);
+    message.AddString("file", job.file.c_str());
+    message.AddFloat("height", job.height);
+    message.AddPointer("bitmap", bitmap);
+    if (job.target.SendMessage(&message) != B_OK) delete bitmap;
+  }
+
+  std::mutex mutex_;
+  std::condition_variable more_;
+  std::deque<Job> jobs_;
+};
+
+BFont font_of(int32 font);
+
+const uint8 kSpacing = B_CHAR_SPACING;
+
+BFont faced(bool bold, int32 face) {
+  if (face == 2) {
+    BFont font(be_fixed_font);
+    if (bold) font.SetFace(B_BOLD_FACE);
+    return font;
+  }
+  BFont font(bold ? be_bold_font : be_plain_font);
+  if (face == 1) font.SetFace(bold ? B_BOLD_FACE | B_ITALIC_FACE : B_ITALIC_FACE);
+  return font;
+}
+
+class TextArea : public BTextView {
+ public:
+  explicit TextArea(int32 id) : BTextView("text area"), id_(id) {
+    SetStylable(true);
+    SetWordWrap(true);
+    SetDoesUndo(false);
+    float em = be_plain_font->Size();
+    SetExplicitMinSize(BSize(em * 20, em * 8));
+    SetExplicitPreferredSize(BSize(em * 44, em * 40));
+    SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+  }
+
+  void AttachedToWindow() override {
+    BTextView::AttachedToWindow();
+    SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+    SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+    Center();
+  }
+
+  void FrameResized(float width, float height) override {
+    Center();
+    BTextView::FrameResized(width, height);
+  }
+
+  void Set(int32 revision, const std::string& text, int32 from, int32 upto) {
+    if (revision != revision_) return;
+    quiet_ = true;
+    const char* had = Text();
+    int32 old_size = TextLength(), size = text.size();
+    int32 start = 0;
+    while (start < old_size && start < size && had[start] == text[start]) start++;
+    while (start > 0 && Inside(text[start])) start--;
+    int32 tail = 0;
+    while (tail < old_size - start && tail < size - start &&
+           had[old_size - 1 - tail] == text[size - 1 - tail])
+      tail++;
+    while (tail > 0 && Inside(text[size - tail])) tail--;
+    if (old_size - tail > start) Delete(start, old_size - tail);
+    if (size - tail > start) Insert(start, text.data() + start, size - tail - start);
+    Select(from, upto);
+    ScrollToSelection();
+    quiet_ = false;
+    changed_ = false;
+    GetSelection(&from_, &upto_);
+  }
+
+  void SetSpans(int32 size, const std::vector<Op::Span>& spans) {
+    if (size != TextLength() || spans.empty()) return;
+    std::vector<text_run> wanted;
+    for (const Op::Span& span : spans) wanted.push_back({span.from, Font(span), Color(span)});
+    text_run_array* had = RunArray(0, size);
+    int32 count = wanted.size(), old = had == nullptr ? 0 : had->count;
+    auto same = [&](int32 i, int32 j) {
+      const text_run &a = had->runs[i], &b = wanted[j];
+      return a.offset == b.offset && a.color == b.color && a.font == b.font;
+    };
+    int32 first = 0, last = 0;
+    while (first < count && first < old && same(first, first)) first++;
+    while (last < count - first && last < old - first && same(old - 1 - last, count - 1 - last))
+      last++;
+    if (had != nullptr) FreeRunArray(had);
+    for (int32 i = first; i < count - last; i++)
+      SetFontAndColor(wanted[i].offset, i + 1 < count ? wanted[i + 1].offset : size,
+                      &wanted[i].font, B_FONT_ALL, &wanted[i].color);
+  }
+
+  void Command(int32 command) {
+    if (command == 0)
+      Cut(be_clipboard);
+    else if (command == 1)
+      Copy(be_clipboard);
+    else if (command == 2)
+      Paste(be_clipboard);
+    else
+      SelectAll();
+    Report();
+  }
+
+  void KeyDown(const char* bytes, int32 count) override {
+    BTextView::KeyDown(bytes, count);
+    Report();
+  }
+
+  void MouseUp(BPoint where) override {
+    BTextView::MouseUp(where);
+    Report();
+  }
+
+  void Select(int32 from, int32 upto) override {
+    BTextView::Select(from, upto);
+    Report();
+  }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what != kReport) BTextView::MessageReceived(message);
+    Report();
+  }
+
+ protected:
+  void InsertText(const char* text, int32 length, int32 offset,
+                  const text_run_array* runs) override {
+    BTextView::InsertText(text, length, offset, runs);
+    Changed();
+  }
+
+  void DeleteText(int32 from, int32 upto) override {
+    BTextView::DeleteText(from, upto);
+    Changed();
+  }
+
+ private:
+  static const uint32 kReport = 'grep';
+
+  static bool Inside(char byte) { return (byte & 0xc0) == 0x80; }
+
+  void Changed() {
+    if (quiet_) return;
+    revision_++;
+    if (changed_) return;
+    changed_ = true;
+    if (BLooper* looper = Looper()) looper->PostMessage(kReport, this);
+  }
+
+  void Report() {
+    if (quiet_) return;
+    int32 from, upto;
+    GetSelection(&from, &upto);
+    if (!changed_ && from == from_ && upto == upto_) return;
+    changed_ = false;
+    from_ = from;
+    upto_ = upto;
+    Event event{kEdited, id_, std::string(Text(), TextLength()), false};
+    event.index = revision_;
+    event.from = from;
+    event.upto = upto;
+    push(std::move(event));
+  }
+
+  void Center() {
+    float em = be_plain_font->Size();
+    float side = std::max(em * 2, floorf((Bounds().Width() - em * kColumn) / 2));
+    if (side == side_) return;
+    side_ = side;
+    SetInsets(side, em * 2, side, em * 2);
+  }
+
+  static BFont Font(const Op::Span& span) {
+    BFont font = faced(span.bold, span.fixed ? 2 : span.italic ? 1 : 0);
+    font.SetSize(font_of(span.size == 2 ? 4 : span.size == 1 ? 3 : 0).Size());
+    return font;
+  }
+
+  static rgb_color Color(const Op::Span& span) {
+    rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
+    if (span.tone == 2) return ui_color(B_LINK_TEXT_COLOR);
+    return span.tone == 1 ? mix_color(text, ui_color(B_DOCUMENT_BACKGROUND_COLOR), 120) : text;
+  }
+
+  static constexpr float kColumn = 38;
+  int32 id_;
+  int32 revision_ = 0;
+  int32 from_ = 0, upto_ = 0;
+  bool quiet_ = false, changed_ = false;
+  float side_ = -1;
+};
+
+bool keeps_keyboard(BWindow* window);
+
+class Canvas : public BView {
+ public:
+  Canvas(int32 id, const bool (&traits)[5])
+      : BView("canvas", B_WILL_DRAW | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE |
+                            (traits[0] ? B_NAVIGABLE : 0)),
+        id_(id),
+        keys_(traits[0]),
+        hovers_(traits[1]),
+        scrolls_(traits[2]),
+        wider_(traits[3]),
+        taller_(traits[4]) {}
+
+  ~Canvas() override {
+    for (auto& [key, picture] : pictures_) delete picture.bitmap;
+    for (auto& [key, icon] : icons_) delete icon;
+  }
+
+  void SetFit(float width, float height) {
+    float em = be_plain_font->Size();
+    BSize size(ceilf(width * em), ceilf(height * em));
+    SetExplicitMinSize(size);
+    SetExplicitPreferredSize(size);
+    SetExplicitMaxSize(BSize(wider_ ? B_SIZE_UNLIMITED : size.width,
+                             taller_ ? B_SIZE_UNLIMITED : size.height));
+  }
+
+  void SetEnabled(bool enabled) {
+    enabled_ = enabled;
+    if (!keys_) return;
+    if (!enabled && IsFocus()) MakeFocus(false);
+    SetFlags(enabled ? Flags() | B_NAVIGABLE : Flags() & ~B_NAVIGABLE);
+  }
+
+  void ShowMenu(int32 answer, int32 rows, const std::vector<std::string>& items, int32 marked) {
+    BPopUpMenu* menu = new BPopUpMenu("canvas", false, false, B_ITEMS_IN_MATRIX);
+    float em = be_plain_font->Size();
+    BSize size(0, ceilf(em * 1.6f));
+    for (const std::string& item : items)
+      size.width = std::max(size.width, ceilf(be_plain_font->StringWidth(item.c_str()) + em * 2.4f));
+    for (int32 i = 0; i < static_cast<int32>(items.size()); i++) {
+      BMessage* message = new BMessage(kEvent);
+      message->AddInt32("gui:id", answer);
+      message->AddInt32("gui:kind", kSelect);
+      message->AddInt32("gui:index", i);
+      BMenuItem* item = new BMenuItem(items[i].c_str(), message);
+      item->SetMarked(i == marked);
+      BPoint at((i / rows) * (size.width + 1), (i % rows) * (size.height + 1));
+      menu->AddItem(item, BRect(at, size));
+    }
+    menu->SetTargetForItems(Window());
+    menu->SetAsyncAutoDestruct(true);
+    menu->Go(ConvertToScreen(BPoint(0, Bounds().bottom + 1)), true, true,
+             ConvertToScreen(Bounds()), true);
+  }
+
+  void Set(const std::vector<Shape>& shapes) {
+    shapes_ = shapes;
+    std::map<std::string, BBitmap*> icons;
+    for (const Shape& shape : shapes_) {
+      if (shape.kind != Shape::kIcon) continue;
+      std::string key = IconKey(shape);
+      if (icons.count(key) != 0) continue;
+      auto found = icons_.find(key);
+      if (found != icons_.end()) {
+        icons[key] = found->second;
+        icons_.erase(found);
+      } else {
+        icons[key] = load_icon(shape.icon, shape.text.c_str(), shape.frame.Width() + 1);
+      }
+    }
+    for (auto& [key, icon] : icons_) delete icon;
+    icons_ = icons;
+    TakePixels();
+    Invalidate();
+  }
+
+  void SetPictures(const std::vector<std::pair<std::string, float>>& pictures) {
+    std::set<std::pair<std::string, float>> wanted(pictures.begin(), pictures.end());
+    for (auto it = pictures_.begin(); it != pictures_.end();) {
+      if (wanted.count(it->first) != 0) {
+        ++it;
+      } else {
+        delete it->second.bitmap;
+        it = pictures_.erase(it);
+      }
+    }
+    for (const auto& key : pictures)
+      if (pictures_.emplace(key, Picture{}).second)
+        PictureReader::Read(BMessenger(this), key.first, key.second);
+  }
+
+  void SetTips(const std::vector<std::pair<BRect, std::string>>& tips) { tips_ = tips; }
+
+  void ScrollInto(float top, float bottom) {
+    if (BWindow* window = Window()) window->Layout(false);
+    for (BView* view = Parent(); view != nullptr; view = view->Parent()) {
+      BScrollBar* bar = view->ScrollBar(B_VERTICAL);
+      if (bar == nullptr) continue;
+      BRect shown = view->Bounds();
+      float from = view->ConvertFromScreen(ConvertToScreen(BPoint(0, top))).y;
+      float to = view->ConvertFromScreen(ConvertToScreen(BPoint(0, bottom))).y;
+      if (from < shown.top)
+        bar->SetValue(from);
+      else if (to > shown.bottom)
+        bar->SetValue(std::min(from, to - shown.Height()));
+      return;
+    }
+  }
+
+  void AttachedToWindow() override {
+    BView::AttachedToWindow();
+    AdoptParentColors();
+    if (keeps_keyboard(Window())) SetFlags(Flags() & ~B_NAVIGABLE);
+    Measure();
+  }
+
+  void FrameResized(float, float) override { Measure(); }
+
+  void Draw(BRect update) override {
+    TellSeen();
+    SetDrawingMode(B_OP_ALPHA);
+    SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+    size_t pixels = 0;
+    for (const Shape& shape : shapes_) {
+      if (shape.color) SetHighColor(shape.color(this));
+      MovePenTo(0, 0);
+      switch (shape.kind) {
+        case Shape::kFill:
+          FillShape(shape.path.get());
+          break;
+        case Shape::kStroke:
+          SetPenSize(shape.width);
+          StrokeShape(shape.path.get());
+          break;
+        case Shape::kText:
+          Write(shape, update);
+          break;
+        case Shape::kField:
+          Field_frame(shape);
+          break;
+        case Shape::kButton:
+          Button_frame(shape, update);
+          break;
+        case Shape::kImage: {
+          auto found = pictures_.find({shape.text, shape.kept});
+          if (found == pictures_.end() || found->second.bitmap == nullptr ||
+              !shape.frame.Intersects(update))
+            break;
+          if (!found->second.alpha) SetDrawingMode(B_OP_COPY);
+          DrawBitmap(found->second.bitmap, shape.part, shape.frame, B_FILTER_BITMAP_BILINEAR);
+          SetDrawingMode(B_OP_ALPHA);
+          break;
+        }
+        case Shape::kIcon:
+          if (auto found = icons_.find(IconKey(shape));
+              found != icons_.end() && found->second != nullptr)
+            DrawBitmap(found->second, shape.frame.LeftTop());
+          break;
+        case Shape::kGradient: {
+          BGradientLinear gradient(shape.at, shape.to);
+          gradient.AddColor(shape.color(this), 0);
+          gradient.AddColor(shape.to_color(this), 255);
+          FillRect(shape.frame, gradient);
+          break;
+        }
+        case Shape::kPixels:
+          if (pixels >= moving_.size()) break;
+          SetDrawingMode(B_OP_COPY);
+          DrawBitmap(moving_[pixels].get(), moving_[pixels]->Bounds(), shape.frame,
+                     B_FILTER_BITMAP_BILINEAR);
+          pixels++;
+          SetDrawingMode(B_OP_ALPHA);
+          break;
+      }
+    }
+    if (pixels > 0) Sync();
+  }
+
+  bool Key(char byte, bool command) {
+    static const std::unordered_map<char, Canvas_key> kKeys = {
+        {B_LEFT_ARROW, kKeyLeft},     {B_RIGHT_ARROW, kKeyRight}, {B_UP_ARROW, kKeyUp},
+        {B_DOWN_ARROW, kKeyDown},     {B_PAGE_UP, kKeyPageUp},    {B_PAGE_DOWN, kKeyPageDown},
+        {B_HOME, kKeyHome},           {B_END, kKeyEnd},           {B_ENTER, kKeyEnter},
+        {B_BACKSPACE, kKeyBackspace}, {B_DELETE, kKeyDelete},
+    };
+    if (!keys_ || !enabled_) return false;
+    Event event = Happened(kKey);
+    event.command = command;
+    if (auto key = kKeys.find(byte); key != kKeys.end()) {
+      event.key = key->second;
+    } else if (byte >= ' ' && byte <= '~') {
+      event.key = kKeyTyped;
+      event.typed = byte;
+    } else {
+      return false;
+    }
+    push(std::move(event));
+    return true;
+  }
+
+  void KeyDown(const char* bytes, int32 count) override {
+    if (count != 1 || (modifiers() & B_COMMAND_KEY) != 0 || !Key(bytes[0], false))
+      BView::KeyDown(bytes, count);
+  }
+
+  void MouseDown(BPoint where) override {
+    if (!enabled_) return;
+    if (keys_ && !keeps_keyboard(Window())) MakeFocus(true);
+    Event event = Happened(kPressed, where);
+    if (BMessage* message = Window()->CurrentMessage())
+      event.presses = message->GetInt32("clicks", 1);
+    push(std::move(event));
+    SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
+  }
+
+  void MouseUp(BPoint) override { push(Happened(kLetGo)); }
+
+  void MakeFocus(bool focus = true) override {
+    bool before = IsFocus();
+    BView::MakeFocus(focus);
+    if (IsFocus() == before) return;
+    Event event = Happened(kFocused);
+    event.checked = IsFocus();
+    push(std::move(event));
+  }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what == kPictureRead) return Read(message);
+    float by;
+    if (!scrolls_ || message->what != B_MOUSE_WHEEL_CHANGED || !IsFocus() || !enabled_ ||
+        message->FindFloat("be:wheel_delta_y", &by) != B_OK || by == 0)
+      return BView::MessageReceived(message);
+    push(Happened(kScrolled, BPoint(0, by)));
+  }
+
+  void MouseMoved(BPoint where, uint32 transit, const BMessage*) override {
+    Tip(transit == B_EXITED_VIEW ? BPoint(-1, -1) : where);
+    if (!hovers_ || transit == B_OUTSIDE_VIEW) return;
+    push(transit == B_EXITED_VIEW ? Happened(kLeftIt) : Happened(kMoved, where));
+  }
+
+ private:
+  void Tip(BPoint where) {
+    std::string tip;
+    for (const auto& [area, text] : tips_)
+      if (area.Contains(where)) {
+        tip = text;
+        break;
+      }
+    if (tip == tip_) return;
+    tip_ = tip;
+    SetToolTip(tip.empty() ? nullptr : tip.c_str());
+  }
+
+  Event Happened(Canvas_event what, BPoint where = BPoint(0, 0)) const {
+    Event event{kCanvas, id_, {}, false};
+    event.canvas = what;
+    event.x = where.x;
+    event.y = where.y;
+    return event;
+  }
+
+  void TakePixels() {
+    size_t count = 0;
+    for (Shape& shape : shapes_) {
+      if (shape.kind != Shape::kPixels) continue;
+      if (count == moving_.size()) moving_.emplace_back();
+      std::unique_ptr<BBitmap>& bitmap = moving_[count++];
+      BRect bounds(0, 0, shape.across - 1, shape.down - 1);
+      if (bitmap == nullptr || bitmap->Bounds() != bounds)
+        bitmap.reset(new BBitmap(bounds, B_RGB32));
+      bitmap->ImportBits(shape.pixels->data(), shape.pixels->size(), shape.across * 4, 0, B_RGB32);
+      shape.pixels.reset();
+      if (shape.frame.Contains(Bounds())) SetViewColor(B_TRANSPARENT_COLOR);
+    }
+    moving_.resize(count);
+  }
+
+  void TellSeen() {
+    BRect seen = Bounds();
+    for (BView* view = Parent(); view != nullptr; view = view->Parent()) {
+      BRect shown = view->ConvertToScreen(view->Bounds());
+      seen = seen & ConvertFromScreen(shown);
+    }
+    if (!seen.IsValid() || (seen.top == seen_.top && seen.bottom == seen_.bottom)) return;
+    seen_ = seen;
+    push(Happened(kSeen, BPoint(seen.top, seen.bottom)));
+  }
+
+  void Measure() {
+    BRect bounds = Bounds();
+    if (bounds.Width() <= 0 || bounds.Height() < 0) return;
+    TellSeen();
+    Event event = Happened(kSized, BPoint(bounds.Width(), bounds.Height()));
+    event.em = be_plain_font->Size();
+    push(std::move(event));
+  }
+
+  void Read(BMessage* message) {
+    void* pointer;
+    if (message->FindPointer("bitmap", &pointer) != B_OK) return;
+    auto bitmap = static_cast<BBitmap*>(pointer);
+    std::string file = message->GetString("file", "");
+    float height = message->GetFloat("height", 0);
+    auto found = pictures_.find({file, height});
+    if (found == pictures_.end()) {
+      delete bitmap;
+      return;
+    }
+    delete found->second.bitmap;
+    found->second = {bitmap, has_alpha(bitmap)};
+    BRect bounds = bitmap->Bounds();
+    Event event = Happened(kRead, BPoint(bounds.Width() + 1, bounds.Height() + 1));
+    event.text = file;
+    event.kept = height;
+    push(std::move(event));
+  }
+
+  static std::string IconKey(const Shape& shape) {
+    return std::to_string(shape.icon) + ":" + std::to_string(shape.frame.IntegerWidth()) + ":" +
+           shape.text;
+  }
+
+  void Field_frame(const Shape& shape) {
+    BRect rect = shape.frame;
+    uint32 flags = (shape.focused ? BControlLook::B_FOCUSED : 0) |
+                   (shape.enabled ? 0 : BControlLook::B_DISABLED);
+    SetDrawingMode(B_OP_COPY);
+    SetPenSize(1);
+    be_control_look->DrawTextControlBorder(this, rect, shape.frame, ViewColor(), flags);
+    SetHighColor(shape.color(this));
+    FillRect(rect);
+    SetDrawingMode(B_OP_ALPHA);
+  }
+
+  void Button_frame(const Shape& shape, BRect update) {
+    BRect rect = shape.frame;
+    rgb_color base = ui_color(B_PANEL_BACKGROUND_COLOR);
+    uint32 flags = shape.pressed ? BControlLook::B_ACTIVATED : 0;
+    SetDrawingMode(B_OP_COPY);
+    SetPenSize(1);
+    be_control_look->DrawButtonFrame(this, rect, update, base, base, flags, shape.borders);
+    be_control_look->DrawButtonBackground(this, rect, update, base, flags);
+    SetDrawingMode(B_OP_ALPHA);
+  }
+
+  void Write(const Shape& shape, BRect update) {
+    if (shape.at.y + shape.size < update.top || shape.at.y - shape.size > update.bottom) return;
+    BFont font = faced(shape.bold, shape.face);
+    font.SetSize(shape.size);
+    font.SetSpacing(kSpacing);
+    SetFont(&font);
+    BString text(shape.text.c_str());
+    if (shape.within >= 0)
+      TruncateString(&text, shape.cut_middle ? B_TRUNCATE_MIDDLE : B_TRUNCATE_END,
+                     shape.within + 1);
+    float width = StringWidth(text.String());
+    float left = shape.at.x - (shape.align == 1 ? width / 2 : shape.align == 2 ? width : 0);
+    const float kCapitalHeight = 0.714f;
+    DrawString(text.String(), BPoint(left, shape.at.y + shape.size * kCapitalHeight / 2));
+  }
+
+  int32 id_;
+  bool keys_, hovers_, scrolls_, wider_, taller_;
+  bool enabled_ = true;
+  BRect seen_;
+  std::vector<Shape> shapes_;
+  std::vector<std::unique_ptr<BBitmap>> moving_;
+  struct Picture {
+    BBitmap* bitmap = nullptr;
+    bool alpha = false;
+  };
+  std::map<std::pair<std::string, float>, Picture> pictures_;
+  std::map<std::string, BBitmap*> icons_;
+  std::vector<std::pair<BRect, std::string>> tips_;
+  std::string tip_;
+};
+
+bool is_canvas(BView* view) { return dynamic_cast<Canvas*>(view) != nullptr; }
+
+class Palette : public BWindow {
+ public:
+  Palette(int32 id, float width, Query* query, BView* icon)
+      : BWindow(BRect(0, 0, 320, 80), "", B_NO_BORDER_WINDOW_LOOK, B_FLOATING_ALL_WINDOW_FEEL,
+                B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
+                    B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS,
+                B_ALL_WORKSPACES),
+        id_(id),
+        query_(query) {
+    AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN,
+                                       &Palette::FilterKey));
+    BGroupLayout* layout = new BGroupLayout(B_VERTICAL, 0);
+    SetLayout(layout);
+    Face* face = new Face();
+    float pixels = width * be_plain_font->Size();
+    face->SetExplicitMinSize(BSize(pixels, B_SIZE_UNSET));
+    face->SetExplicitMaxSize(BSize(pixels, B_SIZE_UNSET));
+    head_ = new Head(icon, query);
+    face->GroupLayout()->AddView(head_);
+    body_ = new BGroupView(B_VERTICAL, 0);
+    body_->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+    face->GroupLayout()->AddView(body_);
+    layout->AddView(face);
+  }
+
+  BGroupLayout* Content() const { return body_->GroupLayout(); }
+
+  void Present() {
+    query_->MakeFocus(true);
+    query_->SelectAll();
+    BRect screen = BScreen(this).Frame();
+    Fit();
+    MoveTo(screen.left + roundf((screen.Width() - Frame().Width()) / 2),
+           screen.top + roundf(screen.Height() / 5));
+    if (IsHidden()) Show();
+    Activate(true);
+  }
+
+  void Dismiss() {
+    if (!IsHidden()) Hide();
+  }
+
+  void Fit() {
+    bool any = false;
+    for (int32 i = 0; i < body_->CountChildren(); i++)
+      if (Shows(body_->ChildAt(i))) any = true;
+    if (any && body_->IsHidden(body_))
+      body_->Show();
+    else if (!any && !body_->IsHidden(body_))
+      body_->Hide();
+    ResizeToPreferred();
+    head_->Invalidate();
+    if (BView* place = head_->FindView(Face::kQueryPlace)) place->Invalidate();
+  }
+
+  void WindowActivated(bool active) override {
+    BWindow::WindowActivated(active);
+    if (!active && !IsHidden()) push({kClose, id_, {}, false});
+  }
+
+  bool QuitRequested() override {
+    push({kClose, id_, {}, false});
+    return false;
+  }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what == kEvent)
+      report(message);
+    else
+      BWindow::MessageReceived(message);
+  }
+
+ private:
+  static bool Shows(BView* view) {
+    if (view->IsHidden(view)) return false;
+    if (dynamic_cast<BGroupView*>(view) == nullptr) return true;
+    for (int32 i = 0; i < view->CountChildren(); i++)
+      if (Shows(view->ChildAt(i))) return true;
+    return false;
+  }
+
+  template <typename T>
+  static T* Find(BView* view) {
+    if (auto found = dynamic_cast<T*>(view)) return found;
+    for (int32 i = 0; i < view->CountChildren(); i++)
+      if (T* found = Find<T>(view->ChildAt(i))) return found;
+    return nullptr;
+  }
+
+  static filter_result FilterKey(BMessage* message, BHandler**, BMessageFilter* filter) {
+    Palette* palette = static_cast<Palette*>(filter->Looper());
+    int32 modifiers = message->GetInt32("modifiers", 0);
+    if (modifiers & (B_CONTROL_KEY | B_OPTION_KEY)) return B_DISPATCH_MESSAGE;
+    bool command = (modifiers & B_COMMAND_KEY) != 0;
+    int32 raw_char = message->GetInt32("raw_char", 0);
+    Canvas* results = Find<Canvas>(palette->body_);
+    if (!command && raw_char == B_ESCAPE) {
+      if (palette->query_->TextLength() > 0) {
+        palette->query_->SelectAll();
+        palette->query_->Clear();
+      } else
+        push({kClose, palette->id_, {}, false});
+      return B_SKIP_MESSAGE;
+    }
+    if (results == nullptr) return B_DISPATCH_MESSAGE;
+    if (command && raw_char != B_ENTER && (raw_char < '1' || raw_char > '9'))
+      return B_DISPATCH_MESSAGE;
+    if (!command && raw_char != B_UP_ARROW && raw_char != B_DOWN_ARROW && raw_char != B_ENTER)
+      return B_DISPATCH_MESSAGE;
+    return results->Key(static_cast<char>(raw_char), command) ? B_SKIP_MESSAGE
+                                                              : B_DISPATCH_MESSAGE;
+  }
+
+  int32 id_;
+  Query* query_;
+  Head* head_;
+  BGroupView* body_;
+};
+
+bool keeps_keyboard(BWindow* window) { return dynamic_cast<Palette*>(window) != nullptr; }
+
+class LiveQuery : public BLooper {
+ public:
+  LiveQuery(int32 id, std::vector<std::string> volumes, std::string predicate, int32 limit)
+      : BLooper("live query"),
+        id_(id),
+        volumes_(std::move(volumes)),
+        predicate_(std::move(predicate)),
+        limit_(limit) {}
+
+  enum { kFetch = 'gqfe' };
+
+  void Close() {
+    closed_ = true;
+    PostMessage(B_QUIT_REQUESTED);
+  }
+
+  void MessageReceived(BMessage* message) override {
+    switch (message->what) {
+      case kFetch:
+        Fetch();
+        break;
+      case B_QUERY_UPDATE:
+        Update(message);
+        break;
+      case B_PACKAGE_UPDATE:
+        for (dev_t device : packaged_) Ask(device);
+        Report();
+        break;
+      default:
+        BLooper::MessageReceived(message);
+    }
+  }
+
+ private:
+  bool QuitRequested() override {
+    if (!packaged_.empty()) BPackageKit::BPackageRoster().StopWatching(BMessenger(this));
+    return BLooper::QuitRequested();
+  }
+
+  void Fetch() {
+    std::set<dev_t> devices;
+    for (const std::string& path : volumes_) {
+      struct stat st;
+      if (stat(path.c_str(), &st) == 0) devices.insert(st.st_dev);
+    }
+    for (dev_t device : devices) {
+      fs_info info;
+      if (fs_stat_dev(device, &info) == B_OK && strcmp(info.fsh_name, "packagefs") == 0)
+        packaged_.insert(device);
+    }
+    if (!packaged_.empty())
+      BPackageKit::BPackageRoster().StartWatching(
+          BMessenger(this), BPackageKit::B_WATCH_PACKAGE_INSTALLATION_LOCATIONS);
+    for (dev_t device : devices) Ask(device);
+    Report();
+  }
+
+  void Ask(dev_t device) {
+    for (auto it = paths_.begin(); it != paths_.end();)
+      it = it->first.device == device ? paths_.erase(it) : std::next(it);
+    queries_.erase(device);
+    BVolume volume(device);
+    if (volume.InitCheck() != B_OK || !volume.KnowsQuery()) return;
+    std::unique_ptr<BQuery> query(new BQuery());
+    query->SetVolume(&volume);
+    if (query->SetPredicate(predicate_.c_str()) != B_OK ||
+        query->SetTarget(BMessenger(this)) != B_OK || query->Fetch() != B_OK)
+      return;
+    entry_ref ref;
+    while (!closed_ && static_cast<int32>(paths_.size()) < limit_ &&
+           query->GetNextRef(&ref) == B_OK)
+      Add(ref);
+    queries_[device] = std::move(query);
+  }
+
+  void Update(BMessage* message) {
+    int32 opcode = message->GetInt32("opcode", -1);
+    dev_t device = message->GetInt32("device", -1);
+    ino_t node = message->GetInt64("node", -1);
+    if (opcode == B_ENTRY_CREATED) {
+      if (static_cast<int32>(paths_.size()) >= limit_) return;
+      entry_ref ref(device, message->GetInt64("directory", -1), message->GetString("name", ""));
+      Add(ref);
+    } else if (opcode == B_ENTRY_REMOVED) {
+      paths_.erase(node_ref(device, node));
+    } else {
+      return;
+    }
+    Report();
+  }
+
+  void Add(const entry_ref& ref) {
+    BEntry entry(&ref);
+    BPath path;
+    node_ref node;
+    if (entry.GetPath(&path) == B_OK && entry.GetNodeRef(&node) == B_OK)
+      paths_[node] = path.Path();
+  }
+
+  void Report() {
+    if (closed_) return;
+    Event event{kChosen, id_, {}, false};
+    for (const auto& entry : paths_) event.files.push_back(entry.second);
+    push(std::move(event));
+  }
+
+  int32 id_;
+  std::vector<std::string> volumes_;
+  std::string predicate_;
+  int32 limit_;
+  std::atomic<bool> closed_{false};
+  std::set<dev_t> packaged_;
+  std::map<dev_t, std::unique_ptr<BQuery>> queries_;
+  std::map<node_ref, std::string> paths_;
+};
+
+std::unordered_map<int32, LiveQuery*> queries;
+
+class Tabs : public BTabView {
+ public:
+  explicit Tabs(int32 id) : BTabView("tabs", B_WIDTH_FROM_LABEL), id_(id) {}
+
+  void Select(int32 index) override {
+    BTabView::Select(index);
+    if (!quiet_) {
+      Event event{kSelect, id_, {}, false};
+      event.index = index;
+      push(event);
+    }
+  }
+
+  void SelectQuietly(int32 index) {
+    if (index == Selection() || index < 0 || index >= CountTabs()) return;
+    quiet_ = true;
+    Select(index);
+    quiet_ = false;
+  }
+
+ private:
+  int32 id_;
+  bool quiet_ = false;
+};
+
+const uint8 kArrowBack[] = {
+    0x6e, 0x63, 0x69, 0x66, 0x03, 0x04, 0x00, 0x66, 0x03, 0x00, 0x59, 0x00, 0x02, 0x00, 0x06, 0x02,
+    0x00, 0x00, 0x00, 0x3c, 0x60, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4c, 0x00, 0x00, 0x48,
+    0xa0, 0x00, 0x00, 0x80, 0xff, 0x80, 0xff, 0x00, 0xb3, 0x00, 0x01, 0x0a, 0x07, 0x22, 0x35, 0x36,
+    0x22, 0x36, 0x2c, 0x48, 0x2c, 0x48, 0x3e, 0x36, 0x3e, 0x36, 0x48, 0x03, 0x0a, 0x00, 0x01, 0x00,
+    0x12, 0x40, 0xa3, 0x2d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0xa3, 0x24, 0x44, 0xce, 0xa0,
+    0x44, 0xd0, 0x4b, 0x01, 0x17, 0x83, 0x22, 0x04, 0x0a, 0x01, 0x01, 0x00, 0x12, 0x40, 0xa3, 0x2d,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0xa3, 0x24, 0x42, 0xfa, 0x12, 0x42, 0xfd, 0x72, 0x01,
+    0x17, 0x83, 0x22, 0x04, 0x0a, 0x02, 0x01, 0x00, 0x02, 0x40, 0xa3, 0x2d, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x40, 0xa3, 0x24, 0x42, 0xfa, 0x12, 0x42, 0xfd, 0x72,
+};
+const uint8 kArrowForward[] = {
+    0x6e, 0x63, 0x69, 0x66, 0x03, 0x04, 0x00, 0x66, 0x03, 0x00, 0x59, 0x00, 0x02, 0x00, 0x06, 0x02,
+    0x00, 0x00, 0x00, 0x3c, 0x60, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4c, 0x00, 0x00, 0x48,
+    0xa0, 0x00, 0x00, 0x80, 0xff, 0x80, 0xff, 0x00, 0xb3, 0x00, 0x01, 0x0a, 0x07, 0x48, 0x35, 0x34,
+    0x48, 0x34, 0x3e, 0x22, 0x3e, 0x22, 0x2c, 0x34, 0x2c, 0x34, 0x22, 0x03, 0x0a, 0x00, 0x01, 0x00,
+    0x12, 0x40, 0xa3, 0x2d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0xa3, 0x24, 0x44, 0xd1, 0x96,
+    0x44, 0xd0, 0x4b, 0x01, 0x17, 0x83, 0x22, 0x04, 0x0a, 0x01, 0x01, 0x00, 0x12, 0x40, 0xa3, 0x2d,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0xa3, 0x24, 0x42, 0xff, 0xff, 0x42, 0xfd, 0x72, 0x01,
+    0x17, 0x83, 0x22, 0x04, 0x0a, 0x02, 0x01, 0x00, 0x02, 0x40, 0xa3, 0x2d, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x40, 0xa3, 0x24, 0x42, 0xff, 0xff, 0x42, 0xfd, 0x72,
+};
+const uint8 kArrowUp[] = {
+    0x6e, 0x63, 0x69, 0x66, 0x03, 0x04, 0x00, 0x66, 0x03, 0xbb, 0x52, 0x05, 0x02, 0x00, 0x06, 0x02,
+    0x00, 0x00, 0x00, 0x3c, 0x60, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4c, 0x00, 0x00, 0x48,
+    0xa0, 0x00, 0x00, 0xff, 0xd2, 0x7c, 0xff, 0xd5, 0x8e, 0x05, 0x01, 0x0a, 0x07, 0x35, 0x22, 0x48,
+    0x36, 0x3e, 0x36, 0x3e, 0x48, 0x2c, 0x48, 0x2c, 0x36, 0x22, 0x36, 0x03, 0x0a, 0x00, 0x01, 0x00,
+    0x12, 0x40, 0xa3, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0xa3, 0x2d, 0x44, 0xd0, 0x4b,
+    0x44, 0xce, 0xa0, 0x01, 0x17, 0x83, 0x22, 0x04, 0x0a, 0x01, 0x01, 0x00, 0x12, 0x40, 0xa3, 0x24,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0xa3, 0x2d, 0x42, 0xfd, 0x72, 0x42, 0xfa, 0x12, 0x01,
+    0x17, 0x83, 0x22, 0x04, 0x0a, 0x02, 0x01, 0x00, 0x02, 0x40, 0xa3, 0x24, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x40, 0xa3, 0x2d, 0x42, 0xfd, 0x72, 0x42, 0xfa, 0x12,
+};
+
+class Toolbar : public BGroupView {
+ public:
+  Toolbar() : BGroupView(B_HORIZONTAL, roundf(be_plain_font->Size() * 0.5f)) {
+    GroupLayout()->SetInsets(0, 0, B_USE_HALF_ITEM_INSETS, 1);
+    SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
+  }
+
+  void Draw(BRect update) override {
+    BRect bounds = Bounds();
+    rgb_color base = LowColor();
+    be_control_look->DrawBorder(this, bounds, update, base, B_PLAIN_BORDER, 0,
+                                BControlLook::B_BOTTOM_BORDER);
+    BGroupView::Draw(bounds & update);
+  }
+};
+
+class Form : public BGridView {
+ public:
+  Form()
+      : BGridView(be_control_look->DefaultLabelSpacing(),
+                  be_control_look->DefaultItemSpacing() / 2) {}
+
+  void AttachedToWindow() override {
+    BGridView::AttachedToWindow();
+    AdoptParentColors();
+  }
+
+  void Add(BView* label, BView* field) {
+    BGridLayout* layout = GridLayout();
+    int32 row = layout->CountRows();
+    label->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
+    field->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_MIDDLE));
+    layout->AddView(label, 0, row);
+    layout->AddView(field, 1, row);
+    layout->SetColumnWeight(0, 0);
+    layout->SetColumnWeight(1, 1);
+  }
+};
+
+class ToolButton : public BButton {
+ public:
+  ToolButton(int32 id, int32 arrow) : BButton(nullptr, nullptr, event_message(id, kClick)) {
+    SetFlat(true);
+    const uint8* data = kArrowBack;
+    size_t size = sizeof(kArrowBack);
+    if (arrow == 1) {
+      data = kArrowForward;
+      size = sizeof(kArrowForward);
+    } else if (arrow == 2) {
+      data = kArrowUp;
+      size = sizeof(kArrowUp);
+    }
+    BBitmap icon(BRect(BPoint(0, 0), be_control_look->ComposeIconSize(20)), B_RGBA32);
+    if (BIconUtils::GetVectorIcon(data, size, &icon) == B_OK) SetIcon(&icon);
+  }
+};
+
+class Details : public BGridView {
+ public:
+  Details() : BGridView(be_plain_font->Size(), roundf(be_plain_font->Size() * 0.5f)) {
+    SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_TOP));
+  }
+
+  void AttachedToWindow() override {
+    BGridView::AttachedToWindow();
+    AdoptParentColors();
+  }
+
+  void Add(Label* name, BView* value) {
+    float em = be_plain_font->Size();
+    BGridLayout* layout = GridLayout();
+    int32 row = layout->CountRows();
+    name->Mute();
+    name->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
+    layout->AddView(name, 0, row);
+    layout->AddView(value, 1, row);
+    names_ = std::max({names_, kNames * em, name->StringWidth(name->Text())});
+    layout->SetMinColumnWidth(0, names_);
+    layout->SetMinColumnWidth(1, kWidth * em - names_ - em);
+    layout->SetMaxColumnWidth(1, kWidth * em - names_ - em);
+    if (auto text = dynamic_cast<BTextView*>(value)) {
+      rows_[text] = name;
+      Follow(text);
+    } else {
+      name->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_MIDDLE));
+      value->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_MIDDLE));
+    }
+  }
+
+  void Follow(BTextView* value) {
+    auto row = rows_.find(value);
+    if (row == rows_.end()) return;
+    bool known = value->TextLength() > 0;
+    if (known != value->IsHidden(value)) return;
+    if (known) {
+      row->second->Show();
+      value->Show();
+    } else {
+      row->second->Hide();
+      value->Hide();
+    }
+  }
+
+ private:
+  static constexpr float kWidth = 17;
+  static constexpr float kNames = 5.5;
+  float names_ = 0;
+  std::map<BTextView*, BView*> rows_;
+};
+
+BView* view_of(int32 id);
+
+class Paragraph : public BTextView {
+ public:
+  Paragraph() : BTextView("paragraph") {
+    MakeEditable(false);
+    SetWordWrap(true);
+    SetInsets(0, 0, 0, 0);
+    SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+  }
+
+  void AttachedToWindow() override {
+    BTextView::AttachedToWindow();
+    AdoptParentColors();
+    rgb_color text = HighColor();
+    SetFontAndColor(be_plain_font, B_FONT_ALL, &text);
+  }
+
+  void GetHeightForWidth(float width, float* min, float* max, float* preferred) override {
+    float lo, hi, pref;
+    BTextView::GetHeightForWidth(width, &lo, &hi, &pref);
+    if (min != nullptr) *min = lo;
+    if (max != nullptr) *max = pref;
+    if (preferred != nullptr) *preferred = pref;
+  }
+};
+
+class Glue : public BView {
+ public:
+  Glue() : BView(nullptr, 0) {
+    SetExplicitMinSize(BSize(0, 0));
+    SetExplicitPreferredSize(BSize(0, 0));
+    SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+  }
+
+  void AttachedToWindow() override {
+    BView::AttachedToWindow();
+    AdoptParentColors();
+  }
+};
+
+BFont font_of(int32 font) {
+  switch (font) {
+    case 1:
+      return BFont(be_bold_font);
+    case 2:
+      return BFont(be_fixed_font);
+    case 3: {
+      BFont heading(be_bold_font);
+      heading.SetSize(be_bold_font->Size() * 1.2f);
+      return heading;
+    }
+    case 4: {
+      BFont title(be_bold_font);
+      title.SetSize(be_bold_font->Size() * 1.8f);
+      return title;
+    }
+    default:
+      return BFont(be_plain_font);
+  }
+}
+
+alignment alignment_of(int32 a) {
+  switch (a) {
+    case 1:
+      return B_ALIGN_CENTER;
+    case 2:
+      return B_ALIGN_RIGHT;
+    default:
+      return B_ALIGN_LEFT;
+  }
+}
+
+float spacing_of(int32 spacing) {
+  switch (spacing) {
+    case 1:
+      return B_USE_SMALL_SPACING;
+    case 2:
+      return B_USE_HALF_ITEM_SPACING;
+    case 3:
+      return 0;
+    default:
+      return B_USE_DEFAULT_SPACING;
+  }
+}
+
+int32 app_main(void*) {
+  App* app = new App(app_signature.c_str(), &app_status);
+  if (app_status != B_OK) {
+    delete app;
+    release_sem(app_ready);
+    return 1;
+  }
+  release_sem(app_ready);
+  app->Run();
+  delete app;
+  return 0;
+}
+
+void keep(int32 id, BView* view) {
+  views[id] = view;
+  ids[view] = id;
+}
+
+void forget(BView* view) {
+  for (int32 i = 0; i < view->CountChildren(); i++) forget(view->ChildAt(i));
+  if (auto tabs = dynamic_cast<BTabView*>(view))
+    for (int32 i = 0; i < tabs->CountTabs(); i++)
+      if (BView* page = tabs->TabAt(i)->View()) forget(page);
+  auto found = ids.find(view);
+  if (found == ids.end()) return;
+  views.erase(found->second);
+  layouts.erase(found->second);
+  ids.erase(found);
+}
+
+void forget_menu(BMenu* menu) {
+  for (int32 i = 0; i < menu->CountItems(); i++) {
+    BMenuItem* item = menu->ItemAt(i);
+    if (BMenu* submenu = item->Submenu()) forget_menu(submenu);
+    for (auto it = menu_items.begin(); it != menu_items.end();)
+      it = it->second == item ? menu_items.erase(it) : std::next(it);
+  }
+  for (auto it = menus.begin(); it != menus.end();)
+    it = it->second == menu ? menus.erase(it) : std::next(it);
+}
+
+BView* view_of(int32 id) {
+  auto found = views.find(id);
+  return found == views.end() ? nullptr : found->second;
+}
+
+TextArea* text_area_of(int32 id) {
+  auto scroll = dynamic_cast<BScrollView*>(view_of(id));
+  return scroll == nullptr ? nullptr : dynamic_cast<TextArea*>(scroll->Target());
+}
+
+void fit(BView* view) {
+  if (auto group = dynamic_cast<Group*>(view)) group->Fit();
+}
+
+BWindow* window_of(int32 id) {
+  std::lock_guard<std::mutex> guard(shared);
+  auto found = windows.find(id);
+  return found == windows.end() ? nullptr : found->second;
+}
+
+BPoint point_of(value v) { return BPoint(Double_flat_field(v, 0), Double_flat_field(v, 1)); }
+
+Color color_of(value v) {
+  if (Is_long(v)) {
+    if (Int_val(v) == 0) return [](const BView* view) { return view->ViewColor(); };
+    static const color_which kColors[] = {
+        B_PANEL_BACKGROUND_COLOR,    B_PANEL_TEXT_COLOR,         B_DOCUMENT_BACKGROUND_COLOR,
+        B_DOCUMENT_TEXT_COLOR,       B_LINK_TEXT_COLOR,          B_LIST_SELECTED_BACKGROUND_COLOR,
+        B_LIST_SELECTED_ITEM_TEXT_COLOR, B_CONTROL_HIGHLIGHT_COLOR,
+    };
+    color_which which = kColors[Int_val(v)];
+    return [which](const BView*) { return ui_color(which); };
+  }
+  if (Tag_val(v) == 0) {
+    int packed = Int_val(Field(v, 0));
+    rgb_color color = make_color((packed >> 16) & 0xff, (packed >> 8) & 0xff, packed & 0xff);
+    return [color](const BView*) { return color; };
+  }
+  if (Tag_val(v) == 2) {
+    Color ground = color_of(Field(v, 0));
+    return [ground](const BView* view) {
+      return ground(view).IsLight() ? make_color(0, 0, 0) : make_color(255, 255, 255);
+    };
+  }
+  if (Tag_val(v) == 3) {
+    Color whole = color_of(Field(v, 0));
+    uint8 alpha = static_cast<uint8>(std::clamp(Double_val(Field(v, 1)), 0.0, 1.0) * 255);
+    return [whole, alpha](const BView* view) {
+      rgb_color color = whole(view);
+      color.alpha = alpha;
+      return color;
+    };
+  }
+  Color one = color_of(Field(v, 0)), other = color_of(Field(v, 1));
+  uint8 part = static_cast<uint8>(std::clamp(Double_val(Field(v, 2)), 0.0, 1.0) * 255);
+  return [one, other, part](const BView* view) {
+    return mix_color(one(view), other(view), part);
+  };
+}
+
+BRect rect_of(value v) {
+  return BRect(Double_flat_field(v, 0), Double_flat_field(v, 1), Double_flat_field(v, 2) - 1,
+               Double_flat_field(v, 3) - 1);
+}
+
+std::shared_ptr<BShape> path_of(value v) {
+  auto path = std::make_shared<BShape>();
+  for (value l = v; l != Val_emptylist; l = Field(l, 1)) {
+    value step = Field(l, 0);
+    if (Is_long(step)) {
+      path->Close();
+    } else if (Tag_val(step) == 0) {
+      path->MoveTo(point_of(Field(step, 0)));
+    } else if (Tag_val(step) == 1) {
+      path->LineTo(point_of(Field(step, 0)));
+    } else {
+      BPoint curve[3];
+      for (int i = 0; i < 3; i++) curve[i] = point_of(Field(step, i));
+      path->BezierTo(curve);
+    }
+  }
+  return path;
+}
+
+std::shared_ptr<std::string> spare_pixels() {
+  static std::vector<std::shared_ptr<std::string>> buffers;
+  for (auto& buffer : buffers)
+    if (buffer.use_count() == 1) return buffer;
+  return buffers.emplace_back(std::make_shared<std::string>());
+}
+
+Shape shape_of(value v) {
+  Shape shape;
+  switch (Tag_val(v)) {
+    case 0:
+      shape.kind = Shape::kFill;
+      shape.color = color_of(Field(v, 0));
+      shape.path = path_of(Field(v, 1));
+      break;
+    case 1:
+      shape.kind = Shape::kStroke;
+      shape.color = color_of(Field(v, 0));
+      shape.width = Double_val(Field(v, 1));
+      shape.path = path_of(Field(v, 2));
+      break;
+    case 2: {
+      value text = Field(v, 0);
+      shape.kind = Shape::kText;
+      shape.text = String_val(Field(text, 0));
+      shape.at = point_of(Field(text, 1));
+      shape.align = Int_val(Field(text, 2));
+      shape.color = color_of(Field(text, 3));
+      shape.size = Double_val(Field(text, 4));
+      shape.bold = Bool_val(Field(text, 5));
+      if (Is_block(Field(text, 6))) shape.within = Double_val(Field(Field(text, 6), 0));
+      shape.cut_middle = Int_val(Field(text, 7)) == 1;
+      shape.face = Int_val(Field(text, 8));
+      break;
+    }
+    case 3:
+      shape.kind = Shape::kField;
+      shape.color = color_of(Field(v, 0));
+      shape.frame = rect_of(Field(v, 1));
+      shape.focused = Bool_val(Field(v, 2));
+      shape.enabled = Bool_val(Field(v, 3));
+      break;
+    case 4:
+      shape.kind = Shape::kButton;
+      shape.frame = rect_of(Field(v, 0));
+      shape.pressed = Bool_val(Field(v, 1));
+      shape.borders = BControlLook::B_TOP_BORDER | BControlLook::B_BOTTOM_BORDER |
+                      (Bool_val(Field(v, 2)) ? BControlLook::B_LEFT_BORDER : 0) |
+                      (Bool_val(Field(v, 3)) ? BControlLook::B_RIGHT_BORDER : 0);
+      break;
+    case 5: {
+      value picture = Field(v, 0);
+      shape.kind = Shape::kImage;
+      shape.text = String_val(Field(picture, 0));
+      shape.kept = Double_val(Field(picture, 1));
+      shape.part = rect_of(Field(v, 1));
+      shape.frame = rect_of(Field(v, 2));
+      break;
+    }
+    case 6:
+      shape.kind = Shape::kIcon;
+      shape.icon = Tag_val(Field(v, 0));
+      shape.text = String_val(Field(Field(v, 0), 0));
+      shape.frame = rect_of(Field(v, 1));
+      break;
+    case 8: {
+      value picture = Field(v, 0);
+      shape.kind = Shape::kPixels;
+      shape.across = Int_val(Field(picture, 1));
+      shape.down = Int_val(Field(picture, 2));
+      shape.pixels = spare_pixels();
+      shape.pixels->assign(String_val(Field(picture, 3)), caml_string_length(Field(picture, 3)));
+      shape.frame = rect_of(Field(v, 1));
+      break;
+    }
+    default:
+      shape.kind = Shape::kGradient;
+      shape.frame = rect_of(Field(v, 0));
+      shape.at = point_of(Field(Field(v, 1), 0));
+      shape.color = color_of(Field(Field(v, 1), 1));
+      shape.to = point_of(Field(Field(v, 2), 0));
+      shape.to_color = color_of(Field(Field(v, 2), 1));
+  }
+  return shape;
+}
+
+Op decode(value v) {
+  Op op{static_cast<int>(Tag_val(v)), Int_val(Field(v, 0)), 0, 0, 0, 0, false, 0, 0, 0, {}};
+  switch (op.tag) {
+    case kWindowSetTitle:
+    case kButtonCreate:
+    case kSetText:
+    case kSetTip:
+      op.text = String_val(Field(v, 1));
+      break;
+    case kTextFieldCreate:
+      op.text = String_val(Field(v, 1));
+      op.width = Double_val(Field(v, 2));
+      break;
+    case kGroupCreate:
+      op.flag = Bool_val(Field(v, 1));
+      op.spacing = Int_val(Field(v, 2));
+      break;
+    case kLabelCreate:
+      op.font = Int_val(Field(v, 1));
+      op.alignment = Int_val(Field(v, 2));
+      op.flag = Bool_val(Field(v, 3));
+      op.index = Bool_val(Field(v, 4));
+      break;
+    case kSetChecked:
+    case kSetEnabled:
+      op.flag = Bool_val(Field(v, 1));
+      break;
+    case kCheckboxCreate:
+      op.text = String_val(Field(v, 1));
+      break;
+    case kSetPage:
+      op.index = Int_val(Field(v, 1));
+      break;
+    case kItemCreate:
+      op.flag = Bool_val(Field(v, 1));
+      break;
+    case kWindowCreate:
+      op.flag = Bool_val(Field(v, 1));
+      op.index = Bool_val(Field(v, 2));
+      break;
+    case kScrollCreate:
+      op.flag = Bool_val(Field(v, 1));
+      op.index = Bool_val(Field(v, 2));
+      op.child = Bool_val(Field(v, 3));
+      break;
+    case kSetItems:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1)) {
+        value item = Field(l, 0);
+        if (Tag_val(item) == 0)
+          op.items.push_back({true, 0, "", String_val(Field(item, 0))});
+        else
+          op.items.push_back({false, Int_val(Field(item, 0)), String_val(Field(item, 1)),
+                              String_val(Field(item, 2))});
+      }
+      break;
+    case kSeparatorCreate:
+      op.text = String_val(Field(v, 1));
+      break;
+    case kTableCreate:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1)) {
+        value column = Field(l, 0);
+        op.columns.push_back(
+            {String_val(Field(column, 0)), static_cast<float>(Double_val(Field(column, 1)))});
+      }
+      break;
+    case kSetRows:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1)) {
+        std::vector<std::string> cells;
+        for (value c = Field(l, 0); c != Val_emptylist; c = Field(c, 1))
+          cells.push_back(String_val(Field(c, 0)));
+        op.rows.push_back(std::move(cells));
+      }
+      break;
+    case kSetSelected:
+      op.index = Int_val(Field(v, 1));
+      break;
+    case kGridCreate:
+    case kIconCreate:
+      op.width = Double_val(Field(v, 1));
+      break;
+    case kSetIcon:
+      op.index = Int_val(Field(v, 1));
+      op.text = String_val(Field(v, 2));
+      break;
+    case kAddTab:
+      op.text = String_val(Field(v, 1));
+      op.child = Int_val(Field(v, 2));
+      break;
+    case kToolButtonCreate:
+      op.index = Int_val(Field(v, 1));
+      break;
+    case kSetToolbar:
+    case kAddMenuItem:
+    case kAddMenu:
+    case kAddSettings:
+    case kAddProgramItem:
+    case kAcceptDrops:
+      op.child = Int_val(Field(v, 1));
+      break;
+    case kPaletteCreate:
+      op.width = Double_val(Field(v, 1));
+      op.child = Int_val(Field(v, 2));
+      op.index = Int_val(Field(v, 3));
+      op.text = String_val(Field(v, 4));
+      break;
+    case kPaletteShow:
+      op.flag = Bool_val(Field(v, 1));
+      break;
+    case kQueryOpen:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1))
+        op.files.push_back(String_val(Field(l, 0)));
+      op.text = String_val(Field(v, 2));
+      op.index = Int_val(Field(v, 3));
+      break;
+    case kFormAdd:
+    case kDetailsAdd:
+      op.child = Int_val(Field(v, 1));
+      op.index = Int_val(Field(v, 2));
+      break;
+    case kPopoverShow:
+      for (int i = 0; i < 4; i++) op.place[i] = Double_val(Field(v, i + 1));
+      break;
+    case kCanvasCreate: {
+      value canvas = Field(v, 1);
+      for (int i = 0; i < 5; i++) op.traits[i] = Bool_val(Field(canvas, i));
+      break;
+    }
+    case kSetCanvasSize:
+    case kCanvasScroll:
+      op.width = Double_val(Field(v, 1));
+      op.height = Double_val(Field(v, 2));
+      break;
+    case kMenuShow:
+      op.child = Int_val(Field(v, 1));
+      op.rows_shown = Int_val(Field(v, 2));
+      for (value l = Field(v, 3); l != Val_emptylist; l = Field(l, 1))
+        op.files.push_back(String_val(Field(l, 0)));
+      op.index = Int_val(Field(v, 4));
+      break;
+    case kSetDrawing:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1))
+        op.shapes.push_back(shape_of(Field(l, 0)));
+      break;
+    case kSetPictures:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1)) {
+        value picture = Field(l, 0);
+        op.pictures.push_back({String_val(Field(picture, 0)), Double_val(Field(picture, 1))});
+      }
+      break;
+    case kSetChoices:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1))
+        op.files.push_back(String_val(Field(l, 0)));
+      break;
+    case kSavePanelShow:
+      op.text = String_val(Field(v, 1));
+      op.files = {String_val(Field(v, 2))};
+      op.label = String_val(Field(v, 3));
+      break;
+    case kWindowFullScreen:
+      op.flag = Bool_val(Field(v, 1));
+      break;
+    case kMenuItemCreate:
+      op.text = String_val(Field(v, 1));
+      op.flag = Bool_val(Field(v, 2));
+      break;
+    case kSetTextArea:
+      op.index = Int_val(Field(v, 1));
+      op.text.assign(String_val(Field(v, 2)), caml_string_length(Field(v, 2)));
+      op.from = Int_val(Field(v, 3));
+      op.upto = Int_val(Field(v, 4));
+      break;
+    case kSetSpans:
+      op.index = Int_val(Field(v, 1));
+      for (value l = Field(v, 2); l != Val_emptylist; l = Field(l, 1)) {
+        value span = Field(l, 0);
+        op.spans.push_back({static_cast<int32>(Int_val(Field(span, 0))),
+                            static_cast<int32>(Int_val(Field(span, 1))),
+                            static_cast<int32>(Int_val(Field(span, 2))),
+                            static_cast<bool>(Bool_val(Field(span, 3))),
+                            static_cast<bool>(Bool_val(Field(span, 4))),
+                            static_cast<bool>(Bool_val(Field(span, 5))),
+                            static_cast<int32>(Int_val(Field(span, 6)))});
+      }
+      break;
+    case kTextCommand:
+      op.index = Int_val(Field(v, 1));
+      break;
+    case kSetTips:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1)) {
+        value tip = Field(l, 0);
+        value rect = Field(tip, 0);
+        op.tips.push_back({BRect(Double_flat_field(rect, 0), Double_flat_field(rect, 1),
+                                 Double_flat_field(rect, 2), Double_flat_field(rect, 3)),
+                           String_val(Field(tip, 1))});
+      }
+      break;
+    case kMenuAsk:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1))
+        op.files.push_back(String_val(Field(l, 0)));
+      break;
+    case kAlertShow:
+      op.index = Int_val(Field(v, 1));
+      op.text = String_val(Field(v, 2));
+      for (value l = Field(v, 3); l != Val_emptylist; l = Field(l, 1))
+        op.files.push_back(String_val(Field(l, 0)));
+      break;
+    case kSkinWindowCreate:
+      op.child = Int_val(Field(v, 1));
+      break;
+    case kSetPixelCanvas:
+      op.index = Int_val(Field(v, 1));
+      op.child = Int_val(Field(v, 2));
+      op.font = Int_val(Field(v, 3));
+      break;
+    case kSetPlace:
+      op.index = Int_val(Field(v, 1));
+      op.place[0] = Int_val(Field(v, 2));
+      op.place[1] = Int_val(Field(v, 3));
+      op.place[2] = Int_val(Field(v, 4));
+      op.place[3] = Int_val(Field(v, 5));
+      break;
+    case kAddPicture:
+      op.index = Int_val(Field(v, 1));
+      op.child = Int_val(Field(v, 2));
+      op.font = Int_val(Field(v, 3));
+      op.text.assign(String_val(Field(v, 4)), caml_string_length(Field(v, 4)));
+      break;
+    case kDropPicture:
+      op.index = Int_val(Field(v, 1));
+      break;
+    case kSetPixels:
+      for (value l = Field(v, 1); l != Val_emptylist; l = Field(l, 1)) {
+        value m = Field(l, 0);
+        Op::Mark mark{};
+        mark.kind = static_cast<decltype(mark.kind)>(Tag_val(m));
+        mark.picture = Int_val(Field(m, 0));
+        if (mark.kind == Op::Mark::kWritten) {
+          mark.x = Int_val(Field(m, 1));
+          mark.y = Int_val(Field(m, 2));
+          mark.width = Int_val(Field(m, 3));
+          mark.right = Bool_val(Field(m, 4));
+          mark.text = String_val(Field(m, 5));
+        } else if (mark.kind == Op::Mark::kPiece) {
+          mark.from_x = Int_val(Field(m, 1));
+          mark.from_y = Int_val(Field(m, 2));
+          mark.width = Int_val(Field(m, 3));
+          mark.height = Int_val(Field(m, 4));
+          mark.x = Int_val(Field(m, 5));
+          mark.y = Int_val(Field(m, 6));
+        } else {
+          mark.x = Int_val(Field(m, 1));
+          mark.y = Int_val(Field(m, 2));
+          mark.width = Int_val(Field(m, 3));
+          mark.height = Int_val(Field(m, 4));
+        }
+        op.marks.push_back(mark);
+      }
+      break;
+    case kPanelShow:
+      op.flag = Bool_val(Field(v, 1));
+      op.text = String_val(Field(v, 2));
+      op.label = String_val(Field(v, 3));
+      break;
+    case kMenuCreate:
+      op.text = String_val(Field(v, 1));
+      break;
+    case kAddShortcut: {
+      value shortcut = Field(v, 1);
+      op.child = Int_val(Field(v, 2));
+      if (Is_long(shortcut)) {
+        op.index = B_ESCAPE;
+        break;
+      }
+      op.flag = true;
+      value key = Field(shortcut, 0);
+      static const int32 arrows[] = {B_LEFT_ARROW, B_RIGHT_ARROW, B_UP_ARROW, B_DOWN_ARROW};
+      op.index = Is_long(key) ? arrows[Int_val(key)] : Int_val(Field(key, 0));
+      break;
+    }
+    case kSetValue:
+      op.width = Double_val(Field(v, 1));
+      break;
+    case kSliderCreate:
+      op.flag = Bool_val(Field(v, 1));
+      op.index = Int_val(Field(v, 2));
+      op.height = Double_val(Field(v, 3));
+      op.width = Double_val(Field(v, 4));
+      break;
+    case kWindowShow:
+      op.width = Double_val(Field(v, 1));
+      op.height = Double_val(Field(v, 2));
+      break;
+    case kInsert:
+      op.index = Int_val(Field(v, 1));
+      op.child = Int_val(Field(v, 2));
+      break;
+    default:
+      break;
+  }
+  return op;
+}
+
+void open_beside(BWindow* window, BRect shown) {
+  const float kGap = 12, kTab = 26;
+  BRect screen = BScreen(window).Frame();
+  float wide = window->Frame().Width();
+  if (shown.right + kGap + wide <= screen.right)
+    window->MoveTo(shown.right + kGap, shown.top + kTab);
+  else if (shown.left - kGap - wide >= screen.left)
+    window->MoveTo(shown.left - kGap - wide, shown.top + kTab);
+  else
+    window->CenterIn(shown);
+  window->MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+}
+
+void apply(Op& op, std::vector<BWindow*>& locked) {
+  switch (op.tag) {
+    case kWindowCreate: {
+      Window* window = new Window(op.id, main_window < 0, op.flag, op.index);
+      window->Lock();
+      locked.push_back(window);
+      {
+        std::lock_guard<std::mutex> guard(shared);
+        windows[op.id] = window;
+      }
+      layouts[op.id] = window->Content();
+      if (main_window < 0) main_window = op.id;
+      break;
+    }
+    case kSkinWindowCreate: {
+      SkinWindow* window = new SkinWindow(op.id, op.child);
+      window->Lock();
+      locked.push_back(window);
+      {
+        std::lock_guard<std::mutex> guard(shared);
+        windows[op.id] = window;
+      }
+      layouts[op.id] = window->Content();
+      if (main_window < 0) main_window = op.id;
+      break;
+    }
+    case kPixelCanvasCreate:
+      keep(op.id, new PixelCanvas(op.id));
+      break;
+    case kSetPixelCanvas:
+      if (auto canvas = dynamic_cast<PixelCanvas*>(view_of(op.id)))
+        canvas->SetShape(op.index, op.child, op.font);
+      break;
+    case kSetPlace:
+      if (auto canvas = dynamic_cast<PixelCanvas*>(view_of(op.id)))
+        canvas->SetPlace(op.index, BRect(op.place[0], op.place[1], op.place[0] + op.place[2] - 1,
+                                         op.place[1] + op.place[3] - 1));
+      break;
+    case kAddPicture:
+      if (auto canvas = dynamic_cast<PixelCanvas*>(view_of(op.id)))
+        canvas->AddPicture(op.index, op.child, op.font, std::move(op.text));
+      break;
+    case kDropPicture:
+      if (auto canvas = dynamic_cast<PixelCanvas*>(view_of(op.id))) canvas->DropPicture(op.index);
+      break;
+    case kSetPixels:
+      if (auto canvas = dynamic_cast<PixelCanvas*>(view_of(op.id))) canvas->SetPixels(op.marks);
+      break;
+    case kWindowSetTitle:
+      if (BWindow* window = window_of(op.id)) window->SetTitle(op.text.c_str());
+      break;
+    case kWindowShow:
+      if (BWindow* window = window_of(op.id)) {
+        if (auto skin = dynamic_cast<SkinWindow*>(window)) skin->Fit();
+        BRect saved;
+        if (op.id == main_window && saved_frame(&saved)) {
+          window->MoveTo(saved.LeftTop());
+          if (dynamic_cast<SkinWindow*>(window) == nullptr)
+            window->ResizeTo(saved.Width(), saved.Height());
+          BList running;
+          app_info app;
+          if (be_app->GetAppInfo(&app) == B_OK) be_roster->GetAppList(app.signature, &running);
+          float step = be_plain_font->Size() * 2 * std::max<int32>(0, running.CountItems() - 1);
+          window->MoveBy(step, step);
+          window->MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+        } else {
+          window->ResizeToPreferred();
+          float em = be_plain_font->Size();
+          BRect frame = window->Frame();
+          window->ResizeTo(std::max(frame.Width(), op.width * em),
+                           std::max(frame.Height(), op.height * em));
+          BWindow* main = op.id == main_window ? nullptr : window_of(main_window);
+          if (auto skin = dynamic_cast<SkinWindow*>(window);
+              skin != nullptr && main != nullptr &&
+              saved_frame(&saved, skin->PlaceField().c_str()))
+            skin->MoveTo(saved.LeftTop());
+          else if (skin != nullptr && dynamic_cast<SkinWindow*>(main) != nullptr)
+            skin->Stack(static_cast<SkinWindow*>(main));
+          else if (main != nullptr && dynamic_cast<SkinWindow*>(main) != nullptr)
+            open_beside(window, main->Frame());
+          else if (main != nullptr && !main->IsHidden())
+            window->CenterIn(main->Frame());
+          else
+            window->CenterOnScreen();
+          window->MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+        }
+        window->Show();
+      }
+      break;
+    case kWindowDestroy: {
+      BWindow* window = window_of(op.id);
+      if (window == nullptr) break;
+      {
+        std::lock_guard<std::mutex> guard(shared);
+        windows.erase(op.id);
+      }
+      layouts.erase(op.id);
+      if (op.id == main_window)
+        save_frame(window->Frame());
+      else if (auto skin = dynamic_cast<SkinWindow*>(window))
+        save_frame(window->Frame(), skin->PlaceField().c_str());
+      for (int32 i = 0; i < window->CountChildren(); i++) forget(window->ChildAt(i));
+      if (BMenuBar* bar = window->KeyMenuBar()) forget_menu(bar);
+      if (auto skin = dynamic_cast<SkinWindow*>(window)) forget_menu(skin->Menu());
+      locked.erase(std::remove(locked.begin(), locked.end(), window), locked.end());
+      window->Quit();
+      break;
+    }
+    case kLabelCreate: {
+      Label* label = new Label(op.flag);
+      BFont font = font_of(op.font);
+      label->SetFont(&font);
+      label->SetAlignment(alignment_of(op.alignment));
+      if (op.index) label->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+      keep(op.id, label);
+      break;
+    }
+    case kButtonCreate:
+      keep(op.id, new Button(op.text.c_str(), event_message(op.id, kClick)));
+      break;
+    case kTextFieldCreate: {
+      TextField* field = new TextField(op.text.empty() ? nullptr : op.text.c_str());
+      field->SetModificationMessage(event_message(op.id, kChange));
+      if (op.width > 0) {
+        float width = op.width * be_plain_font->Size();
+        if (!op.text.empty())
+          width += field->StringWidth(op.text.c_str()) + be_control_look->DefaultLabelSpacing();
+        field->SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
+        field->SetExplicitMaxSize(BSize(width, B_SIZE_UNSET));
+      }
+      keep(op.id, field);
+      break;
+    }
+    case kGroupCreate: {
+      Group* group = new Group(op.flag ? B_VERTICAL : B_HORIZONTAL, spacing_of(op.spacing));
+      keep(op.id, group);
+      layouts[op.id] = group->GroupLayout();
+      break;
+    }
+    case kSetText: {
+      BView* view = view_of(op.id);
+      const char* s = op.text.c_str();
+      if (auto item = menu_items.find(op.id); item != menu_items.end()) {
+        item->second->SetLabel(s);
+        break;
+      }
+      if (auto label = dynamic_cast<BStringView*>(view)) {
+        label->SetText(s);
+      } else if (auto paragraph = dynamic_cast<Paragraph*>(view)) {
+        paragraph->SetText(s);
+        paragraph->InvalidateLayout();
+        if (auto details = dynamic_cast<Details*>(paragraph->Parent())) details->Follow(paragraph);
+      } else if (auto query = dynamic_cast<Query*>(view)) {
+        if (strcmp(query->Text(), s) != 0) query->SetTextQuietly(s);
+      } else if (auto field = dynamic_cast<TextField*>(view)) {
+        if (strcmp(field->Text(), s) != 0) field->SetTextQuietly(s);
+      } else if (auto control = dynamic_cast<BControl*>(view)) {
+        control->SetLabel(s);
+        if (dynamic_cast<BButton*>(view) != nullptr && BString(s).CountChars() == 1) {
+          float side = ceilf(be_plain_font->Size() * 2);
+          view->SetExplicitSize(BSize(side, side));
+        }
+      }
+      break;
+    }
+    case kInsert: {
+      auto layout = layouts.find(op.id);
+      BView* child = view_of(op.child);
+      if (layout == layouts.end() || child == nullptr) break;
+      BView* old_parent = child->Parent();
+      if (old_parent != nullptr) child->RemoveSelf();
+      int32 index = std::min(op.index, layout->second->CountItems());
+      if (auto line = dynamic_cast<BSeparatorView*>(child)) {
+        auto group = dynamic_cast<BGroupLayout*>(layout->second);
+        line->SetOrientation(group != nullptr && group->Orientation() == B_HORIZONTAL
+                                 ? B_VERTICAL
+                                 : B_HORIZONTAL);
+      }
+      layout->second->AddView(index, child);
+      fit(old_parent);
+      fit(child);
+      fit(view_of(op.id));
+      break;
+    }
+    case kCheckboxCreate:
+      keep(op.id, new CheckBox(op.text.c_str(), event_message(op.id, kToggle)));
+      break;
+    case kSetChecked:
+      if (auto box = dynamic_cast<BCheckBox*>(view_of(op.id)))
+        box->SetValue(op.flag ? B_CONTROL_ON : B_CONTROL_OFF);
+      if (auto item = menu_items.find(op.id); item != menu_items.end())
+        item->second->SetMarked(op.flag);
+      break;
+    case kSetEnabled:
+      if (auto control = dynamic_cast<BControl*>(view_of(op.id))) control->SetEnabled(op.flag);
+      if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id))) canvas->SetEnabled(op.flag);
+      if (auto item = menu_items.find(op.id); item != menu_items.end())
+        item->second->SetEnabled(op.flag);
+      break;
+    case kScrollCreate: {
+      if (op.child) {
+        FittedScroll* scroll = new FittedScroll();
+        keep(op.id, scroll);
+        layouts[op.id] = scroll->Content();
+        break;
+      }
+      ScrollableGroup* group = new ScrollableGroup(op.flag);
+      keep(op.id, new BScrollView(nullptr, group, 0, false, true,
+                                  op.index ? B_FANCY_BORDER : B_NO_BORDER));
+      layouts[op.id] = group->Content();
+      break;
+    }
+    case kItemCreate: {
+      Item* item = new Item(op.id, op.flag);
+      keep(op.id, item);
+      layouts[op.id] = item->GroupLayout();
+      break;
+    }
+    case kPagesCreate: {
+      BCardView* pages = new BCardView();
+      keep(op.id, pages);
+      layouts[op.id] = pages->CardLayout();
+      break;
+    }
+    case kSetPage:
+      if (auto tabs = dynamic_cast<Tabs*>(view_of(op.id))) {
+        tabs->SelectQuietly(op.index);
+      } else if (auto pages = dynamic_cast<BCardView*>(view_of(op.id))) {
+        BCardLayout* layout = pages->CardLayout();
+        if (op.index >= 0 && op.index < layout->CountItems()) layout->SetVisibleItem(op.index);
+      }
+      break;
+    case kProgressCreate: {
+      BStatusBar* bar = new BStatusBar("progress");
+      bar->SetMaxValue(1);
+      keep(op.id, bar);
+      break;
+    }
+    case kSetValue:
+      if (auto bar = dynamic_cast<BStatusBar*>(view_of(op.id)))
+        bar->SetTo(std::clamp(op.width, 0.0f, 1.0f));
+      if (auto slider = dynamic_cast<Slider*>(view_of(op.id))) slider->Move(op.width);
+      break;
+    case kSliderCreate:
+      keep(op.id, new Slider(op.id, op.flag, op.index, op.height, op.width));
+      break;
+    case kParagraphCreate:
+      keep(op.id, new Paragraph());
+      break;
+    case kGlueCreate:
+      keep(op.id, new Glue());
+      break;
+    case kGridCreate: {
+      Grid* grid = new Grid(op.width);
+      keep(op.id, grid);
+      layouts[op.id] = grid->Flow();
+      break;
+    }
+    case kIconCreate:
+      keep(op.id, new Icon(op.width));
+      break;
+    case kSetIcon:
+      if (auto icon = dynamic_cast<Icon*>(view_of(op.id))) icon->Set(op.index, op.text.c_str());
+      break;
+    case kTabsCreate:
+      keep(op.id, new Tabs(op.id));
+      break;
+    case kToolbarCreate: {
+      Toolbar* bar = new Toolbar();
+      keep(op.id, bar);
+      layouts[op.id] = bar->GroupLayout();
+      break;
+    }
+    case kToolButtonCreate:
+      keep(op.id, new ToolButton(op.id, op.index));
+      break;
+    case kSetToolbar: {
+      Window* window = nullptr;
+      {
+        std::lock_guard<std::mutex> guard(shared);
+        auto found = windows.find(op.id);
+        if (found != windows.end()) window = dynamic_cast<Window*>(found->second);
+      }
+      BView* bar = view_of(op.child);
+      if (window != nullptr && bar != nullptr) window->SetToolbar(bar);
+      break;
+    }
+    case kAddTab: {
+      auto tabs = dynamic_cast<Tabs*>(view_of(op.id));
+      BView* child = view_of(op.child);
+      if (tabs == nullptr || child == nullptr) break;
+      if (child->Parent() != nullptr) child->RemoveSelf();
+      BGroupView* page = new BGroupView(B_VERTICAL, 0);
+      page->GroupLayout()->SetInsets(B_USE_DEFAULT_SPACING);
+      page->AddChild(child);
+      BTab* tab = new BTab();
+      tabs->AddTab(page, tab);
+      tab->SetLabel(op.text.c_str());
+      break;
+    }
+    case kAddShortcut: {
+      BWindow* window = window_of(op.id);
+      if (auto ours = dynamic_cast<Window*>(window))
+        ours->Declare({op.index, op.flag, op.child});
+      break;
+    }
+    case kFocus:
+      if (TextArea* area = text_area_of(op.id))
+        area->MakeFocus(true);
+      else if (auto scroll = dynamic_cast<BScrollView*>(view_of(op.id));
+               scroll != nullptr && dynamic_cast<ScrollableGroup*>(scroll->Target()) != nullptr)
+        scroll->Target()->MakeFocus(true);
+      else if (BView* view = view_of(op.id))
+        view->MakeFocus(true);
+      break;
+    case kListCreate:
+      keep(op.id, new SideList(op.id));
+      break;
+    case kSetItems:
+      if (auto list = dynamic_cast<SideList*>(view_of(op.id))) list->SetItems(op.items);
+      break;
+    case kSetSelected:
+      if (auto list = dynamic_cast<SideList*>(view_of(op.id)))
+        list->SelectQuietly(op.index);
+      else if (auto table = dynamic_cast<Table*>(view_of(op.id)))
+        table->SelectQuietly(op.index);
+      else if (auto field = dynamic_cast<BMenuField*>(view_of(op.id))) {
+        if (BMenuItem* item = field->Menu()->ItemAt(op.index)) item->SetMarked(true);
+      }
+      break;
+    case kSeparatorCreate:
+      if (op.text.empty()) {
+        keep(op.id, new BSeparatorView(B_HORIZONTAL));
+      } else {
+        auto line = new BSeparatorView(nullptr, op.text.c_str(), B_HORIZONTAL, B_FANCY_BORDER,
+                                       BAlignment(B_ALIGN_LEFT, B_ALIGN_VERTICAL_CENTER));
+        line->SetFont(be_plain_font);
+        keep(op.id, line);
+      }
+      break;
+    case kTableCreate:
+      keep(op.id, new Table(op.id, op.columns));
+      break;
+    case kSetRows:
+      if (auto table = dynamic_cast<Table*>(view_of(op.id))) table->SetRows(op.rows);
+      break;
+    case kMenuCreate:
+      menus[op.id] = new BMenu(op.text.c_str());
+      break;
+    case kMenuItemCreate:
+      menu_items[op.id] = new BMenuItem("", event_message(op.id, kClick),
+                                        op.text.empty() ? 0 : op.text[0],
+                                        op.flag ? B_SHIFT_KEY : 0);
+      break;
+    case kMenuSeparatorCreate:
+      menu_items[op.id] = new BSeparatorItem();
+      break;
+    case kAddMenuItem: {
+      auto menu = menus.find(op.id);
+      auto item = menu_items.find(op.child);
+      if (menu != menus.end() && item != menu_items.end()) menu->second->AddItem(item->second);
+      break;
+    }
+    case kDetailsCreate:
+      keep(op.id, new Details());
+      break;
+    case kAlertShow: {
+      const char* buttons[3] = {nullptr, nullptr, nullptr};
+      for (size_t i = 0; i < op.files.size() && i < 3; i++) buttons[i] = op.files[i].c_str();
+      BAlert* alert = new BAlert(app_name.c_str(), op.text.c_str(), buttons[0], buttons[1],
+                                 buttons[2], B_WIDTH_AS_USUAL,
+                                 static_cast<alert_type>(B_INFO_ALERT + op.index));
+      alert->SetShortcut(0, B_ESCAPE);
+      BMessage* answered = new BMessage(kAlertAnswered);
+      answered->AddInt32("gui:id", op.id);
+      alerts[op.id] = BMessenger(alert);
+      alert->Go(new BInvoker(answered, be_app));
+      break;
+    }
+    case kPanelShow: {
+      BMessage show(kPanelAsked);
+      show.AddInt32("gui:id", op.id);
+      show.AddBool("gui:folder", op.flag);
+      show.AddString("gui:title", op.text.c_str());
+      show.AddString("gui:button", op.label.c_str());
+      be_app->PostMessage(&show);
+      break;
+    }
+    case kSavePanelShow: {
+      BMessage show(kPanelAsked);
+      show.AddInt32("gui:id", op.id);
+      show.AddString("gui:title", op.text.c_str());
+      show.AddString("gui:name", op.label.c_str());
+      if (!op.files.empty()) show.AddString("gui:in", op.files[0].c_str());
+      be_app->PostMessage(&show);
+      break;
+    }
+    case kSetTip:
+      if (BView* view = view_of(op.id)) view->SetToolTip(op.text.c_str());
+      break;
+    case kWindowFullScreen:
+      if (auto window = dynamic_cast<Window*>(window_of(op.id))) window->SetFullScreen(op.flag);
+      break;
+    case kMenuAsk:
+      ask_menu(op.id, op.files);
+      break;
+    case kDialogDismiss:
+      if (auto alert = alerts.find(op.id); alert != alerts.end()) {
+        alert->second.SendMessage(B_QUIT_REQUESTED);
+        alerts.erase(alert);
+      } else {
+        BMessage dismissed(kPanelDismissed);
+        dismissed.AddInt32("gui:id", op.id);
+        be_app->PostMessage(&dismissed);
+      }
+      break;
+    case kDetailsAdd: {
+      auto details = dynamic_cast<Details*>(view_of(op.id));
+      auto name = dynamic_cast<Label*>(view_of(op.child));
+      BView* value = view_of(op.index);
+      if (details != nullptr && name != nullptr && value != nullptr) details->Add(name, value);
+      break;
+    }
+    case kSetMargin:
+      if (auto layout = layouts.find(op.id); layout != layouts.end())
+        if (auto group = dynamic_cast<BGroupLayout*>(layout->second))
+          group->SetInsets(B_USE_WINDOW_SPACING);
+      break;
+    case kAcceptDrops:
+      if (auto window = dynamic_cast<Window*>(window_of(op.id))) window->AcceptDrops(op.child);
+      if (auto canvas = dynamic_cast<PixelCanvas*>(view_of(op.id))) canvas->AcceptDrops(op.child);
+      break;
+    case kPaletteCreate: {
+      Query* query = new Query(op.child, op.text);
+      keep(op.child, query);
+      BView* icon = op.index >= 0 ? view_of(op.index) : nullptr;
+      Palette* palette = new Palette(op.id, op.width, query, icon);
+      palette->Lock();
+      locked.push_back(palette);
+      {
+        std::lock_guard<std::mutex> guard(shared);
+        windows[op.id] = palette;
+      }
+      if (main_window < 0) main_window = op.id;
+      layouts[op.id] = palette->Content();
+      break;
+    }
+    case kPaletteShow:
+      if (auto palette = dynamic_cast<Palette*>(window_of(op.id))) {
+        if (op.flag)
+          palette->Present();
+        else
+          palette->Dismiss();
+      }
+      break;
+    case kPopoverCreate: {
+      Popover* popover = new Popover(op.id);
+      popover->Lock();
+      locked.push_back(popover);
+      {
+        std::lock_guard<std::mutex> guard(shared);
+        windows[op.id] = popover;
+      }
+      if (main_window < 0) main_window = op.id;
+      layouts[op.id] = popover->Content();
+      break;
+    }
+    case kPopoverShow:
+      if (auto popover = dynamic_cast<Popover*>(window_of(op.id)))
+        popover->Present(BRect(op.place[0], op.place[1], op.place[2], op.place[3]));
+      break;
+    case kPopoverDismiss:
+      if (auto popover = dynamic_cast<Popover*>(window_of(op.id))) popover->Dismiss();
+      break;
+    case kCanvasCreate:
+      keep(op.id, new Canvas(op.id, op.traits));
+      break;
+    case kSetCanvasSize:
+      if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id))) canvas->SetFit(op.width, op.height);
+      break;
+    case kCanvasScroll:
+      if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id))) canvas->ScrollInto(op.width, op.height);
+      break;
+    case kSetPictures:
+      if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id))) canvas->SetPictures(op.pictures);
+      break;
+    case kMenuShow:
+      if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id)))
+        canvas->ShowMenu(op.child, op.rows_shown, op.files, op.index);
+      break;
+    case kChoiceCreate:
+      keep(op.id, new BMenuField("choice", nullptr, new BPopUpMenu("")));
+      break;
+    case kSetChoices:
+      if (auto field = dynamic_cast<BMenuField*>(view_of(op.id))) {
+        BMenu* menu = field->Menu();
+        menu->RemoveItems(0, menu->CountItems(), true);
+        for (size_t i = 0; i < op.files.size(); i++) {
+          BMessage* message = event_message(op.id, kSelect);
+          message->AddInt32("gui:index", i);
+          menu->AddItem(new BMenuItem(op.files[i].c_str(), message));
+        }
+        if (BWindow* window = field->Window()) menu->SetTargetForItems(window);
+      }
+      break;
+    case kFormCreate:
+      keep(op.id, new Form());
+      break;
+    case kFormAdd: {
+      auto form = dynamic_cast<Form*>(view_of(op.id));
+      BView* label = view_of(op.child);
+      BView* field = view_of(op.index);
+      if (form != nullptr && label != nullptr && field != nullptr) form->Add(label, field);
+      break;
+    }
+    case kMakeDefault:
+      if (auto button = dynamic_cast<BButton*>(view_of(op.id))) button->MakeDefault(true);
+      break;
+    case kSetDrawing:
+      if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id))) canvas->Set(op.shapes);
+      break;
+    case kTextAreaCreate:
+      keep(op.id, new BScrollView(nullptr, new TextArea(op.id), 0, false, true, B_NO_BORDER));
+      break;
+    case kSetTextArea:
+      if (TextArea* area = text_area_of(op.id)) area->Set(op.index, op.text, op.from, op.upto);
+      break;
+    case kSetSpans:
+      if (TextArea* area = text_area_of(op.id)) area->SetSpans(op.index, op.spans);
+      break;
+    case kTextCommand:
+      if (TextArea* area = text_area_of(op.id)) area->Command(op.index);
+      break;
+    case kSetTips:
+      if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id))) canvas->SetTips(op.tips);
+      break;
+    case kQueryOpen: {
+      LiveQuery* query = new LiveQuery(op.id, op.files, op.text, op.index);
+      query->Run();
+      query->PostMessage(LiveQuery::kFetch);
+      queries[op.id] = query;
+      break;
+    }
+    case kQueryClose:
+      if (auto query = queries.find(op.id); query != queries.end()) {
+        query->second->Close();
+        queries.erase(query);
+      }
+      break;
+    case kAddSettings:
+      if (auto window = dynamic_cast<Window*>(window_of(op.id))) window->AddSettings(op.child);
+      break;
+    case kAddProgramItem: {
+      auto item = menu_items.find(op.child);
+      if (auto window = dynamic_cast<Window*>(window_of(op.id));
+          window && item != menu_items.end())
+        window->AddToProgram(item->second);
+      break;
+    }
+    case kAddMenu: {
+      auto menu = menus.find(op.child);
+      if (auto window = dynamic_cast<Window*>(window_of(op.id)); window && menu != menus.end())
+        window->AddMenu(menu->second);
+      break;
+    }
+    case kRemove:
+      if (auto item = menu_items.find(op.id); item != menu_items.end()) {
+        if (BMenu* menu = item->second->Menu()) menu->RemoveItem(item->second);
+        delete item->second;
+        menu_items.erase(item);
+        break;
+      }
+      if (auto menu = menus.find(op.id); menu != menus.end()) {
+        BMenu* gone = menu->second;
+        forget_menu(gone);
+        if (BMenuItem* holder = gone->Superitem())
+          delete holder;
+        else
+          delete gone;
+        break;
+      }
+      if (BView* view = view_of(op.id)) {
+        BView* parent = view->Parent();
+        view->RemoveSelf();
+        forget(view);
+        delete view;
+        fit(parent);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+}
+
+extern "C" {
+
+value gui_start(value fd, value signature, value name, value version, value copyright) {
+  CAMLparam5(fd, signature, name, version, copyright);
+  if (app_thread >= 0) caml_invalid_argument("Guitype.App.run: already running");
+  wake_fd = Int_val(fd);
+  fcntl(wake_fd, F_SETFL, fcntl(wake_fd, F_GETFL) | O_NONBLOCK);
+  app_signature = String_val(signature);
+  app_name = String_val(name);
+  app_version = String_val(version);
+  app_copyright = String_val(copyright);
+  main_window = -1;
+  stopping = false;
+  app_ready = create_sem(0, "gui ready");
+  app_thread = spawn_thread(app_main, "gui application", B_NORMAL_PRIORITY, nullptr);
+  resume_thread(app_thread);
+  caml_release_runtime_system();
+  acquire_sem(app_ready);
+  caml_acquire_runtime_system();
+  delete_sem(app_ready);
+  if (app_status != B_OK) {
+    status_t exit_value;
+    wait_for_thread(app_thread, &exit_value);
+    app_thread = -1;
+  }
+  if (app_status == B_OK) CAMLreturn(Val_int(0));
+  if (app_status == B_ALREADY_RUNNING) CAMLreturn(Val_int(1));
+  CAMLreturn(Val_int(2));
+}
+
+value gui_stop(value unit) {
+  CAMLparam1(unit);
+  if (app_thread < 0) CAMLreturn(Val_unit);
+  for (auto& query : queries) query.second->Close();
+  queries.clear();
+  stopping = true;
+  be_app->PostMessage(B_QUIT_REQUESTED);
+  thread_id thread = app_thread;
+  status_t exit_value;
+  caml_release_runtime_system();
+  wait_for_thread(thread, &exit_value);
+  caml_acquire_runtime_system();
+  app_thread = -1;
+  {
+    std::lock_guard<std::mutex> guard(shared);
+    events.clear();
+    windows.clear();
+  }
+  views.clear();
+  ids.clear();
+  layouts.clear();
+  CAMLreturn(Val_unit);
+}
+
+value gui_poll(value unit) {
+  CAMLparam1(unit);
+  CAMLlocal4(list, cell, event, text);
+  CAMLlocal2(files, file);
+  std::deque<Event> taken;
+  {
+    std::lock_guard<std::mutex> guard(shared);
+    taken.swap(events);
+  }
+  list = Val_emptylist;
+  for (auto e = taken.rbegin(); e != taken.rend(); ++e) {
+    if (e->kind == kApplied) {
+      event = Val_int(0);
+    } else if (e->kind == kChange) {
+      text = caml_copy_string(e->text.c_str());
+      event = caml_alloc_small(2, e->kind);
+      Field(event, 0) = Val_int(e->id);
+      Field(event, 1) = text;
+    } else if (e->kind == kToggle) {
+      event = caml_alloc_small(2, e->kind);
+      Field(event, 0) = Val_int(e->id);
+      Field(event, 1) = Val_bool(e->checked);
+    } else if (e->kind == kSelect) {
+      event = caml_alloc_small(2, e->kind);
+      Field(event, 0) = Val_int(e->id);
+      Field(event, 1) = Val_int(e->index);
+    } else if (e->kind == kAnswer) {
+      event = caml_alloc_small(2, e->kind);
+      Field(event, 0) = Val_int(e->id);
+      Field(event, 1) = Val_int(e->index);
+    } else if (e->kind == kChosen) {
+      files = Val_emptylist;
+      for (auto f = e->files.rbegin(); f != e->files.rend(); ++f) {
+        text = caml_copy_string(f->c_str());
+        file = caml_alloc_small(2, 0);
+        Field(file, 0) = text;
+        Field(file, 1) = files;
+        files = file;
+      }
+      event = caml_alloc_small(2, e->kind);
+      Field(event, 0) = Val_int(e->id);
+      Field(event, 1) = files;
+    } else if (e->kind == kPointer) {
+      event = caml_alloc_small(4, e->kind);
+      Field(event, 0) = Val_int(e->id);
+      Field(event, 1) = Val_int(e->index);
+      Field(event, 2) = Val_int((int)e->place.left);
+      Field(event, 3) = Val_int((int)e->place.top);
+    } else if (e->kind == kEdited) {
+      text = caml_alloc_initialized_string(e->text.size(), e->text.data());
+      event = caml_alloc_small(5, e->kind);
+      Field(event, 0) = Val_int(e->id);
+      Field(event, 1) = Val_int(e->index);
+      Field(event, 2) = text;
+      Field(event, 3) = Val_int(e->from);
+      Field(event, 4) = Val_int(e->upto);
+    } else if (e->kind == kPlaced) {
+      event = caml_alloc(5, e->kind);
+      Store_field(event, 0, Val_int(e->id));
+      Store_field(event, 1, caml_copy_double(e->place.left));
+      Store_field(event, 2, caml_copy_double(e->place.top));
+      Store_field(event, 3, caml_copy_double(e->place.right));
+      Store_field(event, 4, caml_copy_double(e->place.bottom));
+    } else if (e->kind == kCanvas) {
+      switch (e->canvas) {
+        case kSized:
+        case kPressed:
+        case kMoved:
+        case kSeen:
+          file = caml_alloc(e->canvas == kMoved || e->canvas == kSeen ? 2 : 3, e->canvas);
+          Store_field(file, 0, caml_copy_double(e->x));
+          Store_field(file, 1, caml_copy_double(e->y));
+          if (e->canvas == kSized) Store_field(file, 2, caml_copy_double(e->em));
+          if (e->canvas == kPressed) Store_field(file, 2, Val_int(e->presses));
+          break;
+        case kKey:
+          file = Val_int(e->key);
+          if (e->key == kKeyTyped) {
+            file = caml_alloc_small(1, 0);
+            Field(file, 0) = Val_int(e->typed);
+          }
+          for (int tag : {1, static_cast<int>(kKey)}) {
+            if (tag == 1 && !e->command) continue;
+            value around = caml_alloc(1, tag);
+            Store_field(around, 0, file);
+            file = around;
+          }
+          break;
+        case kFocused:
+          file = caml_alloc_small(1, kFocused);
+          Field(file, 0) = Val_bool(e->checked);
+          break;
+        case kScrolled:
+          file = caml_alloc(1, kScrolled);
+          Store_field(file, 0, caml_copy_double(e->y));
+          break;
+        case kRead:
+          file = caml_alloc(4, kRead);
+          Store_field(file, 0, caml_copy_string(e->text.c_str()));
+          Store_field(file, 1, caml_copy_double(e->kept));
+          Store_field(file, 2, caml_copy_double(e->x));
+          Store_field(file, 3, caml_copy_double(e->y));
+          break;
+        case kLeftIt:
+        case kLetGo:
+          file = Val_int(e->canvas - kLeftIt);
+          break;
+      }
+      event = caml_alloc_small(2, kCanvas);
+      Field(event, 0) = Val_int(e->id);
+      Field(event, 1) = file;
+    } else {
+      event = caml_alloc_small(1, e->kind);
+      Field(event, 0) = Val_int(e->id);
+    }
+    cell = caml_alloc_small(2, 0);
+    Field(cell, 0) = event;
+    Field(cell, 1) = list;
+    list = cell;
+  }
+  CAMLreturn(list);
+}
+
+value gui_clipboard_copy(value text) {
+  CAMLparam1(text);
+  if (be_clipboard->Lock()) {
+    be_clipboard->Clear();
+    if (BMessage* clip = be_clipboard->Data()) {
+      clip->AddData("text/plain", B_MIME_TYPE, String_val(text), caml_string_length(text));
+      be_clipboard->Commit();
+    }
+    be_clipboard->Unlock();
+  }
+  CAMLreturn(Val_unit);
+}
+
+value gui_setting_get(value name, value fallback) {
+  CAMLparam2(name, fallback);
+  bool answer = Bool_val(fallback), saved;
+  BMessage settings;
+  if (read_settings(&settings) == B_OK && settings.FindBool(String_val(name), &saved) == B_OK)
+    answer = saved;
+  CAMLreturn(Val_bool(answer));
+}
+
+value gui_setting_get_text(value name, value fallback) {
+  CAMLparam2(name, fallback);
+  BMessage settings;
+  const char* saved;
+  if (read_settings(&settings) == B_OK && settings.FindString(String_val(name), &saved) == B_OK)
+    CAMLreturn(caml_copy_string(saved));
+  CAMLreturn(fallback);
+}
+
+value gui_setting_set(value name, value answer) {
+  CAMLparam2(name, answer);
+  CAMLreturn(written(write_setting([&](BMessage* settings) {
+    settings->RemoveName(String_val(name));
+    settings->AddBool(String_val(name), Bool_val(answer));
+  })));
+}
+
+value gui_setting_set_text(value name, value text) {
+  CAMLparam2(name, text);
+  CAMLreturn(written(write_setting([&](BMessage* settings) {
+    settings->RemoveName(String_val(name));
+    settings->AddString(String_val(name), String_val(text));
+  })));
+}
+
+value gui_font_size(value unit) {
+  return caml_copy_double(be_app == nullptr ? 10 : be_plain_font->Size());
+}
+
+value gui_field_height(value unit) {
+  if (be_app == nullptr) return caml_copy_double(2);
+  BTextControl like(nullptr, "", nullptr);
+  return caml_copy_double(like.MinSize().height / be_plain_font->Size());
+}
+
+value gui_text_width(value text, value size, value bold, value face) {
+  if (be_app == nullptr) return caml_copy_double(caml_string_length(text) * Double_val(size) / 2);
+  BFont font = faced(Bool_val(bold), Int_val(face));
+  font.SetSize(Double_val(size));
+  font.SetSpacing(kSpacing);
+  return caml_copy_double(font.StringWidth(String_val(text)));
+}
+
+value gui_apply(value list) {
+  CAMLparam1(list);
+  std::vector<Op> ops;
+  for (value l = list; l != Val_emptylist; l = Field(l, 1)) ops.push_back(decode(Field(l, 0)));
+  caml_release_runtime_system();
+  std::vector<BWindow*> locked;
+  {
+    std::lock_guard<std::mutex> guard(shared);
+    for (auto& entry : windows) locked.push_back(entry.second);
+  }
+  for (BWindow* window : locked) window->Lock();
+  push({kApplied, -1, {}, false});
+  for (Op& op : ops) apply(op, locked);
+  for (BWindow* window : locked) {
+    if (auto popover = dynamic_cast<Popover*>(window)) popover->Fit();
+    if (auto palette = dynamic_cast<Palette*>(window)) palette->Fit();
+    if (auto skin = dynamic_cast<SkinWindow*>(window)) skin->Fit();
+  }
+  for (BWindow* window : locked) window->Unlock();
+  caml_acquire_runtime_system();
+  CAMLreturn(Val_unit);
+}
+
+}

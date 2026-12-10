@@ -1,0 +1,530 @@
+module Ids = Map.Make (Int)
+
+type node = {
+  kind : string;
+  mutable text : string;
+  mutable lines : string list;
+  mutable selected : int;
+  mutable children : Native.id list;
+  mutable enabled : bool;
+  mutable checked : bool;
+  mutable shown : bool;
+  mutable note : string;
+  mutable drops : Native.id;
+  mutable drawn : Drawing.text list;
+  mutable read : (string * float) list;
+  mutable size : float * float;
+  keys : Native.id;
+}
+
+type t = {
+  ui : Ui.t;
+  mutable nodes : node Ids.t;
+  mutable shortcuts : (string * Native.id) list;
+  mutable unread : (Native.id * (string * float)) list;
+  mutable unsized : (Native.id * float * float) list;
+}
+
+let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1) kind =
+  {
+    kind;
+    text;
+    lines;
+    selected = -1;
+    children = [];
+    enabled = true;
+    checked = false;
+    shown;
+    note = "";
+    drops = -1;
+    drawn = [];
+    size = (0., 0.);
+    read = [];
+    keys;
+  }
+
+let group_kinds = [ "column"; "row" ]
+let is_group n = List.exists (String.equal n.kind) group_kinds
+let at index list = if index < 0 then None else List.nth_opt list index
+
+let key_name : Native.key -> string = function
+  | Left_arrow -> "Left"
+  | Right_arrow -> "Right"
+  | Up_arrow -> "Up"
+  | Down_arrow -> "Down"
+  | Char c -> String.make 1 (Char.uppercase_ascii c)
+
+let shortcut_name : Native.shortcut -> string = function
+  | Escape -> "Escape"
+  | Command key -> "Alt+" ^ key_name key
+
+let side_line : Native.side_line -> string = function
+  | Side_heading text -> "[" ^ text ^ "]"
+  | Side_entry (_, _, text) -> text
+
+
+
+let apply t (op : Native.op) =
+  let add id n = t.nodes <- Ids.add id n t.nodes in
+  let on id f = Option.iter f (Ids.find_opt id t.nodes) in
+  let leave child =
+    Ids.iter
+      (fun _id n ->
+        n.children <- List.filter (fun id -> id <> child) n.children)
+      t.nodes
+  in
+  let put holder index child =
+    leave child;
+    on holder (fun n ->
+        let before = List.filteri (fun i _ -> i < index) n.children in
+        let after = List.filteri (fun i _ -> i >= index) n.children in
+        n.children <- before @ (child :: after))
+  in
+  let append holder child = put holder Int.max_int child in
+  let gone id =
+    leave id;
+    t.nodes <- Ids.remove id t.nodes
+  in
+  match op with
+  | Window_create (id, _, _) -> add id (node ~shown:false "window")
+  | Window_set_title (id, text) | Set_text (id, text) ->
+      on id (fun n -> n.text <- text)
+  | Window_show (id, _, _) -> on id (fun n -> n.shown <- true)
+  | Window_destroy id | Remove id | Query_close id | Dialog_dismiss id ->
+      gone id
+  | Label_create (id, font, _, _, _) ->
+      add id
+        (node
+           (match font with
+           | Heading -> "heading"
+           | Title -> "title"
+           | Plain | Bold | Fixed -> "label"))
+  | Button_create (id, text) -> add id (node ~text "button")
+  | Text_field_create (id, label, _) ->
+      add id (node "field");
+      on id (fun n -> n.note <- label)
+  | Group_create (id, vertical, _) ->
+      add id (node (if vertical then "column" else "row"))
+  | Insert (holder, index, child) -> put holder index child
+  | Checkbox_create (id, text) -> add id (node ~text "checkbox")
+  | Set_checked (id, checked) -> on id (fun n -> n.checked <- checked)
+  | Set_enabled (id, enabled) -> on id (fun n -> n.enabled <- enabled)
+  | Scroll_create (id, _, _, _) -> add id (node "scroll")
+  | Item_create (id, _) -> add id (node "tile")
+  | Pages_create id -> add id (node "pages")
+  | Set_page (id, index) | Set_selected (id, index) ->
+      on id (fun n -> n.selected <- index)
+  | Slider_create (id, _, _, _, _) -> add id (node "slider")
+  | Progress_create id -> add id (node "progress")
+  | Set_tip (id, tip) -> on id (fun n -> n.note <- tip)
+  | Set_value (id, value) ->
+      on id (fun n -> n.text <- Printf.sprintf "%g" value)
+  | Paragraph_create id -> add id (node "paragraph")
+  | Glue_create id -> add id (node "glue")
+  | Grid_create (id, _) -> add id (node "grid")
+  | Icon_create (id, _) -> add id (node "icon")
+  | Set_icon (id, _, source) -> on id (fun n -> n.text <- source)
+  | Tabs_create id -> add id (node "tabs")
+  | Add_tab (id, title, child) ->
+      on id (fun n -> n.lines <- n.lines @ [ title ]);
+      append id child
+  | Toolbar_create id -> add id (node "toolbar")
+  | Tool_button_create (id, arrow) ->
+      add id
+        (node
+           ~text:(match arrow with 0 -> "Back" | 1 -> "Forward" | _ -> "Up")
+           "button")
+  | Set_toolbar (id, bar) -> put id 0 bar
+  | Add_shortcut (_, shortcut, id) ->
+      t.shortcuts <- (shortcut_name shortcut, id) :: t.shortcuts
+  | Accept_drops (id, drops) -> on id (fun n -> n.drops <- drops)
+  | Focus _ | Set_margin _ | Make_default _ | Query_open _ ->
+      ()
+  | List_create id -> add id (node "sidebar")
+  | Set_items (id, items) ->
+      on id (fun n -> n.lines <- List.map side_line items)
+  | Separator_create (id, text) -> add id (node ~text "separator")
+  | Menu_create (id, text) -> add id (node ~text "menu")
+  | Menu_item_create (id, _, _) -> add id (node "item")
+  | Menu_separator_create id -> add id (node "separator")
+  | Add_menu_item (menu, item) -> append menu item
+  | Add_menu (window, menu) -> append window menu
+  | Add_program_item (window, item) -> append window item
+  | Add_settings (window, id) ->
+      add id (node ~text:"Settings…" "item");
+      append window id
+  | Details_create id -> add id (node "details")
+  | Details_add (id, name, value) ->
+      append id name;
+      append id value
+  | Set_choices (id, lines) -> on id (fun n -> n.lines <- lines)
+  | Set_pictures (id, pictures) ->
+      on id (fun n ->
+          t.unread <-
+            List.filter_map
+              (fun (file, kept) ->
+                let same (file', kept') =
+                  String.equal file file' && Float.equal kept kept'
+                in
+                if List.exists same n.read then None
+                else Some (id, (file, kept)))
+              pictures
+            @ t.unread;
+          n.read <- pictures)
+  | Alert_show (id, _, text, lines) -> add id (node ~text ~lines "alert")
+  | Panel_show (id, _, text, _) | Save_panel_show (id, text, _, _) ->
+      add id (node ~text "panel")
+  | Menu_ask (id, lines) -> add id (node ~lines "asked menu")
+  | Palette_create (id, _, query, _, _) ->
+      add id (node ~shown:false "palette");
+      add query (node "query");
+      append id query
+  | Palette_show (id, shown) -> on id (fun n -> n.shown <- shown)
+  | Popover_create id -> add id (node ~shown:false "popover")
+  | Popover_show (id, _, _, _, _) -> on id (fun n -> n.shown <- true)
+  | Popover_dismiss id -> on id (fun n -> n.shown <- false)
+  | Canvas_scroll _ | Window_full_screen _ -> ()
+  | Canvas_create (id, _) -> add id (node "canvas")
+  | Set_canvas_size (id, width, height) ->
+      on id (fun n -> n.size <- (width, height));
+      t.unsized <- (id, width, height) :: t.unsized
+  | Menu_show (id, picked, _, items, marked) ->
+      add picked (node "menu");
+      on picked (fun n ->
+          n.lines <- items;
+          n.selected <- marked);
+      put id 0 picked
+  | Set_drawing (id, shapes) ->
+      on id (fun n ->
+          n.drawn <-
+            List.filter_map
+              (fun (shape : Drawing.shape) ->
+                match shape with
+                | Text text -> Some text
+                | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _ | Gradient _ | Pixels _ ->
+                    None)
+              shapes;
+          n.lines <-
+            List.filter_map
+              (fun (shape : Drawing.shape) ->
+                match shape with
+                | Image (picture, _, _) -> Some picture.file
+                | Text _ | Fill _ | Stroke _ | Field _ | Button _ | Icon _ | Gradient _ | Pixels _ ->
+                    None)
+              shapes;
+          n.text <-
+            String.concat " "
+              (List.map (fun (text : Drawing.text) -> text.text) n.drawn))
+  | Form_create id -> add id (node "form")
+  | Form_add (id, label, field) ->
+      append id label;
+      append id field
+  | Choice_create id -> add id (node "choice")
+  | Table_create (id, _) -> add id (node "table")
+  | Skin_window_create (id, keys) ->
+      add id (node ~shown:false ~keys "skin window")
+  | Pixel_canvas_create id -> add id (node "pixels")
+  | Set_pixel_canvas (id, width, height, _) ->
+      on id (fun n -> n.note <- Printf.sprintf "%d by %d" width height)
+  | Text_area_create id -> add id (node "text area")
+  | Set_text_area (id, _, text, _, _) -> on id (fun n -> n.text <- text)
+  | Set_spans _ | Text_command _ | Set_tips _ -> ()
+  | Set_place _ | Add_picture _ | Drop_picture _ | Set_pixels _ -> ()
+  | Set_rows (id, rows) ->
+      on id (fun n -> n.lines <- List.map (String.concat " | ") rows)
+
+let roots t =
+  let held =
+    Ids.fold (fun _id n held -> List.rev_append n.children held) t.nodes []
+  in
+  Ids.filter
+    (fun id n -> n.shown && not (List.exists (Int.equal id) held))
+    t.nodes
+  |> Ids.filter (fun _id n ->
+      List.exists (String.equal n.kind)
+        [ "window"; "skin window"; "palette"; "popover"; "alert"; "panel"; "asked menu" ])
+
+let visible_children n =
+  if String.equal n.kind "pages" || String.equal n.kind "tabs" then
+    Option.to_list (at n.selected n.children)
+  else n.children
+
+let rec lines_of t ~indent id =
+  match Ids.find_opt id t.nodes with
+  | None -> []
+  | Some n ->
+      let deeper = indent ^ "  " in
+      let held =
+        List.concat_map (lines_of t ~indent:deeper) (visible_children n)
+      in
+      if is_group n && List.is_empty held then []
+      else
+        let list_line i line =
+          deeper ^ (if i = n.selected then "> " else "- ") ^ line
+        in
+        let is = String.equal n.kind in
+        let parts =
+          [ n.kind ]
+          @ (if String.equal n.note "" || not (List.is_empty n.lines) then []
+             else [ "(" ^ n.note ^ ")" ])
+          @ (if String.equal n.text "" && not (is "field" || is "query") then []
+             else [ "\"" ^ n.text ^ "\"" ])
+          @ (if is "checkbox" then [ (if n.checked then "on" else "off") ]
+             else [])
+          @ if n.enabled then [] else [ "disabled" ]
+        in
+        ((indent ^ String.concat " " parts) :: List.mapi list_line n.lines)
+        @ held
+
+let screen t =
+  String.concat "\n"
+    (List.concat_map
+       (fun (id, _) -> lines_of t ~indent:"" id)
+       (Ids.bindings (roots t)))
+
+let on_screen t =
+  let rec all id =
+    match Ids.find_opt id t.nodes with
+    | None -> []
+    | Some n -> (id, n) :: List.concat_map all (visible_children n)
+  in
+  List.concat_map (fun (id, _) -> all id) (Ids.bindings (roots t))
+
+let turns = 8
+
+let em = 10.
+
+let rec settle t =
+  for _ = 1 to turns do
+    Eio.Fiber.yield ()
+  done;
+  if not (Ui.is_idle t.ui) then (
+    Ui.flush t.ui;
+    Ui.dispatch t.ui Applied;
+    let unsized = t.unsized in
+    t.unsized <- [];
+    List.iter
+      (fun (id, width, height) ->
+        Ui.dispatch t.ui (Canvas (id, Sized (width *. em, height *. em, em))))
+      unsized;
+    let unread = t.unread in
+    t.unread <- [];
+    List.iter
+      (fun (id, (file, kept)) ->
+        let side = if kept > 0. then kept else 100. in
+        Ui.dispatch t.ui (Canvas (id, Read (file, kept, side, side))))
+      (List.rev unread);
+    settle t)
+
+let absent t what =
+  invalid_arg
+    (Printf.sprintf "Guitype.Headless: no %s on the screen:\n%s" what (screen t))
+
+let find t what f =
+  match List.find_map f (on_screen t) with
+  | Some found -> found
+  | None -> absent t what
+
+let send t event =
+  Ui.dispatch t.ui event;
+  settle t
+
+let press t text =
+  let rec says (_, n) =
+    String.equal n.text text
+    || List.exists
+         (fun id ->
+           Option.fold (Ids.find_opt id t.nodes) ~none:false ~some:(fun n ->
+               says (id, n)))
+         n.children
+  in
+  let pressed (id, n) =
+    match n.kind with
+    | ("button" | "item") when n.enabled && String.equal n.text text ->
+        Some (Native.Click id)
+    | "tile" when says (id, n) -> Some (Native.Click id)
+    | "checkbox" when n.enabled && String.equal n.text text ->
+        Some (Native.Toggle (id, not n.checked))
+    | "canvas" when n.enabled ->
+        List.find_map
+          (fun (drawn : Drawing.text) ->
+            if String.equal drawn.text text then
+              Some (Native.Canvas (id, Pressed (drawn.at.x, drawn.at.y, 1)))
+            else None)
+          n.drawn
+    | "alert" | "asked menu" ->
+        Option.map
+          (fun i -> Native.Answer (id, i))
+          (List.find_index (String.equal text) n.lines)
+    | _ -> None
+  in
+  let tipped (_id, n) =
+    String.equal n.kind "canvas" && n.enabled && String.equal n.note text
+  in
+  match List.find_opt tipped (on_screen t) with
+  | Some (id, _) ->
+      send t (Canvas (id, Pressed (0., 0., 1)));
+      send t (Canvas (id, Let_go))
+  | None -> send t (find t (Printf.sprintf "%S to press" text) pressed)
+
+let shortcut t name =
+  match List.assoc_opt name t.shortcuts with
+  | Some id -> send t (Click id)
+  | None -> absent t ("shortcut " ^ name)
+
+let rec native_key : Components.Canvas.key -> Native.canvas_key = function
+  | Left -> Key_left
+  | Right -> Key_right
+  | Up -> Key_up
+  | Down -> Key_down
+  | Page_up -> Key_page_up
+  | Page_down -> Key_page_down
+  | Home -> Key_home
+  | End -> Key_end
+  | Enter -> Key_enter
+  | Backspace -> Key_backspace
+  | Delete -> Key_delete
+  | Typed c -> Key_typed (Char.code c)
+  | Command key -> Key_command (native_key key)
+
+let key t key =
+  send t
+    (find t "canvas" (fun (id, n) ->
+         if String.equal n.kind "canvas" then
+           Some (Native.Canvas (id, Key (native_key key)))
+         else None))
+
+let press_at t ~x ~y =
+  send t
+    (find t "canvas" (fun (id, n) ->
+         let width, height = n.size in
+         if String.equal n.kind "canvas" && n.enabled then
+           Some
+             (Native.Canvas
+                (id, Pressed (x *. width *. em, y *. height *. em, 1)))
+         else None))
+
+let scroll t ~top ~bottom =
+  send t
+    (find t "canvas" (fun (id, n) ->
+         if String.equal n.kind "canvas" then
+           Some (Native.Canvas (id, Seen (top, bottom)))
+         else None))
+
+let slide t value =
+  send t
+    (find t "slider" (fun (id, n) ->
+         if String.equal n.kind "slider" && n.enabled then
+           Some
+             (Native.Select
+                ( id,
+                  Float.to_int
+                    (Float.round (value *. Components.Slider.steps)) ))
+         else None))
+
+let edit t ?(label = "") text =
+  let edited (id, n) =
+    if
+      (String.equal n.kind "field" && n.enabled && String.equal n.note label)
+      || (String.equal n.kind "query" && String.equal label "")
+    then Some (id, n)
+    else None
+  in
+  let id, n = find t (Printf.sprintf "field %S" label) edited in
+  n.text <- text;
+  send t (Change (id, text))
+
+let write t ?from ?upto text =
+  let id, n =
+    find t "text area" (fun (id, n) ->
+        if String.equal n.kind "text area" then Some (id, n) else None)
+  in
+  let size = String.length text in
+  let upto = Option.value upto ~default:(Option.value from ~default:size) in
+  let from = Option.value from ~default:upto in
+  n.text <- text;
+  send t (Edited (id, 0, text, from, upto))
+
+let on_line t line what event =
+  let found (id, n) =
+    if String.equal n.kind "alert" then None
+    else
+      Option.bind
+        (List.find_index (String.equal line) n.lines)
+        (fun index -> event id n index)
+  in
+  send t (find t (Printf.sprintf "%S to %s" line what) found)
+
+let select t line =
+  on_line t line "select" (fun id _n index -> Some (Native.Select (id, index)))
+
+let double_press t text =
+  send t
+    (find t (Printf.sprintf "%S to press" text) (fun (id, n) ->
+         if not (String.equal n.kind "canvas" && n.enabled) then None
+         else
+           List.find_map
+             (fun (drawn : Drawing.text) ->
+               if String.equal drawn.text text then
+                 Some (Native.Canvas (id, Pressed (drawn.at.x, drawn.at.y, 2)))
+               else None)
+             n.drawn))
+
+let close t title =
+  send t
+    (find t (Printf.sprintf "window %S" title) (fun (id, n) ->
+         match n.kind with
+         | ("window" | "skin window" | "palette" | "popover") when String.equal n.text title ->
+             Some (Native.Close id)
+         | _ -> None))
+
+let point t events =
+  let id =
+    find t "pixels" (fun (id, n) ->
+        if String.equal n.kind "pixels" then Some id else None)
+  in
+  List.iter (fun (what, x, y) -> send t (Pointer (id, what, x, y))) events
+
+let click t ~x ~y = point t [ (Native.Pressed, x, y); (Released, x, y) ]
+
+let shift_click t ~x ~y = point t [ (Native.Pressed_with_shift, x, y); (Released, x, y) ]
+
+let drop t files ~x ~y =
+  point t [ (Native.Dropped, x, y) ];
+  let id =
+    find t "pixels" (fun (_id, n) ->
+        if String.equal n.kind "pixels" && n.drops >= 0 then Some n.drops else None)
+  in
+  send t (Chosen (id, files))
+
+let drag t ~from:(x, y) ~to_:(x', y') =
+  point t [ (Native.Pressed, x, y); (Moved, x', y'); (Released, x', y') ]
+
+let type_key t c =
+  let id =
+    find t "skin window" (fun (_id, n) ->
+        if String.equal n.kind "skin window" then Some n.keys else None)
+  in
+  send t (Change (id, String.make 1 c))
+
+let choose_files t files =
+  send t
+    (find t "file panel" (fun (id, n) ->
+         if String.equal n.kind "panel" then Some (Native.Chosen (id, files))
+         else None))
+
+let run app f =
+  Eio.Switch.run @@ fun sw ->
+  let applied = ref (fun (_ : Native.op) -> ()) in
+  Ui.within ~sw ~apply:(List.iter (fun op -> !applied op)) @@ fun ui ->
+  let t = { ui; nodes = Ids.empty; shortcuts = []; unsized = []; unread = [] } in
+  applied := apply t;
+  let dispose =
+    Reactive.create_root (fun dispose ->
+        app ();
+        dispose)
+  in
+  settle t;
+  let result = f t in
+  dispose ();
+  result

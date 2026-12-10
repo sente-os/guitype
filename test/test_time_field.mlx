@@ -1,0 +1,113 @@
+open Guitype
+module R = Reactive
+
+type clock = Twelve | Twenty_four
+
+let key : char -> Canvas.key = function
+  | '^' -> Up
+  | '_' -> Down
+  | '+' -> Page_up
+  | '-' -> Page_down
+  | '<' -> Left
+  | '>' -> Right
+  | c -> Typed c
+
+let field clock (hour, minute) f =
+  Eio_main.run @@ fun _env ->
+  let time, set_time = R.create_signal { Time_field.hour; minute } in
+  let clock =
+    match clock with Twelve -> Locale.Twelve_hours | Twenty_four -> Twenty_four_hours
+  in
+  let app () =
+    <Window title="Time" on_close=(fun () -> ())>
+      <Time_field clock time=(R.get time) on_change=(R.set set_time) />
+    </Window>
+  in
+  Headless.run app (fun t ->
+      f t;
+      let { Time_field.hour; minute } = R.get time in
+      (hour, minute))
+
+let after clock from keys =
+  field clock from (fun t -> String.iter (fun c -> Headless.key t (key c)) keys)
+
+let case clock from keys expected =
+  Alcotest.test_case (Printf.sprintf "%d:%02d %S" (fst from) (snd from) keys) `Quick (fun () ->
+      Alcotest.(check (pair int int)) keys expected (after clock from keys))
+
+let always_a_time () =
+  let random = Random.State.make [| 2026 |] in
+  for _ = 1 to 200 do
+    let keys =
+      String.init (Random.State.int random 40) (fun _ -> Char.chr (32 + Random.State.int random 95))
+    in
+    let clock = if Random.State.bool random then Twelve else Twenty_four in
+    let hour, minute =
+      after clock (Random.State.int random 24, Random.State.int random 60) keys
+    in
+    if hour < 0 || hour > 23 || minute < 0 || minute > 59 then
+      Alcotest.failf "%S makes %d:%d" keys hour minute
+  done
+
+let erased () =
+  Alcotest.(check (pair int int))
+    "a digit after Backspace starts again" (2, 0)
+    (field Twenty_four (9, 0) (fun t ->
+         List.iter (Headless.key t) [ Typed '1'; Backspace; Typed '2' ]))
+
+let a_half_hour_is_picked () =
+  Alcotest.(check (pair int int))
+    "the one picked" (15, 30)
+    (field Twenty_four (9, 15) (fun t ->
+         Headless.press_at t ~x:0.95 ~y:0.5;
+         Headless.select t "15:30"))
+
+let () =
+  Alcotest.run "time field"
+    [
+      ( "12 hours",
+        [
+          case Twelve (17, 0) "530" (17, 30);
+          case Twelve (17, 0) "530a" (5, 30);
+          case Twelve (9, 0) "1245" (0, 45);
+          case Twelve (17, 0) "1245" (12, 45);
+          case Twelve (9, 0) "1530" (15, 30);
+          case Twelve (9, 0) "0530p" (17, 30);
+          case Twelve (9, 0) "1:05" (1, 5);
+          case Twelve (17, 0) "0000" (0, 0);
+          case Twelve (17, 20) "0" (17, 20);
+        ] );
+      ( "24 hours",
+        [
+          case Twenty_four (9, 0) "1530" (15, 30);
+          case Twenty_four (9, 0) "930" (9, 30);
+          case Twenty_four (9, 0) "2359" (23, 59);
+          case Twenty_four (9, 0) "0000" (0, 0);
+          case Twenty_four (9, 0) "24" (4, 0);
+        ] );
+      ( "not a time",
+        [
+          case Twelve (17, 0) "agag" (5, 0);
+          case Twelve (17, 0) "xyz!" (17, 0);
+          case Twelve (17, 0) ">75" (17, 7);
+          case Twelve (17, 0) "" (17, 0);
+        ] );
+      ( "steps",
+        [
+          case Twelve (23, 30) "^" (0, 30);
+          case Twelve (0, 30) "_" (23, 30);
+          case Twelve (17, 55) ">^" (18, 0);
+          case Twelve (17, 3) ">_" (17, 0);
+          case Twelve (17, 3) ">^" (17, 5);
+          case Twelve (0, 0) ">_" (23, 55);
+          case Twelve (17, 0) ">>^" (5, 0);
+          case Twelve (17, 0) "+" (19, 0);
+          case Twelve (17, 0) ">-" (16, 45);
+        ] );
+      ( "by other means",
+        [
+          Alcotest.test_case "erased" `Quick erased;
+          Alcotest.test_case "a half hour is picked" `Quick a_half_hour_is_picked;
+        ] );
+      ("always a time", [ Alcotest.test_case "whatever is typed" `Quick always_a_time ]);
+    ]

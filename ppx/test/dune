@@ -1,0 +1,8 @@
+(executable
+ (name print)
+ (modules print)
+ (libraries ppx_guitype ppxlib))
+
+(cram
+ (package ppx_guitype)
+ (deps print.exe))

@@ -1,0 +1,50 @@
+open Guitype
+module R = Reactive
+
+type todo = { id : int; title : string; completed : bool }
+
+let todos () =
+  let todos, set_todos = R.create_signal [] in
+  let draft, set_draft = R.create_signal "" in
+  let next_id = ref 0 in
+  let typed () = not (String.equal (String.trim (R.get draft)) "") in
+  let add () =
+    if typed () then (
+      incr next_id;
+      let todo =
+        { id = !next_id; title = String.trim (R.get draft); completed = false }
+      in
+      R.update set_todos (fun todos -> todos @ [ todo ]);
+      R.set set_draft "")
+  in
+  let complete id completed =
+    R.update set_todos
+      (List.map (fun (t : todo) -> if t.id = id then { t with completed } else t))
+  in
+  let remove id = R.update set_todos (List.filter (fun (t : todo) -> t.id <> id)) in
+  let left =
+    R.create_memo (fun () ->
+        List.length (List.filter (fun t -> not t.completed) (R.get todos)))
+  in
+  let row todo =
+    let id = (R.get todo).id in
+    <Row>
+      <Checkbox checked=((R.get todo).completed) on_toggle=(complete id) />
+      <Label>((R.get todo).title)</Label>
+      <Button on_click=(fun () -> remove id)>"Remove"</Button>
+    </Row>
+  in
+  <Window title=(Printf.sprintf "Todos: %d left" (R.get left)) on_close=App.quit>
+    <Row>
+      <Text_field label="New:" text=(R.get draft) on_change=(R.set set_draft) />
+      <Button enabled=(typed ()) on_click=add>"Add"</Button>
+    </Row>
+    <For key=(fun t -> Int.to_string t.id) each=(R.get todos)>row</For>
+    <Show when_=(List.is_empty (R.get todos))>(fun () -> <Label>"Nothing to do."</Label>)</Show>
+  </Window>
+
+let () =
+  Eio_main.run @@ fun _env ->
+  App.main ~id:"application/x-vnd.sente-todos"
+    ~about:{ name = "Todos"; version = "0.1"; copyright = "© 2026 Sente" }
+      todos

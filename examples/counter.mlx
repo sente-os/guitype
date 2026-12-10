@@ -1,0 +1,31 @@
+open Guitype
+module R = Reactive
+
+let greeting = function "" -> "Hello!" | name -> "Hello, " ^ name ^ "!"
+
+let counter ~mono_clock () =
+  let count, set_count = R.create_signal 0 in
+  let name, set_name = R.create_signal "" in
+  let increment_later () =
+    App.fork (fun () ->
+        Eio.Time.Mono.sleep_span mono_clock Mtime.Span.(1 * s);
+        R.update set_count succ)
+  in
+  <Window title=(Printf.sprintf "Counter: %d" (R.get count)) on_close=App.quit>
+    <Label>(greeting (R.get name))</Label>
+    <Text_field label="Name:" text=(R.get name) on_change=(R.set set_name) />
+    <Row>
+      <Button on_click=(fun () -> R.update set_count pred)>"−"</Button>
+      <Label>(Int.to_string (R.get count))</Label>
+      <Button on_click=(fun () -> R.update set_count succ)>"+"</Button>
+      <Button on_click=increment_later>"+ in a second"</Button>
+    </Row>
+    <Show when_=(R.get count >= 3)>(fun () -> <Label>"Three or more."</Label>)</Show>
+  </Window>
+
+let () =
+  Eio_main.run @@ fun env ->
+  let mono_clock = Eio.Stdenv.mono_clock env in
+  App.main ~id:"application/x-vnd.sente-counter"
+    ~about:{ name = "Counter"; version = "0.1"; copyright = "© 2026 Sente" }
+      (counter ~mono_clock)

@@ -1,0 +1,114 @@
+module R = Guitype.Reactive
+
+let in_root f = R.create_root (fun dispose -> f dispose)
+
+let made = ref 0
+let shown = ref []
+
+module Label = struct
+  let make ?(bold = R.Const false) ~children () =
+    incr made;
+    let index = List.length !shown in
+    shown := !shown @ [ "" ];
+    R.create_effect (fun () ->
+        let text = String.concat "" (List.map R.get children) in
+        let text = if R.get bold then String.uppercase_ascii text else text in
+        shown := List.mapi (fun i t -> if i = index then text else t) !shown)
+end
+
+module Button = struct
+  let pressed = ref (fun () -> ())
+  let make ~on_click ~children () =
+    pressed := on_click;
+    Label.make ~children ()
+end
+
+let tick, set_tick = R.create_signal 0
+
+module Row = struct
+  let make ~children () =
+    R.create_effect (fun () ->
+        ignore (R.get tick : int);
+        List.iter (fun child -> ignore (R.get child : unit)) children)
+
+  module Part = struct
+    let make ~children () = Label.make ~children ()
+  end
+end
+
+module Glue = struct
+  let make () = Label.make ~children:[ R.Const "glue" ] ()
+end
+
+let reset () =
+  made := 0;
+  shown := []
+
+let texts = Alcotest.(list string)
+
+let an_expression_follows_its_signals () =
+  reset ();
+  in_root @@ fun _ ->
+  let count, set_count = R.create_signal 0 in
+  <Label>"Clicked " (Int.to_string (R.get count)) " times"</Label>;
+  R.set set_count 2;
+  Alcotest.check texts "the text follows the count" [ "Clicked 2 times" ]
+    !shown
+
+let a_property_follows_its_signals () =
+  reset ();
+  in_root @@ fun _ ->
+  let loud, set_loud = R.create_signal false in
+  <Label bold=(R.get loud)>"name"</Label>;
+  R.set set_loud true;
+  Alcotest.check texts "the property follows the signal" [ "NAME" ] !shown
+
+let a_name_is_its_value () =
+  reset ();
+  in_root @@ fun _ ->
+  let title = "Store" and bold = true in
+  <Label bold>title</Label>;
+  Alcotest.check texts "punned and named, read as they are" [ "STORE" ] !shown
+
+let a_handler_is_passed_as_it_is () =
+  reset ();
+  in_root @@ fun _ ->
+  let count, set_count = R.create_signal 0 in
+  <Button on_click=(fun () -> R.update set_count succ)>
+    "Clicked " (Int.to_string (R.get count)) " times"
+  </Button>;
+  !Button.pressed ();
+  !Button.pressed ();
+  Alcotest.check texts "each click counted" [ "Clicked 2 times" ] !shown
+
+let an_element_is_made_once () =
+  reset ();
+  in_root @@ fun _ ->
+  <Row>
+    <Label>"a"</Label>
+    <Row.Part>"b"</Row.Part>
+    <Glue />
+  </Row>;
+  R.set set_tick 1;
+  R.set set_tick 2;
+  Alcotest.(check int) "three made, for all the row's runs" 3 !made;
+  Alcotest.check texts "a part and a tag with no children" [ "a"; "b"; "glue" ]
+    !shown
+
+let () =
+  Alcotest.run "mlx"
+    [
+      ( "tags",
+        [
+          Alcotest.test_case "an expression follows its signals" `Quick
+            an_expression_follows_its_signals;
+          Alcotest.test_case "a property follows its signals" `Quick
+            a_property_follows_its_signals;
+          Alcotest.test_case "a name is read as its value" `Quick
+            a_name_is_its_value;
+          Alcotest.test_case "a handler is passed as it is" `Quick
+            a_handler_is_passed_as_it_is;
+          Alcotest.test_case "an element is made once" `Quick
+            an_element_is_made_once;
+        ] );
+    ]

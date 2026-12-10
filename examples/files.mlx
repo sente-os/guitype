@@ -1,0 +1,42 @@
+open Guitype
+module R = Reactive
+
+let named files = String.concat ", " (List.map Filename.basename files)
+
+let files () =
+  let said, say = R.create_signal "Nothing chosen yet." in
+  App.on_open (fun files -> R.set say ("Opened " ^ named files ^ "."));
+  let asking f () = R.set say (f ()) in
+  let add () =
+    match Dialog.open_files ~title:"Files: Add" ~button:"Add" () with
+    | [] -> "No files added."
+    | files -> "Added " ^ named files ^ "."
+  in
+  let folder () =
+    match Dialog.choose_folder ~title:"Files: Choose a folder" () with
+    | Some folder -> "Chose " ^ folder ^ "."
+    | None -> "No folder chosen."
+  in
+  let remove () =
+    if
+      Dialog.alert ~kind:Warning ~text:"Remove everything chosen?"
+        ~buttons:[ ("Keep", false); ("Remove", true) ]
+        ()
+    then "Removed."
+    else "Kept."
+  in
+  <Window title="Files" on_drop=(fun files -> R.set say ("Dropped " ^ named files ^ "."))
+    on_close=App.quit>
+    <Label>(R.get said)</Label>
+    <Row>
+      <Button on_click=(asking add)>"Add files…"</Button>
+      <Button on_click=(asking folder)>"Choose a folder…"</Button>
+      <Button on_click=(asking remove)>"Remove…"</Button>
+    </Row>
+  </Window>
+
+let () =
+  Eio_main.run @@ fun _env ->
+  App.main ~id:"application/x-vnd.sente-files"
+    ~about:{ name = "Files"; version = "0.1"; copyright = "© 2026 Sente" }
+      files

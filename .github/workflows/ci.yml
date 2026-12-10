@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.5"
+          opam-repositories: |
+            open-opam: https://github.com/open-opam/opam-repository.git
+            default: https://opam.ocaml.org
+      - run: opam install . --deps-only --with-test --with-dev-setup -y
+      - run: make lint OPAM="opam exec --"
+      - run: make test OPAM="opam exec --"
+
+  lower-bounds:
+    runs-on: ubuntu-24.04
+    env:
+      OPAMCRITERIA: +removed,+count[version-lag,solution]
+      OPAMFIXUPCRITERIA: +removed,+count[version-lag,solution]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.5"
+          opam-repositories: |
+            open-opam: https://github.com/open-opam/opam-repository.git
+            default: https://opam.ocaml.org
+      - run: opam install . --deps-only --with-test -y
+      - run: make test OPAM="opam exec --"
