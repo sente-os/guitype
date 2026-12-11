@@ -1,3 +1,4 @@
+#include "columns.h"
 #include "picture.h"
 #include "snap.h"
 #include <Alert.h>
@@ -26,6 +27,7 @@
 #include <PopUpMenu.h>
 #include <MenuItem.h>
 #include <LayoutBuilder.h>
+#include <LayoutUtils.h>
 #include <ListView.h>
 #include <MessageFilter.h>
 #include <MimeType.h>
@@ -1435,7 +1437,70 @@ class Slider : public BSlider {
   static constexpr float kWidth = 5;
 };
 
-class ScrollableGroup : public BView {
+class Scrolled {
+ public:
+  virtual ~Scrolled() = default;
+  virtual float HeightFor(float width) = 0;
+};
+
+class ScrollPane : public BView {
+ public:
+  template <typename V>
+  explicit ScrollPane(V* target)
+      : BView("scroll pane", 0),
+        target_(target),
+        scrolled_(target),
+        bar_(new BScrollBar(BRect(0, 0, 14, 40), nullptr, target, 0, 0, B_VERTICAL)) {
+    SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+    AddChild(target_);
+    AddChild(bar_);
+    bar_->Hide();
+  }
+
+  BView* Target() const { return target_; }
+
+  BSize MinSize() override {
+    BSize size = WithBar(target_->MinSize());
+    size.height = std::max(size.height, bar_->MinSize().height);
+    return BLayoutUtils::ComposeSize(ExplicitMinSize(), size);
+  }
+  BSize MaxSize() override {
+    return BLayoutUtils::ComposeSize(ExplicitMaxSize(), WithBar(target_->MaxSize()));
+  }
+  BSize PreferredSize() override {
+    return BLayoutUtils::ComposeSize(ExplicitPreferredSize(), WithBar(target_->PreferredSize()));
+  }
+
+  void DoLayout() override {
+    BRect room = Bounds();
+    bool over = scrolled_->HeightFor(room.Width()) > room.Height();
+    if (over && bar_->IsHidden(bar_)) bar_->Show();
+    if (!over && !bar_->IsHidden(bar_)) bar_->Hide();
+    float bar = bar_->PreferredSize().width;
+    target_->MoveTo(0, 0);
+    target_->ResizeTo(over ? room.Width() - bar - 1 : room.Width(), room.Height());
+    bar_->MoveTo(room.Width() - bar, 0);
+    bar_->ResizeTo(bar, room.Height());
+  }
+
+ private:
+  BSize WithBar(BSize size) const {
+    if (size.width < B_SIZE_UNLIMITED) size.width += bar_->PreferredSize().width + 1;
+    return size;
+  }
+
+  BView* target_;
+  Scrolled* scrolled_;
+  BScrollBar* bar_;
+};
+
+BView* scroll_target(BView* view) {
+  if (auto pane = dynamic_cast<ScrollPane*>(view)) return pane->Target();
+  auto scroll = dynamic_cast<BScrollView*>(view);
+  return scroll == nullptr ? nullptr : scroll->Target();
+}
+
+class ScrollableGroup : public BView, public Scrolled {
  public:
   ScrollableGroup(bool document, float margin)
       : BView(nullptr, B_FRAME_EVENTS), content_(new BGroupView(B_VERTICAL, 0.0)) {
@@ -1499,15 +1564,20 @@ class ScrollableGroup : public BView {
     BView::KeyDown(bytes, count);
   }
 
-  void Fit() {
-    float width = Bounds().Width();
-    float visible = Bounds().Height();
+  float HeightFor(float width) override {
     float height = content_->PreferredSize().height;
     if (content_->HasHeightForWidth()) {
       float least, most;
       content_->GetHeightForWidth(width, &least, &most, &height);
       height = std::max(height, least);
     }
+    return height;
+  }
+
+  void Fit() {
+    float width = Bounds().Width();
+    float visible = Bounds().Height();
+    float height = HeightFor(width);
     content_->MoveTo(0, 0);
     content_->ResizeTo(width, std::max(height, visible));
     BScrollBar* bar = ScrollBar(B_VERTICAL);
@@ -1902,32 +1972,24 @@ class FlowLayout : public BAbstractLayout {
 
   void DoLayout() override {
     BRect area = LayoutArea();
-    int columns = Columns(area.Width());
-    float width = (area.Width() - Spacing() * (columns - 1)) / columns;
+    columns::Columns columns = Fit(area.Width());
     float y = area.top;
-    std::vector<BLayoutItem*> row;
-    auto place = [&]() {
-      float tallest = Tallest(row, width);
+    std::vector<BLayoutItem*> items = Visible();
+    for (size_t start = 0; start < items.size(); start += columns.count) {
+      std::vector<BLayoutItem*> row = Row(items, start, columns);
+      float tallest = Tallest(row, columns);
       for (size_t i = 0; i < row.size(); i++) {
-        float x = area.left + i * (width + Spacing());
-        row[i]->AlignInFrame(BRect(x, y, x + width, y + tallest));
+        float x = area.left + columns.Left(i);
+        row[i]->AlignInFrame(BRect(x, y, x + columns.Width(i), y + tallest));
       }
-      y += tallest + Spacing();
-      row.clear();
-    };
-    for (BLayoutItem* item : Visible()) {
-      row.push_back(item);
-      if (static_cast<int>(row.size()) == columns) place();
+      y += tallest + columns.spacing;
     }
-    if (!row.empty()) place();
   }
 
  private:
   float Column() const { return be_plain_font->Size() * em_; }
   float Spacing() const { return BControlLook::ComposeSpacing(spacing_); }
-  int Columns(float width) const {
-    return std::max(1, static_cast<int>((width + Spacing()) / (Column() + Spacing())));
-  }
+  columns::Columns Fit(float width) const { return columns::fit(width, Column(), Spacing()); }
 
   std::vector<BLayoutItem*> Visible() {
     std::vector<BLayoutItem*> items;
@@ -1936,27 +1998,28 @@ class FlowLayout : public BAbstractLayout {
     return items;
   }
 
-  static float Tallest(const std::vector<BLayoutItem*>& row, float width) {
+  static std::vector<BLayoutItem*> Row(const std::vector<BLayoutItem*>& items, size_t start,
+                                       const columns::Columns& columns) {
+    return {items.begin() + start, items.begin() + std::min(items.size(), start + columns.count)};
+  }
+
+  static float Tallest(const std::vector<BLayoutItem*>& row, const columns::Columns& columns) {
     float tallest = 0;
-    for (BLayoutItem* item : row) {
-      float height = item->PreferredSize().height;
-      if (item->HasHeightForWidth()) item->GetHeightForWidth(width, nullptr, nullptr, &height);
+    for (size_t i = 0; i < row.size(); i++) {
+      float height = row[i]->PreferredSize().height;
+      if (row[i]->HasHeightForWidth())
+        row[i]->GetHeightForWidth(columns.Width(i), nullptr, nullptr, &height);
       tallest = std::max(tallest, height);
     }
-    return tallest;
+    return ceilf(tallest);
   }
 
   float Height(float width) {
     std::vector<BLayoutItem*> items = Visible();
-    if (items.empty()) return 0;
-    int columns = Columns(width);
-    float column = (width - Spacing() * (columns - 1)) / columns;
+    columns::Columns columns = Fit(width);
     float height = 0;
-    for (size_t start = 0; start < items.size(); start += columns) {
-      std::vector<BLayoutItem*> row(items.begin() + start,
-                                    items.begin() + std::min(items.size(), start + columns));
-      height += Tallest(row, column) + (start > 0 ? Spacing() : 0);
-    }
+    for (size_t start = 0; start < items.size(); start += columns.count)
+      height += Tallest(Row(items, start, columns), columns) + (start > 0 ? columns.spacing : 0);
     return height;
   }
 
@@ -2065,7 +2128,7 @@ class SideItem : public BListItem {
   BBitmap* icon_ = nullptr;
 };
 
-class SideList : public BListView {
+class SideList : public BListView, public Scrolled {
  public:
   SideList(int32 id, bool field) : BListView("side list"), id_(id), field_(field) {
     color_which background = field ? B_LIST_BACKGROUND_COLOR : B_PANEL_BACKGROUND_COLOR;
@@ -2093,6 +2156,10 @@ class SideList : public BListView {
     if (!field_)
       own_size(this, BSize(width, B_SIZE_UNSET), kUnset, BSize(width, B_SIZE_UNLIMITED));
     InvalidateLayout();
+  }
+
+  float HeightFor(float) override {
+    return CountItems() == 0 ? 0 : ItemFrame(CountItems() - 1).bottom;
   }
 
   void SelectQuietly(int32 index) {
@@ -3624,15 +3691,9 @@ BView* view_of(int32 id) {
   return found == views.end() ? nullptr : found->second;
 }
 
-TextArea* text_area_of(int32 id) {
-  auto scroll = dynamic_cast<BScrollView*>(view_of(id));
-  return scroll == nullptr ? nullptr : dynamic_cast<TextArea*>(scroll->Target());
-}
+TextArea* text_area_of(int32 id) { return dynamic_cast<TextArea*>(scroll_target(view_of(id))); }
 
-SideList* side_list_of(int32 id) {
-  auto scroll = dynamic_cast<BScrollView*>(view_of(id));
-  return scroll == nullptr ? nullptr : dynamic_cast<SideList*>(scroll->Target());
-}
+SideList* side_list_of(int32 id) { return dynamic_cast<SideList*>(scroll_target(view_of(id))); }
 
 void frame(BView* view, const Op& op) {
   float em = be_plain_font->Size();
@@ -4355,8 +4416,11 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
         break;
       }
       ScrollableGroup* group = new ScrollableGroup(op.flag, op.spacing);
-      keep(op.id, new BScrollView(nullptr, group, 0, false, true,
-                                  op.index ? B_FANCY_BORDER : B_NO_BORDER));
+      if (op.flag || op.index)
+        keep(op.id, new BScrollView(nullptr, group, 0, false, true,
+                                    op.index ? B_FANCY_BORDER : B_NO_BORDER));
+      else
+        keep(op.id, new ScrollPane(group));
       layouts[op.id] = group->Content();
       break;
     }
@@ -4461,15 +4525,17 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
         field->Input()->MakeFocus(true);
       else if (SideList* list = side_list_of(op.id))
         list->MakeFocus(true);
-      else if (auto scroll = dynamic_cast<BScrollView*>(view_of(op.id));
-               scroll != nullptr && dynamic_cast<ScrollableGroup*>(scroll->Target()) != nullptr)
-        scroll->Target()->MakeFocus(true);
+      else if (auto group = dynamic_cast<ScrollableGroup*>(scroll_target(view_of(op.id))))
+        group->MakeFocus(true);
       else if (BView* view = view_of(op.id))
         view->MakeFocus(true);
       break;
     case kListCreate:
-      keep(op.id, new BScrollView(nullptr, new SideList(op.id, op.flag), 0, false, true,
-                                  op.flag ? B_FANCY_BORDER : B_NO_BORDER));
+      if (op.flag)
+        keep(op.id, new BScrollView(nullptr, new SideList(op.id, true), 0, false, true,
+                                    B_FANCY_BORDER));
+      else
+        keep(op.id, new ScrollPane(new SideList(op.id, false)));
       break;
     case kSetItems:
       if (SideList* list = side_list_of(op.id)) list->SetItems(op.items);
