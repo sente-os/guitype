@@ -643,23 +643,8 @@ module Canvas = struct
 
   let same_picture (file, kept) (file', kept') = String.equal file file' && Float.equal kept kept'
 
-  let make ~width ~height ?(grows = fixed Wide) ~draw ?enabled ?visible ?(on_press = fun _ -> ())
-      ?on_release ?on_double_press ?on_hover ?on_key ?on_focus ?on_scroll ?tip () =
-    component @@ fun () ->
-    let ui = Ui.current () in
-    let view =
-      control ui (fun id ->
-          Canvas_create
-            ( id,
-              {
-                keys = Option.is_some on_key;
-                hovers = Option.is_some on_hover;
-                scrolls = Option.is_some on_scroll;
-                wider = (match once grows with Fixed -> false | Wide | Both -> true);
-                taller = (match once grows with Fixed | Wide -> false | Both -> true);
-              } ))
-    in
-    bind_enabled ui view enabled;
+  let paint ui (view : View.t) ?fit ~draw ?visible ?(on_press = fun _ -> ()) ?on_release
+      ?on_double_press ?on_hover ?on_key ?on_focus ?on_scroll ?tip () =
     let size, set_size = R.create_signal ~equals:(Option.equal same_size) None in
     let pictures = Hashtbl.create 8 in
     let wanted = ref [] in
@@ -699,19 +684,22 @@ module Canvas = struct
             pictures;
           Ui.push ui (Set_pictures (view.id, all))))
     in
-    let fit =
-      R.create_memo ~equals:(fun (a, b) (c, d) -> Float.equal a c && Float.equal b d) (fun () ->
-          let width = R.get width in
-          match R.get size with
-          | None -> (width, (R.get height) (unmeasured width))
-          | Some size ->
-              let before, height = asking by_fit (R.get height) size in
-              want before by_fit;
-              (width, height))
-    in
-    R.create_effect (fun () ->
-        let width, height = R.get fit in
-        Ui.push ui (Set_canvas_size (view.id, width, height)));
+    Option.iter
+      (fun (width, height) ->
+        let fit =
+          R.create_memo ~equals:(fun (a, b) (c, d) -> Float.equal a c && Float.equal b d) (fun () ->
+              let width = R.get width in
+              match R.get size with
+              | None -> (width, (R.get height) (unmeasured width))
+              | Some size ->
+                  let before, height = asking by_fit (R.get height) size in
+                  want before by_fit;
+                  (width, height))
+        in
+        R.create_effect (fun () ->
+            let width, height = R.get fit in
+            Ui.push ui (Set_canvas_size (view.id, width, height))))
+      fit;
     let areas = ref [] and tips = ref [] in
     let area point =
       List.find_map
@@ -791,20 +779,36 @@ module Canvas = struct
               (fun ({ top; bottom; _ } : Drawing.rect) ->
                 Ui.push ui (Canvas_scroll (view.id, top, bottom)))
               (R.get shown)))
-      visible;
+      visible
+
+  let make ~width ~height ?(grows = fixed Wide) ~draw ?enabled ?visible ?on_press ?on_release
+      ?on_double_press ?on_hover ?on_key ?on_focus ?on_scroll ?tip () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let view =
+      control ui (fun id ->
+          Canvas_create
+            ( id,
+              {
+                keys = Option.is_some on_key;
+                hovers = Option.is_some on_hover;
+                scrolls = Option.is_some on_scroll;
+                wider = (match once grows with Fixed -> false | Wide | Both -> true);
+                taller = (match once grows with Fixed | Wide -> false | Both -> true);
+              } ))
+    in
+    bind_enabled ui view enabled;
+    paint ui view ~fit:(width, height) ~draw ?visible ?on_press ?on_release ?on_double_press
+      ?on_hover ?on_key ?on_focus ?on_scroll ?tip ();
     view
 end
 
 module Tools = struct
   type 'a tool = { value : 'a; tip : string; draw : 'area. Drawing.rect -> 'area Drawing.t list }
 
-  let side = 2.1
-  let picture = 1.3
-  let apart = 0.9
-
   let after = 0.5
 
-  let places ~width groups =
+  let places ~width ~apart groups =
     let _, tools, ends =
       List.fold_left
         (fun (x, tools, ends) group ->
@@ -818,30 +822,41 @@ module Tools = struct
     in
     (List.rev tools, match ends with [] -> [] | _last :: ends -> ends)
 
-  let make ~tools ?(labelled = fixed false) ~lit ~on_press () =
+  let make ~tools ?(labelled = fixed false) ?(size = fixed 2.1) ?picture ?(apart = fixed 0.9) ~lit
+      ~on_press () =
     component @@ fun () ->
     let labelled = once labelled in
+    let side = Float.max 0. (once size) and apart = Float.max 0. (once apart) in
+    let picture =
+      match picture with
+      | Some picture -> Float.min side (Float.max 0. (once picture))
+      | None -> side *. 1.3 /. 2.1
+    in
     let wide tool =
       if not labelled then side
       else
         let em = Drawing.font_size () in
         side +. (Drawing.text_width ~size:em tool.tip /. em) +. after
     in
-    let tools, ends = places ~width:wide (once tools) in
+    let tools, ends = places ~width:wide ~apart (once tools) in
     let width =
       List.fold_left (fun widest (x, tool) -> Float.max widest (x +. wide tool)) 0. tools
     in
     let hovered, set_hovered = R.create_signal ~equals:(Option.equal Int.equal) None in
-    let draw ({ em; _ } : Drawing.size) =
+    let draw ({ em; height; _ } : Drawing.size) =
       let lit = R.get lit and hovered = R.get hovered in
       let tool i (x, (tool : _ tool)) =
         let left = Float.round (x *. em) in
         let edge = Float.round (side *. em) in
         let right = Float.round ((x +. wide tool) *. em) in
-        let frame : Drawing.rect = { left; top = 0.; right; bottom = edge } in
-        let in_ = Float.round ((side -. picture) /. 2. *. em) in
+        let frame : Drawing.rect = { left; top = 0.; right; bottom = height } in
+        let drawn =
+          Float.min height (edge -. (2. *. Float.round ((side -. picture) /. 2. *. em)))
+        in
+        let in_ = Float.round ((edge -. drawn) /. 2.) in
+        let down = Float.round ((height -. drawn) /. 2.) in
         let inner : Drawing.rect =
-          { left = left +. in_; top = in_; right = left +. edge -. in_; bottom = edge -. in_ }
+          { left = left +. in_; top = down; right = left +. in_ +. drawn; bottom = down +. drawn }
         in
         (if lit tool.value then [ Drawing.button ~pressed:true frame ]
          else if Option.equal Int.equal hovered (Some i) then [ Drawing.button frame ]
@@ -850,7 +865,7 @@ module Tools = struct
         @ (if labelled then
              [
                Drawing.text Panel_text ~size:em
-                 { x = left +. edge -. (0.1 *. em); y = edge /. 2. }
+                 { x = left +. edge -. (0.1 *. em); y = height /. 2. }
                  tool.tip;
              ]
            else [])
@@ -860,7 +875,7 @@ module Tools = struct
         let x = Float.round ((x +. (apart /. 2.)) *. em) in
         Drawing.fill (Mixed (Panel, Panel_text, 0.25))
           (Drawing.rounded
-             { left = x; top = em *. 0.3; right = x +. 1.; bottom = (side -. 0.3) *. em })
+             { left = x; top = em *. 0.3; right = x +. 1.; bottom = height -. (em *. 0.3) })
       in
       List.map line ends @ List.concat (List.mapi tool tools)
     in
@@ -1426,41 +1441,67 @@ module Frame = struct
   let make ?width ?height ?align ?valign ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let (view : View.t) = one ui children in
-    R.create_effect (fun () ->
-        let least_width, most_width = limits width in
-        let least_height, most_height = limits height in
-        Ui.push ui
-          (Set_frame
-             ( view.id,
-               least_width,
-               most_width,
-               least_height,
-               most_height,
-               across (Option.map R.get align),
-               down (Option.map R.get valign) )));
-    view
+    let frame (view : View.t) =
+      R.create_effect (fun () ->
+          let least_width, most_width = limits width in
+          let least_height, most_height = limits height in
+          Ui.push ui
+            (Set_frame
+               ( view.id,
+                 least_width,
+                 most_width,
+                 least_height,
+                 most_height,
+                 across (Option.map R.get align),
+                 down (Option.map R.get valign) )))
+    in
+    match children with
+    | [ (R.Derived _ as child) ] ->
+        let slot = group ui ~vertical:true No_spacing in
+        frame slot;
+        R.create_effect (fun () ->
+            let (view : View.t) = R.get child in
+            Ui.push ui (Insert (slot.id, 0, view.id));
+            frame view);
+        slot
+    | children ->
+        let view = one ui children in
+        frame view;
+        view
 end
 
-let lay_out ~vertical ?(spacing = fixed Default) ?(margin = fixed No_spacing) children =
+let lay_out ~vertical ?(spacing = fixed Default) ?(margin = fixed No_spacing) ?margin_left
+    ?margin_top ?margin_right ?margin_bottom children =
   component @@ fun () ->
   let ui = Ui.current () in
   let view = group ui ~vertical (once spacing) in
-  (match once margin with
-  | No_spacing -> ()
-  | (Default | Small | Half_item | Window_spacing | Ems _) as margin ->
-      Ui.push ui (Set_margin (view.id, native_spacing margin)));
+  let side own = native_spacing (once (Option.value own ~default:margin)) in
+  Ui.push ui
+    (Set_margin
+       (view.id, side margin_left, side margin_top, side margin_right, side margin_bottom));
   insert_all ui view children;
   view
 
 module Row = struct
-  let make ?spacing ?margin ~children () =
-    lay_out ~vertical:false ?spacing ?margin children
+  let make ?spacing ?margin ?margin_left ?margin_top ?margin_right ?margin_bottom ~children () =
+    lay_out ~vertical:false ?spacing ?margin ?margin_left ?margin_top ?margin_right
+      ?margin_bottom children
 end
 
 module Column = struct
-  let make ?spacing ?margin ~children () =
-    lay_out ~vertical:true ?spacing ?margin children
+  let make ?spacing ?margin ?margin_left ?margin_top ?margin_right ?margin_bottom ~children () =
+    lay_out ~vertical:true ?spacing ?margin ?margin_left ?margin_top ?margin_right
+      ?margin_bottom children
+end
+
+module Backdrop = struct
+  let make ~draw ~children () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let view = control ui (fun id -> Backdrop_create id) in
+    Canvas.paint ui view ~draw ();
+    Ui.push ui (Insert (view.id, 0, (one ui children : View.t).id));
+    view
 end
 
 module Show = struct

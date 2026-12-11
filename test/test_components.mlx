@@ -244,6 +244,94 @@ let a_frame_sizes_any_view () =
       shown t (expected "width fill" "wide"))
     ()
 
+let a_margin_has_sides () =
+  let app () =
+    window
+      <Column spacing=No_spacing>
+        <Row margin=Small margin_top=(Ems 0.5) margin_bottom=No_spacing><Label>"a"</Label></Row>
+        <Column margin_left=(Ems 2.)><Label>"b"</Label></Column>
+        <Row margin=Small><Label>"c"</Label></Row>
+      </Column>
+  in
+  headless app
+    (fun t ->
+      shown t
+        [
+          "column";
+          "  row [margin left small, top 0.5, right small, bottom 0]"; "    label \"a\"";
+          "  column [margin left 2, top 0, right 0, bottom 0]"; "    label \"b\"";
+          "  row"; "    label \"c\"";
+        ])
+    ()
+
+let a_frame_sizes_a_computed_view () =
+  let loud, set_loud = R.create_signal false in
+  let view loud = if loud then <Label>"LOUD"</Label> else <Label>"quiet"</Label> in
+  let app () =
+    window
+      <Column>
+        <Frame width=(Exactly 12.)>(view (R.get loud))</Frame>
+        <Button on_click=(fun () -> R.set set_loud true)>"Shout"</Button>
+      </Column>
+  in
+  let expected label =
+    [
+      "column"; "  column [width 12]";
+      Printf.sprintf "    label %S [width 12]" label; "  button \"Shout\"";
+    ]
+  in
+  headless app
+    (fun t ->
+      shown t (expected "quiet");
+      Headless.press t "Shout";
+      shown t (expected "LOUD"))
+    ()
+
+let a_backdrop_is_behind_its_children () =
+  let clicked, set_clicked = R.create_signal false in
+  let app () =
+    window
+      <Backdrop draw=(fun (size : Drawing.size) ->
+          [ Drawing.text Panel_text ~size:size.em { x = 0.; y = 0. }
+              (if R.get clicked then "behind, clicked" else "behind") ])>
+        <Button on_click=(fun () -> R.set set_clicked true)>"Front"</Button>
+      </Backdrop>
+  in
+  headless app
+    (fun t ->
+      shown t [ "backdrop \"behind\""; "  button \"Front\"" ];
+      Headless.press t "Front";
+      shown t [ "backdrop \"behind, clicked\""; "  button \"Front\"" ])
+    ()
+
+let tools_are_as_large_as_asked () =
+  let used, set_used = R.create_signal "none" in
+  let drawn = ref [] in
+  let tool value =
+    { Tools.value; tip = value;
+      draw = (fun ({ left; top; right; bottom } : Drawing.rect) ->
+        drawn := (value, (left, top, right, bottom)) :: !drawn;
+        []) }
+  in
+  let tools = [ [ tool "a" ]; [ tool "b" ] ] in
+  let app () =
+    window
+      <Tools tools size=1.6 picture=1. apart=0.4 lit=(fun _ -> false) on_press=(R.set set_used) />
+  in
+  headless app
+    (fun t ->
+      let place = Alcotest.(option (pair (pair (float 0.) (float 0.)) (pair (float 0.) (float 0.)))) in
+      let of_ value =
+        Option.map (fun (l, t, r, b) -> ((l, t), (r, b))) (List.assoc_opt value !drawn)
+      in
+      Alcotest.check place "the first" (Some ((3., 3.), (13., 13.))) (of_ "a");
+      Alcotest.check place "the second" (Some ((23., 3.), (33., 13.))) (of_ "b");
+      Headless.press_at t ~x:0.5 ~y:0.5;
+      check "apart" "none" (R.get used);
+      Headless.press_at t ~x:0.7 ~y:0.5;
+      check "pressed" "b" (R.get used))
+    ()
+
 let a_palette_is_searched () =
   let query, set_query = R.create_signal "" in
   let shown, show = R.create_signal false in
@@ -723,6 +811,10 @@ let () =
       ( "views",
         [
           Alcotest.test_case "a frame sizes any view" `Quick a_frame_sizes_any_view;
+          Alcotest.test_case "a margin has sides" `Quick a_margin_has_sides;
+          Alcotest.test_case "a frame sizes a computed view" `Quick a_frame_sizes_a_computed_view;
+          Alcotest.test_case "a backdrop is behind its children" `Quick a_backdrop_is_behind_its_children;
+          Alcotest.test_case "tools are as large as asked" `Quick tools_are_as_large_as_asked;
           Alcotest.test_case "a palette is searched" `Quick a_palette_is_searched;
           Alcotest.test_case "controls call their handlers" `Quick controls_call_their_handlers;
           Alcotest.test_case "a match is kept while its value is" `Quick

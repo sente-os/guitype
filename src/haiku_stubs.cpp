@@ -201,6 +201,7 @@ enum Op_tag {
   kSetTips,
   kSetFrame,
   kSearchFieldCreate,
+  kBackdropCreate,
 };
 
 enum Canvas_event { kSized, kPressed, kMoved, kKey, kFocused, kScrolled, kRead, kSeen, kLeftIt, kLetGo };
@@ -342,6 +343,7 @@ std::unordered_map<BView*, Sizings> sizings;
 
 class FittedScroll;
 bool is_fitted(BView* view);
+bool shows_backdrop(BView* view);
 
 void yield_to(float wanted_least, float wanted_most, float natural, float* least,
               float* preferred, float* most) {
@@ -1292,6 +1294,24 @@ class PixelCanvas : public BView {
   BPoint grip_, last_;
 };
 
+const uint32 kOverBackdrop = B_TRANSPARENT_BACKGROUND | B_DRAW_ON_CHILDREN;
+
+rgb_color behind(const BView* view) {
+  rgb_color color = view->ViewColor();
+  return color == B_TRANSPARENT_COLOR ? view->LowColor() : color;
+}
+
+void adopt_background(BView* view) {
+  view->AdoptParentColors();
+  BView* parent = view->Parent();
+  if (parent == nullptr || !shows_backdrop(parent)) {
+    view->SetFlags(view->Flags() & ~kOverBackdrop);
+    return;
+  }
+  view->SetFlags(view->Flags() | kOverBackdrop);
+  view->SetViewColor(B_TRANSPARENT_COLOR);
+}
+
 class TextField : public BTextControl {
  public:
   explicit TextField(const char* label) : BTextControl(label, "", nullptr) {}
@@ -1356,6 +1376,11 @@ class Slider : public BSlider {
     UseFillColor(true, &fill);
     own_size(this, BSize(ceilf(kWidth * em), B_SIZE_UNSET), kUnset,
              BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+  }
+
+  void AttachedToWindow() override {
+    BSlider::AttachedToWindow();
+    adopt_background(this);
   }
 
   void Move(float value) {
@@ -1585,7 +1610,7 @@ class Group : public Capped<BGroupView> {
 
   void AttachedToWindow() override {
     BGroupView::AttachedToWindow();
-    AdoptParentColors();
+    adopt_background(this);
   }
 
   void MouseDown(BPoint where) override { pass_click(this, where); }
@@ -1600,7 +1625,7 @@ class Label : public BStringView {
 
   void AttachedToWindow() override {
     BStringView::AttachedToWindow();
-    AdoptParentColors();
+    adopt_background(this);
     if (muted_) {
       float tint;
       color_which which = HighUIColor(&tint);
@@ -1746,7 +1771,7 @@ class Icon : public BView {
 
   void AttachedToWindow() override {
     BView::AttachedToWindow();
-    AdoptParentColors();
+    adopt_background(this);
   }
 
   void MouseDown(BPoint where) override { pass_click(this, where); }
@@ -1947,7 +1972,7 @@ class Grid : public Capped<BView> {
 
   void AttachedToWindow() override {
     BView::AttachedToWindow();
-    AdoptParentColors();
+    adopt_background(this);
   }
 
   FlowLayout* Flow() const { return layout_; }
@@ -2679,7 +2704,8 @@ class Canvas : public BView {
 
   void SetFit(float width, float height) {
     float em = be_plain_font->Size();
-    BSize size(ceilf(width * em), ceilf(height * em));
+    auto extent = [em](float ems) { return std::max(0.0f, ceilf(ems * em - 0.01f) - 1); };
+    BSize size(extent(width), extent(height));
     own_size(this, size, size,
              BSize(wider_ ? B_SIZE_UNLIMITED : size.width,
                    taller_ ? B_SIZE_UNLIMITED : size.height));
@@ -2770,7 +2796,7 @@ class Canvas : public BView {
 
   void AttachedToWindow() override {
     BView::AttachedToWindow();
-    AdoptParentColors();
+    adopt_background(this);
     if (keeps_keyboard(Window())) SetFlags(Flags() & ~B_NAVIGABLE);
     Measure();
   }
@@ -2836,6 +2862,8 @@ class Canvas : public BView {
     }
     if (pixels > 0) Sync();
   }
+
+  bool TakesKeys() const { return keys_ && enabled_; }
 
   bool Key(char byte, bool command) {
     static const std::unordered_map<char, Canvas_key> kKeys = {
@@ -2923,6 +2951,7 @@ class Canvas : public BView {
 
   void TakePixels() {
     size_t count = 0;
+    bool covered = false;
     for (Shape& shape : shapes_) {
       if (shape.kind != Shape::kPixels) continue;
       if (count == moving_.size()) moving_.emplace_back();
@@ -2932,9 +2961,15 @@ class Canvas : public BView {
         bitmap.reset(new BBitmap(bounds, B_RGB32));
       bitmap->ImportBits(shape.pixels->data(), shape.pixels->size(), shape.across * 4, 0, B_RGB32);
       shape.pixels.reset();
-      if (shape.frame.Contains(Bounds())) SetViewColor(B_TRANSPARENT_COLOR);
+      covered = covered || shape.frame.Contains(Bounds());
     }
     moving_.resize(count);
+    if (covered == covered_) return;
+    covered_ = covered;
+    if (covered)
+      SetViewColor(B_TRANSPARENT_COLOR);
+    else
+      adopt_background(this);
   }
 
   void TellSeen() {
@@ -2952,7 +2987,7 @@ class Canvas : public BView {
     BRect bounds = Bounds();
     if (bounds.Width() <= 0 || bounds.Height() < 0) return;
     TellSeen();
-    Event event = Happened(kSized, BPoint(bounds.Width(), bounds.Height()));
+    Event event = Happened(kSized, BPoint(bounds.Width() + 1, bounds.Height() + 1));
     event.em = be_plain_font->Size();
     push(std::move(event));
   }
@@ -2988,7 +3023,7 @@ class Canvas : public BView {
                    (shape.enabled ? 0 : BControlLook::B_DISABLED);
     SetDrawingMode(B_OP_COPY);
     SetPenSize(1);
-    be_control_look->DrawTextControlBorder(this, rect, shape.frame, ViewColor(), flags);
+    be_control_look->DrawTextControlBorder(this, rect, shape.frame, behind(this), flags);
     SetHighColor(shape.color(this));
     FillRect(rect);
     SetDrawingMode(B_OP_ALPHA);
@@ -3023,7 +3058,7 @@ class Canvas : public BView {
 
   int32 id_;
   bool keys_, hovers_, scrolls_, wider_, taller_;
-  bool enabled_ = true;
+  bool enabled_ = true, covered_ = false;
   BRect seen_;
   std::vector<Shape> shapes_;
   std::vector<std::unique_ptr<BBitmap>> moving_;
@@ -3036,6 +3071,34 @@ class Canvas : public BView {
   std::vector<std::pair<BRect, std::string>> tips_;
   std::string tip_;
 };
+
+class Backdrop : public Canvas {
+ public:
+  explicit Backdrop(int32 id) : Canvas(id, {}) {
+    SetLayout(layout_ = new BGroupLayout(B_VERTICAL, 0));
+  }
+
+  BGroupLayout* Content() const { return layout_; }
+
+  void MouseDown(BPoint where) override { pass_click(this, where); }
+
+ private:
+  BGroupLayout* layout_;
+};
+
+bool shows_backdrop(BView* view) {
+  return dynamic_cast<Backdrop*>(view) != nullptr ||
+         (view->Flags() & kOverBackdrop) == kOverBackdrop;
+}
+
+Canvas* keyed_canvas(BView* view) {
+  if (view->IsHidden(view)) return nullptr;
+  if (auto canvas = dynamic_cast<Canvas*>(view); canvas != nullptr && canvas->TakesKeys())
+    return canvas;
+  for (int32 i = 0; i < view->CountChildren(); i++)
+    if (Canvas* found = keyed_canvas(view->ChildAt(i))) return found;
+  return nullptr;
+}
 
 bool is_canvas(BView* view) { return dynamic_cast<Canvas*>(view) != nullptr; }
 
@@ -3103,7 +3166,7 @@ class Palette : public BWindow {
     if (modifiers & (B_CONTROL_KEY | B_OPTION_KEY)) return B_DISPATCH_MESSAGE;
     bool command = (modifiers & B_COMMAND_KEY) != 0;
     int32 raw_char = message->GetInt32("raw_char", 0);
-    Canvas* results = find_view<Canvas>(palette->body_);
+    Canvas* results = keyed_canvas(palette->body_);
     Query* query = find_view<Query>(palette->body_);
     if (!command && raw_char == B_ESCAPE) {
       if (query != nullptr && query->TextLength() > 0) {
@@ -3330,7 +3393,7 @@ class Form : public Capped<BGridView> {
 
   void AttachedToWindow() override {
     BGridView::AttachedToWindow();
-    AdoptParentColors();
+    adopt_background(this);
   }
 
   void Add(BView* label, BView* field, bool top) {
@@ -3375,7 +3438,7 @@ class Details : public Capped<BGridView> {
 
   void AttachedToWindow() override {
     BGridView::AttachedToWindow();
-    AdoptParentColors();
+    adopt_background(this);
   }
 
   void Add(Label* name, BView* value) {
@@ -3431,9 +3494,27 @@ class Paragraph : public Capped<BTextView> {
 
   void AttachedToWindow() override {
     BTextView::AttachedToWindow();
-    AdoptParentColors();
+    adopt_background(this);
     rgb_color text = HighColor();
     SetFontAndColor(be_plain_font, B_FONT_ALL, &text);
+    MakeSelectable(!shows_backdrop(this));
+  }
+
+  void Draw(BRect update) override {
+    if (!shows_backdrop(this)) return BTextView::Draw(update);
+    font_height height;
+    be_plain_font->GetHeight(&height);
+    rgb_color text;
+    GetFontAndColor(0, nullptr, &text);
+    SetFont(be_plain_font);
+    SetHighColor(text);
+    SetDrawingMode(B_OP_OVER);
+    for (int32 line = 0; line < CountLines(); line++) {
+      int32 from = OffsetAt(line);
+      int32 upto = line + 1 < CountLines() ? OffsetAt(line + 1) : TextLength();
+      while (upto > from && ByteAt(upto - 1) == '\n') upto--;
+      DrawString(Text() + from, upto - from, PointAt(from) + BPoint(0, ceilf(height.ascent)));
+    }
   }
 
   void GetHeightForWidth(float width, float* min, float* max, float* preferred) override {
@@ -3453,7 +3534,7 @@ class Glue : public BView {
 
   void AttachedToWindow() override {
     BView::AttachedToWindow();
-    AdoptParentColors();
+    adopt_background(this);
   }
 };
 
@@ -3557,7 +3638,7 @@ void frame(BView* view, const Op& op) {
   float em = be_plain_font->Size();
   auto length = [em](float ems) {
     if (ems < 0) return B_SIZE_UNSET + 0.0f;
-    return std::isinf(ems) ? B_SIZE_UNLIMITED + 0.0f : ceilf(ems * em);
+    return std::isinf(ems) ? B_SIZE_UNLIMITED + 0.0f : roundf(ems * em) - 1;
   };
   static const alignment kAcross[] = {B_ALIGN_HORIZONTAL_UNSET, B_ALIGN_LEFT, B_ALIGN_CENTER,
                                       B_ALIGN_RIGHT};
@@ -3585,7 +3666,8 @@ BPoint point_of(value v) { return BPoint(Double_flat_field(v, 0), Double_flat_fi
 
 Color color_of(value v) {
   if (Is_long(v)) {
-    if (Int_val(v) == 0) return [](const BView* view) { return view->ViewColor(); };
+    if (Int_val(v) == 0)
+      return behind;
     static const color_which kColors[] = {
         B_PANEL_BACKGROUND_COLOR,    B_PANEL_TEXT_COLOR,         B_DOCUMENT_BACKGROUND_COLOR,
         B_DOCUMENT_TEXT_COLOR,       B_LINK_TEXT_COLOR,          B_LIST_SELECTED_BACKGROUND_COLOR,
@@ -3756,6 +3838,11 @@ Op decode(value v) {
       op.child = Int_val(Field(v, 6));
       break;
     case kSetMargin:
+      op.place[0] = spacing_of(Field(v, 1));
+      op.place[1] = spacing_of(Field(v, 2));
+      op.place[2] = spacing_of(Field(v, 3));
+      op.place[3] = spacing_of(Field(v, 4));
+      break;
     case kPopoverCreate:
       op.spacing = spacing_of(Field(v, 1));
       break;
@@ -4140,8 +4227,8 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
           window->ResizeToPreferred();
           float em = be_plain_font->Size();
           BRect frame = window->Frame();
-          window->ResizeTo(std::max(frame.Width(), op.width * em),
-                           std::max(frame.Height(), op.height * em));
+          window->ResizeTo(std::max(frame.Width(), op.width * em - 1),
+                           std::max(frame.Height(), op.height * em - 1));
           BWindow* main = op.id == main_window ? nullptr : window_of(main_window);
           if (auto skin = dynamic_cast<SkinWindow*>(window);
               skin != nullptr && main != nullptr &&
@@ -4489,7 +4576,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
     case kSetMargin:
       if (auto layout = layouts.find(op.id); layout != layouts.end())
         if (auto group = dynamic_cast<BGroupLayout*>(layout->second))
-          group->SetInsets(op.spacing);
+          group->SetInsets(op.place[0], op.place[1], op.place[2], op.place[3]);
       break;
     case kAcceptDrops:
       if (auto window = dynamic_cast<Window*>(window_of(op.id))) window->AcceptDrops(op.child);
@@ -4543,6 +4630,12 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
     case kCanvasCreate:
       keep(op.id, new Canvas(op.id, op.traits));
       break;
+    case kBackdropCreate: {
+      Backdrop* backdrop = new Backdrop(op.id);
+      keep(op.id, backdrop);
+      layouts[op.id] = backdrop->Content();
+      break;
+    }
     case kSetCanvasSize:
       if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id))) canvas->SetFit(op.width, op.height);
       break;
@@ -4897,7 +4990,7 @@ value gui_font_size(value unit) {
 value gui_field_height(value unit) {
   if (be_app == nullptr) return caml_copy_double(2);
   BTextControl like(nullptr, "", nullptr);
-  return caml_copy_double(like.MinSize().height / be_plain_font->Size());
+  return caml_copy_double((like.MinSize().height + 1) / be_plain_font->Size());
 }
 
 value gui_text_width(value text, value size, value bold, value face) {
