@@ -296,17 +296,6 @@ module Slider : sig
     View.t
 end
 
-module Search_field : sig
-  val make :
-    ?hint:string Reactive.fixed ->
-    ?size:float Reactive.fixed ->
-    ?border:bool Reactive.fixed ->
-    text:string Reactive.accessor ->
-    on_change:(string -> unit) ->
-    unit ->
-    View.t
-end
-
 module Palette : sig
   val make :
     ?margin:spacing Reactive.fixed ->
@@ -346,6 +335,8 @@ module Canvas : sig
     | Typed of char
     | Command of key
 
+  type pointer = Pressed | Double_pressed | Secondary_pressed | Dragged | Released | Scrolled of float
+
   val make :
     width:float Reactive.accessor ->
     height:(Drawing.size -> float) Reactive.accessor ->
@@ -357,10 +348,26 @@ module Canvas : sig
     ?on_release:(unit -> unit) ->
     ?on_double_press:('a -> unit) ->
     ?on_hover:('a option -> unit) ->
+    ?on_pointer:(pointer -> Drawing.point -> unit) ->
     ?on_key:(key -> unit) ->
     ?on_focus:(bool -> unit) ->
     ?on_scroll:(float -> unit) ->
     ?tip:('a -> string) ->
+    unit ->
+    View.t
+
+  val picture : width:float -> height:float -> 'a Drawing.t list -> Picture.t
+end
+
+module Search_field : sig
+  val make :
+    ?hint:string Reactive.fixed ->
+    ?size:float Reactive.fixed ->
+    ?border:bool Reactive.fixed ->
+    text:string Reactive.accessor ->
+    on_change:(string -> unit) ->
+    ?on_key:(Canvas.key -> unit) ->
+    ?on_press:(unit -> unit) ->
     unit ->
     View.t
 end
@@ -508,6 +515,9 @@ end
 module Backdrop : sig
   val make :
     draw:(Drawing.size -> 'a Drawing.t list) Reactive.accessor ->
+    ?on_press:('a -> unit) ->
+    ?on_pointer:(Canvas.pointer -> Drawing.point -> unit) ->
+    ?on_key:(Canvas.key -> unit) ->
     children:children ->
     unit ->
     View.t

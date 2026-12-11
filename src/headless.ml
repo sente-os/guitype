@@ -12,6 +12,7 @@ type node = {
   mutable note : string;
   mutable drops : Native.id;
   mutable drawn : Drawing.text list;
+  mutable pictures : int list;
   mutable read : (string * float) list;
   mutable size : float * float;
   mutable frame : string;
@@ -40,6 +41,7 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1) kind =
     note = "";
     drops = -1;
     drawn = [];
+    pictures = [];
     size = (0., 0.);
     frame = "";
     margin = "";
@@ -215,14 +217,14 @@ let apply t (op : Native.op) =
       add id (node ~text "panel")
   | Menu_ask (id, lines) -> add id (node ~lines "asked menu")
   | Palette_create (id, _, _) -> add id (node ~shown:false "palette")
-  | Search_field_create (id, _, _, _) -> add id (node "query")
+  | Search_field_create (id, _, _, _, _) -> add id (node "query")
   | Palette_show (id, shown) -> on id (fun n -> n.shown <- shown)
   | Popover_create (id, _) -> add id (node ~shown:false "popover")
   | Popover_show (id, _, _, _, _) -> on id (fun n -> n.shown <- true)
   | Popover_dismiss id -> on id (fun n -> n.shown <- false)
   | Canvas_scroll _ | Window_full_screen _ -> ()
   | Canvas_create (id, _) -> add id (node "canvas")
-  | Backdrop_create id ->
+  | Backdrop_create (id, _) ->
       add id (node "backdrop");
       t.unsized <- (id, 40., 20.) :: t.unsized
   | Set_canvas_size (id, width, height) ->
@@ -281,7 +283,16 @@ let apply t (op : Native.op) =
               @ aligned ("left", "center", "right") across
               @ aligned ("top", "middle", "bottom") down))
   | Set_spans _ | Text_command _ -> ()
-  | Set_place _ | Add_picture _ | Drop_picture _ | Set_pixels _ -> ()
+  | Add_picture (id, picture, _, _, _) ->
+      on id (fun n ->
+          if List.exists (Int.equal picture) n.pictures then
+            invalid_arg "a picture is given twice";
+          n.pictures <- picture :: n.pictures)
+  | Drop_picture (id, picture) ->
+      on id (fun n ->
+          n.pictures <-
+            List.filter (fun kept -> not (Int.equal picture kept)) n.pictures)
+  | Set_place _ | Set_pixels _ -> ()
   | Set_rows (id, rows) ->
       on id (fun n -> n.lines <- List.map (String.concat " | ") rows)
 
@@ -443,10 +454,30 @@ let rec native_key : Components.Canvas.key -> Native.canvas_key = function
   | Command key -> Key_command (native_key key)
 
 let key t key =
+  let takes kind (id, n) =
+    if String.equal n.kind kind && n.enabled then
+      Some (Native.Canvas (id, Key (native_key key)))
+    else None
+  in
+  let takers = List.find_map (fun kind -> List.find_map (takes kind) (on_screen t)) in
+  match takers [ "canvas"; "query"; "backdrop" ] with
+  | Some event -> send t event
+  | None -> absent t "canvas"
+
+let point_at t (what : Components.Canvas.pointer) ~x ~y =
+  let event : Native.canvas_event =
+    match what with
+    | Pressed -> Pressed (x, y, 1)
+    | Double_pressed -> Pressed (x, y, 2)
+    | Secondary_pressed -> Pressed_secondary (x, y)
+    | Dragged -> Moved (x, y)
+    | Released -> Let_go
+    | Scrolled by -> Scrolled (x, y, by)
+  in
   send t
     (find t "canvas" (fun (id, n) ->
-         if String.equal n.kind "canvas" then
-           Some (Native.Canvas (id, Key (native_key key)))
+         if (String.equal n.kind "canvas" || String.equal n.kind "backdrop") && n.enabled then
+           Some (Native.Canvas (id, event))
          else None))
 
 let press_at t ~x ~y =

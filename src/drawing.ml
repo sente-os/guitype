@@ -47,11 +47,14 @@ type text = {
   within : float option;
   cut : cut;
   face : face;
+  angle : float;
 }
+
+type ends = Flat | Round
 
 type shape =
   | Fill of color * path
-  | Stroke of color * float * path
+  | Stroke of color * float * ends * path
   | Text of text
   | Field of { fill : color; frame : rect; focused : bool; enabled : bool }
   | Button of { frame : rect; pressed : bool; left : bool; right : bool }
@@ -111,7 +114,7 @@ let circle { x; y } ~radius =
     }
 
 let fill color path = Shape (Fill (color, path))
-let stroke color ~width path = Shape (Stroke (color, width, path))
+let stroke ?(ends = Flat) color ~width path = Shape (Stroke (color, width, ends, path))
 
 let field ?(focused = false) ?(enabled = true) fill frame =
   Shape (Field { fill; frame; focused; enabled })
@@ -128,9 +131,9 @@ let button ?(pressed = false) ?(joined = Apart) frame =
   in
   Shape (Button { frame; pressed; left; right })
 
-let text ?(align : align = Left) ?(bold = false) ?(face = Regular) ?within ?(cut = End) color ~size
+let text ?(align : align = Left) ?(bold = false) ?(face = Regular) ?within ?(cut = End) ?(angle = 0.) color ~size
     at text =
-  Shape (Text { text; at; align; color; size; bold; within; cut; face })
+  Shape (Text { text; at; align; color; size; bold; within; cut; face; angle })
 
 let font_size = System.font_size
 

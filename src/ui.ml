@@ -8,6 +8,7 @@ type handler =
   | On_chosen of (string list -> unit)
   | On_placed of (float * float * float * float -> unit)
   | On_canvas of (Native.canvas_event -> unit)
+  | On_query of (string -> unit) * (Native.canvas_event -> unit)
   | On_pointer of (Native.pointer -> int -> int -> unit)
   | On_edited of (int -> string -> int -> int -> unit)
 
@@ -105,14 +106,14 @@ let dispatch t (event : Native.event) =
   | Applied, _ ->
       Option.iter (List.iter (fun f -> f ())) (Queue.take_opt t.applied)
   | Click _, Some (On_click f) | Close _, Some (On_close f) -> run f
-  | Change (_, text), Some (On_change f) -> run (fun () -> f text)
+  | Change (_, text), Some (On_change f | On_query (f, _)) -> run (fun () -> f text)
   | Toggle (_, checked), Some (On_toggle f) -> run (fun () -> f checked)
   | Select (_, index), Some (On_select f) | Answer (_, index), Some (On_answer f) ->
       run (fun () -> f index)
   | Chosen (_, files), Some (On_chosen f) -> run (fun () -> f files)
   | Placed (_, left, top, right, bottom), Some (On_placed f) ->
       run (fun () -> f (left, top, right, bottom))
-  | Canvas (_, event), Some (On_canvas f) -> run (fun () -> f event)
+  | Canvas (_, event), Some (On_canvas f | On_query (_, f)) -> run (fun () -> f event)
   | Pointer (_, what, x, y), Some (On_pointer f) -> run (fun () -> f what x y)
   | Edited (_, revision, text, from, upto), Some (On_edited f) ->
       run (fun () -> f revision text from upto)
@@ -120,6 +121,6 @@ let dispatch t (event : Native.event) =
       | Canvas _ | Pointer _ | Edited _ ),
       ( Some
           ( On_click _ | On_change _ | On_close _ | On_toggle _ | On_select _ | On_answer _
-          | On_chosen _ | On_placed _ | On_canvas _ | On_pointer _ | On_edited _ )
+          | On_chosen _ | On_placed _ | On_canvas _ | On_query _ | On_pointer _ | On_edited _ )
       | None ) ) ->
       ()

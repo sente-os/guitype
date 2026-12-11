@@ -14,6 +14,8 @@ val key : t -> Components.Canvas.key -> unit
 
 val double_press : t -> string -> unit
 
+val point_at : t -> Components.Canvas.pointer -> x:float -> y:float -> unit
+
 val press_at : t -> x:float -> y:float -> unit
 
 val scroll : t -> top:float -> bottom:float -> unit
