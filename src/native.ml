@@ -37,7 +37,7 @@ type canvas_key =
   | Key_typed of int
   | Key_command of canvas_key
 
-type canvas = { keys : bool; hovers : bool; scrolls : bool; wider : bool; taller : bool }
+type canvas = { keys : bool; hovers : bool; scrolls : bool; wider : bool; taller : bool; points : bool }
 
 type text_size = Body_size | Heading_size | Title_size
 type tone = Text_tone | Muted_tone | Link_tone
@@ -60,9 +60,10 @@ type canvas_event =
   | Moved of float * float
   | Key of canvas_key
   | Focused of bool
-  | Scrolled of float
+  | Scrolled of float * float * float
   | Read of string * float * float * float
   | Seen of float * float
+  | Pressed_secondary of float * float
   | Left_it
   | Let_go
 
@@ -159,8 +160,8 @@ type op =
   | Text_command of id * text_command
   | Set_tips of id * (Drawing.rect * string) list
   | Set_frame of id * float * float * float * float * align * align
-  | Search_field_create of id * string * float * bool
-  | Backdrop_create of id
+  | Search_field_create of id * string * float * bool * bool
+  | Backdrop_create of id * canvas
 
 let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 
@@ -224,7 +225,7 @@ let describe = function
   | Menu_ask (id, items) -> Some (Printf.sprintf "%d menu %s" id (String.concat ", " items))
   | Accept_drops (_, id) -> Some (Printf.sprintf "%d drops" id)
   | Palette_create (id, _, _) -> Some (Printf.sprintf "%d palette" id)
-  | Search_field_create (id, _, _, _) -> Some (Printf.sprintf "%d query" id)
+  | Search_field_create (id, _, _, _, _) -> Some (Printf.sprintf "%d query" id)
   | Palette_show (id, shown) -> Some (Printf.sprintf "%d palette %s" id (if shown then "shown" else "dismissed"))
   | Query_open (id, _, predicate, _) -> Some (Printf.sprintf "%d query %S" id predicate)
   | Query_close id -> Some (Printf.sprintf "%d query closed" id)
@@ -237,7 +238,7 @@ let describe = function
   | Choice_create id -> Some (Printf.sprintf "%d choice" id)
   | Set_choices (id, texts) -> Some (Printf.sprintf "%d choices %s" id (String.concat ", " texts))
   | Canvas_create (id, _) -> Some (Printf.sprintf "%d canvas" id)
-  | Backdrop_create id -> Some (Printf.sprintf "%d backdrop" id)
+  | Backdrop_create (id, _) -> Some (Printf.sprintf "%d backdrop" id)
   | Set_canvas_size (id, width, height) ->
       Some (Printf.sprintf "%d canvas %g by %g ems" id width height)
   | Canvas_scroll (id, top, bottom) ->

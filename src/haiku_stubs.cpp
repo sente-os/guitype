@@ -1,4 +1,5 @@
 #include "columns.h"
+#include "download.h"
 #include "picture.h"
 #include "snap.h"
 #include <Alert.h>
@@ -206,7 +207,7 @@ enum Op_tag {
   kBackdropCreate,
 };
 
-enum Canvas_event { kSized, kPressed, kMoved, kKey, kFocused, kScrolled, kRead, kSeen, kLeftIt, kLetGo };
+enum Canvas_event { kSized, kPressed, kMoved, kKey, kFocused, kScrolled, kRead, kSeen, kPressedSecondary, kLeftIt, kLetGo };
 
 enum Canvas_key {
   kKeyLeft,
@@ -231,6 +232,7 @@ struct Shape {
   Color color;
   std::shared_ptr<BShape> path;
   float width = 0;
+  bool round = false;
   std::string text;
   BPoint at;
   int32 align = 0;
@@ -248,8 +250,8 @@ struct Shape {
   int32 icon = 0;
   BPoint to;
   Color to_color;
-  std::shared_ptr<std::string> pixels;
-  int32 across = 0, down = 0;
+  int32 picture = 0;
+  float angle = 0;
 };
 
 struct Event {
@@ -261,7 +263,7 @@ struct Event {
   std::vector<std::string> files;
   BRect place;
   Canvas_event canvas{};
-  float x = 0, y = 0, em = 0;
+  float x = 0, y = 0, em = 0, by = 0;
   Canvas_key key{};
   char typed = 0;
   bool command = false;
@@ -287,7 +289,8 @@ struct Op {
   };
   std::vector<Line> items;
   std::vector<Shape> shapes;
-  bool traits[5] = {};
+  std::shared_ptr<std::string> pixels;
+  bool traits[6] = {};
   int32 rows_shown = 0;
   float place[4];
   std::vector<std::string> files;
@@ -2287,7 +2290,8 @@ class Table : public BColumnListView {
 
 class Query : public BTextView {
  public:
-  Query(int32 id, const std::string& hint, float scale) : BTextView("query"), id_(id), hint_(hint) {
+  Query(int32 id, const std::string& hint, float scale, bool keys)
+      : BTextView("query"), id_(id), hint_(hint), keys_(keys) {
     SetWordWrap(false);
     SetStylable(false);
     DisallowChar('\n');
@@ -2333,6 +2337,23 @@ class Query : public BTextView {
     if (Parent() != nullptr) Parent()->Invalidate();
   }
 
+  void MouseDown(BPoint where) override {
+    BTextView::MouseDown(where);
+    Happened(kPressed, kKeyEnter);
+  }
+
+  void KeyDown(const char* bytes, int32 count) override {
+    if (keys_) switch (bytes[0]) {
+      case B_UP_ARROW:
+        return Happened(kKey, kKeyUp);
+      case B_DOWN_ARROW:
+        return Happened(kKey, kKeyDown);
+      case B_ENTER:
+        return Happened(kKey, kKeyEnter);
+    }
+    BTextView::KeyDown(bytes, count);
+  }
+
   void SetTextQuietly(const char* text) {
     quiet_ = true;
     SetText(text);
@@ -2356,6 +2377,13 @@ class Query : public BTextView {
   }
 
  private:
+  void Happened(Canvas_event what, Canvas_key key) {
+    Event event{kCanvas, id_, {}, false};
+    event.canvas = what;
+    event.key = key;
+    push(std::move(event));
+  }
+
   void Report() {
     if (quiet_) return;
     if (Window() != nullptr)
@@ -2365,6 +2393,7 @@ class Query : public BTextView {
 
   int32 id_;
   std::string hint_;
+  bool keys_;
   bool quiet_ = false;
 };
 
@@ -2752,9 +2781,11 @@ class TextArea : public BTextView {
 
 bool keeps_keyboard(BWindow* window);
 
+constexpr int32 kNoId = INT32_MIN;
+
 class Canvas : public BView {
  public:
-  Canvas(int32 id, const bool (&traits)[5])
+  Canvas(int32 id, const bool (&traits)[6])
       : BView("canvas", B_WILL_DRAW | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE |
                             (traits[0] ? B_NAVIGABLE : 0)),
         id_(id),
@@ -2762,7 +2793,8 @@ class Canvas : public BView {
         hovers_(traits[1]),
         scrolls_(traits[2]),
         wider_(traits[3]),
-        taller_(traits[4]) {}
+        taller_(traits[4]),
+        points_(traits[5]) {}
 
   ~Canvas() override {
     for (auto& [key, picture] : pictures_) delete picture.bitmap;
@@ -2824,8 +2856,24 @@ class Canvas : public BView {
     }
     for (auto& [key, icon] : icons_) delete icon;
     icons_ = icons;
-    TakePixels();
+    Cover();
     Invalidate();
+  }
+
+  void KeepPicture(int32 id, int32 width, int32 height, const std::string& pixels) {
+    BRect bounds(0, 0, width - 1, height - 1);
+    std::unique_ptr<BBitmap> bitmap = std::move(spare_);
+    if (bitmap == nullptr || bitmap->Bounds() != bounds)
+      bitmap.reset(new BBitmap(bounds, B_RGB32));
+    bitmap->ImportBits(pixels.data(), pixels.size(), width * 4, 0, B_RGB32);
+    kept_[id] = std::move(bitmap);
+  }
+
+  void DropPicture(int32 id) {
+    auto found = kept_.find(id);
+    if (found == kept_.end()) return;
+    spare_ = std::move(found->second);
+    kept_.erase(found);
   }
 
   void SetPictures(const std::vector<std::pair<std::string, float>>& pictures) {
@@ -2874,7 +2922,7 @@ class Canvas : public BView {
     TellSeen();
     SetDrawingMode(B_OP_ALPHA);
     SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-    size_t pixels = 0;
+    bool pixels = false;
     for (const Shape& shape : shapes_) {
       if (shape.color) SetHighColor(shape.color(this));
       MovePenTo(0, 0);
@@ -2884,7 +2932,9 @@ class Canvas : public BView {
           break;
         case Shape::kStroke:
           SetPenSize(shape.width);
+          if (shape.round) SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
           StrokeShape(shape.path.get());
+          if (shape.round) SetLineMode(B_BUTT_CAP, B_MITER_JOIN);
           break;
         case Shape::kText:
           Write(shape, update);
@@ -2918,16 +2968,17 @@ class Canvas : public BView {
           break;
         }
         case Shape::kPixels:
-          if (pixels >= moving_.size()) break;
-          SetDrawingMode(B_OP_COPY);
-          DrawBitmap(moving_[pixels].get(), moving_[pixels]->Bounds(), shape.frame,
-                     B_FILTER_BITMAP_BILINEAR);
-          pixels++;
-          SetDrawingMode(B_OP_ALPHA);
+          if (auto found = kept_.find(shape.picture); found != kept_.end()) {
+            SetDrawingMode(B_OP_COPY);
+            DrawBitmap(found->second.get(), found->second->Bounds(), shape.frame,
+                       B_FILTER_BITMAP_BILINEAR);
+            SetDrawingMode(B_OP_ALPHA);
+            pixels = true;
+          }
           break;
       }
     }
-    if (pixels > 0) Sync();
+    if (pixels) Sync();
   }
 
   bool TakesKeys() const { return keys_ && enabled_; }
@@ -2963,13 +3014,20 @@ class Canvas : public BView {
     if (!enabled_) return;
     if (keys_ && !keeps_keyboard(Window())) MakeFocus(true);
     Event event = Happened(kPressed, where);
-    if (BMessage* message = Window()->CurrentMessage())
+    if (BMessage* message = Window()->CurrentMessage()) {
       event.presses = message->GetInt32("clicks", 1);
+      if (points_ && (message->GetInt32("buttons", 0) & B_SECONDARY_MOUSE_BUTTON) != 0)
+        return push(Happened(kPressedSecondary, where));
+    }
     push(std::move(event));
+    held_ = true;
     SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
   }
 
-  void MouseUp(BPoint) override { push(Happened(kLetGo)); }
+  void MouseUp(BPoint) override {
+    held_ = false;
+    push(Happened(kLetGo));
+  }
 
   void MakeFocus(bool focus = true) override {
     bool before = IsFocus();
@@ -2983,14 +3041,21 @@ class Canvas : public BView {
   void MessageReceived(BMessage* message) override {
     if (message->what == kPictureRead) return Read(message);
     float by;
-    if (!scrolls_ || message->what != B_MOUSE_WHEEL_CHANGED || !IsFocus() || !enabled_ ||
+    if (message->what != B_MOUSE_WHEEL_CHANGED || !enabled_ ||
+        !(points_ || (scrolls_ && IsFocus())) ||
         message->FindFloat("be:wheel_delta_y", &by) != B_OK || by == 0)
       return BView::MessageReceived(message);
-    push(Happened(kScrolled, BPoint(0, by)));
+    BPoint where;
+    uint32 buttons;
+    GetMouse(&where, &buttons, false);
+    Event event = Happened(kScrolled, where);
+    event.by = by;
+    push(std::move(event));
   }
 
   void MouseMoved(BPoint where, uint32 transit, const BMessage*) override {
     Tip(transit == B_EXITED_VIEW ? BPoint(-1, -1) : where);
+    if (points_ && held_) return push(Happened(kMoved, where));
     if (!hovers_ || transit == B_OUTSIDE_VIEW) return;
     push(transit == B_EXITED_VIEW ? Happened(kLeftIt) : Happened(kMoved, where));
   }
@@ -3016,21 +3081,10 @@ class Canvas : public BView {
     return event;
   }
 
-  void TakePixels() {
-    size_t count = 0;
+  void Cover() {
     bool covered = false;
-    for (Shape& shape : shapes_) {
-      if (shape.kind != Shape::kPixels) continue;
-      if (count == moving_.size()) moving_.emplace_back();
-      std::unique_ptr<BBitmap>& bitmap = moving_[count++];
-      BRect bounds(0, 0, shape.across - 1, shape.down - 1);
-      if (bitmap == nullptr || bitmap->Bounds() != bounds)
-        bitmap.reset(new BBitmap(bounds, B_RGB32));
-      bitmap->ImportBits(shape.pixels->data(), shape.pixels->size(), shape.across * 4, 0, B_RGB32);
-      shape.pixels.reset();
-      covered = covered || shape.frame.Contains(Bounds());
-    }
-    moving_.resize(count);
+    for (const Shape& shape : shapes_)
+      covered = covered || (shape.kind == Shape::kPixels && shape.frame.Contains(Bounds()));
     if (covered == covered_) return;
     covered_ = covered;
     if (covered)
@@ -3040,6 +3094,7 @@ class Canvas : public BView {
   }
 
   void TellSeen() {
+    if (id_ == kNoId) return;
     BRect seen = Bounds();
     for (BView* view = Parent(); view != nullptr; view = view->Parent()) {
       BRect shown = view->ConvertToScreen(view->Bounds());
@@ -3108,7 +3163,7 @@ class Canvas : public BView {
   }
 
   void Write(const Shape& shape, BRect update) {
-    if (shape.at.y + shape.size < update.top || shape.at.y - shape.size > update.bottom) return;
+    if (shape.angle == 0 && (shape.at.y + shape.size < update.top || shape.at.y - shape.size > update.bottom)) return;
     BFont font = faced(shape.bold, shape.face);
     font.SetSize(shape.size);
     font.SetSpacing(kSpacing);
@@ -3117,18 +3172,25 @@ class Canvas : public BView {
     if (shape.within >= 0)
       TruncateString(&text, shape.cut_middle ? B_TRUNCATE_MIDDLE : B_TRUNCATE_END,
                      shape.within + 1);
-    float width = StringWidth(text.String());
-    float left = shape.at.x - (shape.align == 1 ? width / 2 : shape.align == 2 ? width : 0);
     const float kCapitalHeight = 0.714f;
-    DrawString(text.String(), BPoint(left, shape.at.y + shape.size * kCapitalHeight / 2));
+    float across = 0, down = shape.size * kCapitalHeight / 2;
+    if (shape.align != 0) across = -StringWidth(text.String()) / (shape.align == 1 ? 2 : 1);
+    float turn_x = cosf(shape.angle), turn_y = sinf(shape.angle);
+    if (shape.angle != 0) {
+      font.SetRotation(-shape.angle * 180 / M_PI);
+      SetFont(&font, B_FONT_ROTATION);
+    }
+    DrawString(text.String(), shape.at + BPoint(across * turn_x - down * turn_y,
+                                                across * turn_y + down * turn_x));
   }
 
   int32 id_;
-  bool keys_, hovers_, scrolls_, wider_, taller_;
-  bool enabled_ = true, covered_ = false;
+  bool keys_, hovers_, scrolls_, wider_, taller_, points_;
+  bool enabled_ = true, covered_ = false, held_ = false;
   BRect seen_;
   std::vector<Shape> shapes_;
-  std::vector<std::unique_ptr<BBitmap>> moving_;
+  std::map<int32, std::unique_ptr<BBitmap>> kept_;
+  std::unique_ptr<BBitmap> spare_;
   struct Picture {
     BBitmap* bitmap = nullptr;
     bool alpha = false;
@@ -3139,18 +3201,32 @@ class Canvas : public BView {
   std::string tip_;
 };
 
+class Offscreen : public Canvas {
+ public:
+  Offscreen() : Canvas(kNoId, {}) {}
+
+  void AttachedToWindow() override {}
+  void FrameResized(float, float) override {}
+};
+
 class Backdrop : public Canvas {
  public:
-  explicit Backdrop(int32 id) : Canvas(id, {}) {
+  Backdrop(int32 id, const bool (&traits)[6]) : Canvas(id, traits), points_(traits[5]) {
     SetLayout(layout_ = new BGroupLayout(B_VERTICAL, 0));
   }
 
   BGroupLayout* Content() const { return layout_; }
 
-  void MouseDown(BPoint where) override { pass_click(this, where); }
+  void MouseDown(BPoint where) override {
+    if (points_)
+      Canvas::MouseDown(where);
+    else
+      pass_click(this, where);
+  }
 
  private:
   BGroupLayout* layout_;
+  bool points_;
 };
 
 bool shows_backdrop(BView* view) {
@@ -3807,7 +3883,8 @@ Shape shape_of(value v) {
       shape.kind = Shape::kStroke;
       shape.color = color_of(Field(v, 0));
       shape.width = Double_val(Field(v, 1));
-      shape.path = path_of(Field(v, 2));
+      shape.round = Int_val(Field(v, 2)) == 1;
+      shape.path = path_of(Field(v, 3));
       break;
     case 2: {
       value text = Field(v, 0);
@@ -3821,6 +3898,7 @@ Shape shape_of(value v) {
       if (Is_block(Field(text, 6))) shape.within = Double_val(Field(Field(text, 6), 0));
       shape.cut_middle = Int_val(Field(text, 7)) == 1;
       shape.face = Int_val(Field(text, 8));
+      shape.angle = Double_val(Field(text, 9));
       break;
     }
     case 3:
@@ -3856,10 +3934,7 @@ Shape shape_of(value v) {
     case 8: {
       value picture = Field(v, 0);
       shape.kind = Shape::kPixels;
-      shape.across = Int_val(Field(picture, 1));
-      shape.down = Int_val(Field(picture, 2));
-      shape.pixels = spare_pixels();
-      shape.pixels->assign(String_val(Field(picture, 3)), caml_string_length(Field(picture, 3)));
+      shape.picture = Int_val(Field(picture, 0));
       shape.frame = rect_of(Field(v, 1));
       break;
     }
@@ -3889,6 +3964,7 @@ Op decode(value v) {
       op.text = String_val(Field(v, 1));
       op.width = Double_val(Field(v, 2));
       op.flag = Bool_val(Field(v, 3));
+      op.child = Bool_val(Field(v, 4));
       break;
     case kSetFrame:
       op.place[0] = Double_val(Field(v, 1));
@@ -4027,9 +4103,10 @@ Op decode(value v) {
     case kPopoverShow:
       for (int i = 0; i < 4; i++) op.place[i] = Double_val(Field(v, i + 1));
       break;
+    case kBackdropCreate:
     case kCanvasCreate: {
       value canvas = Field(v, 1);
-      for (int i = 0; i < 5; i++) op.traits[i] = Bool_val(Field(canvas, i));
+      for (int i = 0; i < 6; i++) op.traits[i] = Bool_val(Field(canvas, i));
       break;
     }
     case kSetCanvasSize:
@@ -4130,7 +4207,8 @@ Op decode(value v) {
       op.index = Int_val(Field(v, 1));
       op.child = Int_val(Field(v, 2));
       op.font = Int_val(Field(v, 3));
-      op.text.assign(String_val(Field(v, 4)), caml_string_length(Field(v, 4)));
+      op.pixels = spare_pixels();
+      op.pixels->assign(String_val(Field(v, 4)), caml_string_length(Field(v, 4)));
       break;
     case kDropPicture:
       op.index = Int_val(Field(v, 1));
@@ -4259,10 +4337,13 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       break;
     case kAddPicture:
       if (auto canvas = dynamic_cast<PixelCanvas*>(view_of(op.id)))
-        canvas->AddPicture(op.index, op.child, op.font, std::move(op.text));
+        canvas->AddPicture(op.index, op.child, op.font, std::string(*op.pixels));
+      else if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id)))
+        canvas->KeepPicture(op.index, op.child, op.font, *op.pixels);
       break;
     case kDropPicture:
       if (auto canvas = dynamic_cast<PixelCanvas*>(view_of(op.id))) canvas->DropPicture(op.index);
+      if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id))) canvas->DropPicture(op.index);
       break;
     case kSetPixels:
       if (auto canvas = dynamic_cast<PixelCanvas*>(view_of(op.id))) canvas->SetPixels(op.marks);
@@ -4661,7 +4742,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       break;
     }
     case kSearchFieldCreate:
-      keep(op.id, new SearchField(new Query(op.id, op.text, op.width), op.flag));
+      keep(op.id, new SearchField(new Query(op.id, op.text, op.width, op.child != 0), op.flag));
       break;
     case kSetFrame:
       if (BView* view = view_of(op.id)) frame(view, op);
@@ -4697,7 +4778,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       keep(op.id, new Canvas(op.id, op.traits));
       break;
     case kBackdropCreate: {
-      Backdrop* backdrop = new Backdrop(op.id);
+      Backdrop* backdrop = new Backdrop(op.id, op.traits);
       keep(op.id, backdrop);
       layouts[op.id] = backdrop->Content();
       break;
@@ -4835,6 +4916,7 @@ value gui_start(value fd, value signature, value about) {
   app_description = String_val(Field(about, 2));
   app_maker = String_val(Field(about, 3));
   app_since = Int_val(Field(about, 4));
+  name_downloads(app_name + "/" + app_version);
   main_window = -1;
   stopping = false;
   app_ready = create_sem(0, "gui ready");
@@ -4948,7 +5030,8 @@ value gui_poll(value unit) {
         case kPressed:
         case kMoved:
         case kSeen:
-          file = caml_alloc(e->canvas == kMoved || e->canvas == kSeen ? 2 : 3, e->canvas);
+        case kPressedSecondary:
+          file = caml_alloc(e->canvas == kSized || e->canvas == kPressed ? 3 : 2, e->canvas);
           Store_field(file, 0, caml_copy_double(e->x));
           Store_field(file, 1, caml_copy_double(e->y));
           if (e->canvas == kSized) Store_field(file, 2, caml_copy_double(e->em));
@@ -4972,8 +5055,10 @@ value gui_poll(value unit) {
           Field(file, 0) = Val_bool(e->checked);
           break;
         case kScrolled:
-          file = caml_alloc(1, kScrolled);
-          Store_field(file, 0, caml_copy_double(e->y));
+          file = caml_alloc(3, kScrolled);
+          Store_field(file, 0, caml_copy_double(e->x));
+          Store_field(file, 1, caml_copy_double(e->y));
+          Store_field(file, 2, caml_copy_double(e->by));
           break;
         case kRead:
           file = caml_alloc(4, kRead);
@@ -5065,6 +5150,61 @@ value gui_text_width(value text, value size, value bold, value face) {
   font.SetSize(Double_val(size));
   font.SetSpacing(kSpacing);
   return caml_copy_double(font.StringWidth(String_val(text)));
+}
+
+value gui_picture(value width_value, value height_value, value list) {
+  CAMLparam3(width_value, height_value, list);
+  CAMLlocal2(text, r);
+  float width = Double_val(width_value), height = Double_val(height_value);
+  std::vector<Shape> shapes;
+  for (value l = list; l != Val_emptylist; l = Field(l, 1))
+    shapes.push_back(shape_of(Field(l, 0)));
+  caml_release_runtime_system();
+  std::unique_ptr<BBitmap> bitmap;
+  float density = 1;
+  if (be_app != nullptr) {
+    BScreen screen;
+    display_mode mode;
+    if (screen.GetMode(&mode) == B_OK)
+      density = std::max(1.0f, mode.virtual_width / (screen.Frame().Width() + 1));
+  }
+  int32 across = std::max(1.0f, ceilf(width * density));
+  int32 down = std::max(1.0f, ceilf(height * density));
+  if (be_app != nullptr) {
+    bitmap.reset(new BBitmap(BRect(0, 0, across - 1, down - 1), B_BITMAP_ACCEPTS_VIEWS, B_RGB32));
+    if (bitmap->InitCheck() == B_OK && bitmap->Lock()) {
+      Canvas* canvas = new Offscreen();
+      canvas->ResizeTo(across - 1, down - 1);
+      bitmap->AddChild(canvas);
+      canvas->SetHighUIColor(B_PANEL_BACKGROUND_COLOR);
+      canvas->FillRect(canvas->Bounds());
+      canvas->SetScale(density);
+      canvas->Set(shapes);
+      canvas->Draw(BRect(0, 0, width, height));
+      canvas->Sync();
+      bitmap->Unlock();
+    } else {
+      bitmap.reset();
+    }
+  }
+  caml_acquire_runtime_system();
+  size_t size = static_cast<size_t>(across) * down * 4;
+  text = caml_alloc_string(size);
+  if (bitmap != nullptr)
+    for (int32 y = 0; y < down; y++)
+      memcpy(Bytes_val(text) + static_cast<size_t>(y) * across * 4,
+             static_cast<uint8*>(bitmap->Bits()) + static_cast<size_t>(y) * bitmap->BytesPerRow(),
+             across * 4);
+  else
+    memset(Bytes_val(text), 0xff, size);
+  caml_release_runtime_system();
+  bitmap.reset();
+  caml_acquire_runtime_system();
+  r = caml_alloc_small(3, 0);
+  Field(r, 0) = Val_int(across);
+  Field(r, 1) = Val_int(down);
+  Field(r, 2) = text;
+  CAMLreturn(r);
 }
 
 value gui_apply(value list) {

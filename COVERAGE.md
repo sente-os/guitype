@@ -43,6 +43,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BPictureButton` | | not yet |
 | `BIconUtils`, `BNodeInfo::GetTrackerIcon`, `BMimeType::GetIcon` | `Icon` | done |
 | `BBitmap`, made in code | `Picture` | done |
+| `BBitmap`, drawn in | `Canvas` | done |
 | `BBitmap`, from a file | `Canvas` | done |
 
 ## Lists and tables

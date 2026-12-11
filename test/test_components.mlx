@@ -304,6 +304,44 @@ let a_backdrop_is_behind_its_children () =
       shown t [ "backdrop \"behind, clicked\""; "  button \"Front\"" ])
     ()
 
+let a_backdrop_is_pointed_at () =
+  let said = ref [] in
+  let say what = said := what :: !said in
+  let app () =
+    window
+      <Backdrop
+        draw=(fun (_ : Drawing.size) -> [])
+        on_pointer=(fun _ ({ x; y } : Drawing.point) -> say (Printf.sprintf "%g,%g" x y))
+        on_key=(fun _ -> say "key")>
+        <Button on_click=(fun () -> say "button")>"Front"</Button>
+      </Backdrop>
+  in
+  headless app
+    (fun t ->
+      Headless.point_at t Pressed ~x:3. ~y:4.;
+      Headless.key t Up;
+      Headless.press t "Front";
+      Alcotest.(check (list string)) "heard" [ "3,4"; "key"; "button" ] (List.rev !said))
+    ()
+
+let a_search_is_chosen_from () =
+  let text, set_text = R.create_signal "" in
+  let app () =
+    window
+      <Search_field text=(R.get text) on_change=(R.set set_text)
+        on_key=(function
+          | Down -> R.update set_text (fun text -> text ^ " down")
+          | Enter -> R.update set_text (fun text -> text ^ " chosen")
+          | _ -> ()) />
+  in
+  headless app
+    (fun t ->
+      Headless.edit t "Al";
+      Headless.key t Down;
+      Headless.key t Enter;
+      check "chosen" "Al down chosen" (R.get text))
+    ()
+
 let tools_are_as_large_as_asked () =
   let used, set_used = R.create_signal "none" in
   let drawn = ref [] in
@@ -696,6 +734,98 @@ let a_canvas_gives_what_was_pressed () =
       heard [ "one"; "two"; "home" ])
     ()
 
+let a_canvas_says_where () =
+  let said = ref [] in
+  let say what = said := what :: !said in
+  let app () =
+    let draw ({ width; height; _ } : Drawing.size) =
+      [
+        Drawing.area
+          { left = width /. 2.; top = 0.; right = width; bottom = height }
+          "button";
+      ]
+    in
+    let on_pointer (what : Canvas.pointer) ({ x; y } : Drawing.point) =
+      let what =
+        match what with
+        | Pressed -> "pressed"
+        | Double_pressed -> "pressed twice"
+        | Secondary_pressed -> "asked"
+        | Dragged -> "dragged"
+        | Released -> "released"
+        | Scrolled by -> Printf.sprintf "scrolled %g" by
+      in
+      say (Printf.sprintf "%s %g,%g" what x y)
+    in
+    window <Canvas width=4. height=(fun _ -> 2.) draw on_press=say on_pointer
+        on_hover=(fun _ -> say "hovered") />
+  in
+  headless app
+    (fun t ->
+      let point what x y = Headless.point_at t what ~x ~y in
+      point Dragged 1. 1.;
+      point Pressed 3. 4.;
+      point Dragged 5. 6.;
+      point Dragged (-1.) 60.;
+      point Released 0. 0.;
+      point Dragged 1. 1.;
+      point Pressed 30. 4.;
+      point Dragged 31. 4.;
+      point Released 0. 0.;
+      point Double_pressed 2. 2.;
+      point Released 0. 0.;
+      point (Scrolled (-1.)) 7. 8.;
+      point Secondary_pressed 9. 9.;
+      point Dragged 10. 9.;
+      Alcotest.(check (list string))
+        "heard"
+        [
+          "hovered"; "pressed 3,4"; "dragged 5,6"; "dragged -1,60";
+          "released -1,60"; "hovered"; "button"; "hovered"; "pressed twice 2,2";
+          "released 2,2"; "scrolled -1 7,8"; "asked 9,9"; "hovered";
+        ]
+        (List.rev !said))
+    ()
+
+let a_canvas_keeps_a_picture () =
+  let dot colour = Picture.make ~width:1 ~height:1 (String.make 4 colour) in
+  let one = dot 'a' and two = dot 'b' in
+  let placed, place = R.create_signal ~equals:( == ) (one, 0.) in
+  let app () =
+    let draw ({ width; height; _ } : Drawing.size) =
+      let picture, left = R.get placed in
+      let at : Drawing.rect = { left; top = 0.; right = width; bottom = height } in
+      [ Drawing.pixels picture at; Drawing.pixels picture at ]
+    in
+    window <Canvas width=4. height=(fun _ -> 2.) draw />
+  in
+  headless app
+    (fun t ->
+      List.iter
+        (fun now ->
+          R.set place now;
+          Headless.settle t)
+        [ (one, 1.); (one, 2.); (two, 2.); (one, 0.) ];
+      shown t [ "canvas" ])
+    ()
+
+let a_drawing_is_a_picture () =
+  headless (fun () -> window <Label>"Here"</Label>)
+    (fun _ ->
+      let drawn =
+        Canvas.picture ~width:3. ~height:2.
+          [ Drawing.fill Document (Drawing.circle { x = 1.; y = 1. } ~radius:1.) ]
+      in
+      Alcotest.(check (pair int int))
+        "its size" (3, 2)
+        (Picture.width drawn, Picture.height drawn);
+      Alcotest.check_raises "of no size"
+        (Invalid_argument "Guitype.Canvas.picture: no size")
+        (fun () ->
+          let (_ : Picture.t) = Canvas.picture ~width:0. ~height:2. [] in
+          ()))
+    ()
+
 let a_month_turns () =
   let first = (2026, 12, 9) in
   let day, select = R.create_signal first in
@@ -828,6 +958,11 @@ let () =
           Alcotest.test_case "a popover is dismissed" `Quick a_popover_is_dismissed;
           Alcotest.test_case "a canvas gives what was pressed" `Quick
             a_canvas_gives_what_was_pressed;
+          Alcotest.test_case "a canvas says where" `Quick a_canvas_says_where;
+          Alcotest.test_case "a backdrop is pointed at" `Quick a_backdrop_is_pointed_at;
+          Alcotest.test_case "a search is chosen from" `Quick a_search_is_chosen_from;
+          Alcotest.test_case "a canvas keeps a picture" `Quick a_canvas_keeps_a_picture;
+          Alcotest.test_case "a drawing is a picture" `Quick a_drawing_is_a_picture;
           Alcotest.test_case "a text is edited" `Quick a_text_is_edited;
           Alcotest.test_case "a tool is pressed" `Quick a_tool_is_pressed;
           Alcotest.test_case "a month turns" `Quick a_month_turns;

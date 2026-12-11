@@ -60,11 +60,14 @@ type text = {
   within : float option;
   cut : cut;
   face : face;
+  angle : float;
 }
+
+type ends = Flat | Round
 
 type shape =
   | Fill of color * path
-  | Stroke of color * float * path
+  | Stroke of color * float * ends * path
   | Text of text
   | Field of { fill : color; frame : rect; focused : bool; enabled : bool }
   | Button of { frame : rect; pressed : bool; left : bool; right : bool }
@@ -76,7 +79,7 @@ type shape =
 type 'a t = Shape of shape | Area of rect * 'a
 
 val fill : color -> path -> 'a t
-val stroke : color -> width:float -> path -> 'a t
+val stroke : ?ends:ends -> color -> width:float -> path -> 'a t
 
 val field : ?focused:bool -> ?enabled:bool -> color -> rect -> 'a t
 
@@ -90,6 +93,7 @@ val text :
   ?face:face ->
   ?within:float ->
   ?cut:cut ->
+  ?angle:float ->
   color ->
   size:float ->
   point ->

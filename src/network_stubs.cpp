@@ -1,6 +1,7 @@
 #include <curl/curl.h>
 #include <stdio.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -8,6 +9,8 @@
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include "download.h"
 
 extern "C" {
 #include <caml/alloc.h>
@@ -25,6 +28,7 @@ size_t write_to_file(char* data, size_t size, size_t count, void* file) {
 std::mutex shared;
 std::map<int, std::shared_ptr<std::atomic<bool>>> downloads;
 int last_download = 0;
+std::string program = "guitype";
 
 std::vector<CURL*> idle;
 
@@ -56,6 +60,12 @@ enum Outcome { kFetched, kNotFound };
 
 }
 
+void name_downloads(std::string agent) {
+  std::replace(agent.begin(), agent.end(), ' ', '-');
+  std::lock_guard<std::mutex> guard(shared);
+  program = std::move(agent);
+}
+
 extern "C" {
 
 value gui_download_begin(value unit) {
@@ -78,9 +88,11 @@ value gui_download(value id_value, value url_value, value path_value, value time
   long timeout = Long_val(timeout_value);
   int id = Int_val(id_value);
   std::shared_ptr<std::atomic<bool>> cancelled;
+  std::string agent;
   {
     std::lock_guard<std::mutex> guard(shared);
     cancelled = downloads[id];
+    agent = program;
   }
   caml_release_runtime_system();
   static std::once_flag initialized;
@@ -96,7 +108,7 @@ value gui_download(value id_value, value url_value, value path_value, value time
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_to_file);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, file);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "guitype");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, agent.c_str());
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, stop_if_cancelled);
     curl_easy_setopt(curl, CURLOPT_XFERINFODATA, cancelled.get());

@@ -252,6 +252,20 @@ module Icon = struct
   let make ~size ~source () = component @@ fun () -> place (Ui.current ()) (once size) source
 end
 
+module Ids = Map.Make (Int)
+
+let keep_pictures ui (view : View.t) kept used =
+  Ids.iter
+    (fun id (_ : Picture.t) ->
+      if not (Ids.mem id used) then Ui.push ui (Drop_picture (view.id, id)))
+    !kept;
+  Ids.iter
+    (fun id (p : Picture.t) ->
+      if not (Ids.mem id !kept) then
+        Ui.push ui (Add_picture (view.id, id, p.width, p.height, p.pixels)))
+    used;
+  kept := used
+
 module Pixel_canvas = struct
   type box = { x : int; y : int; width : int; height : int }
 
@@ -263,7 +277,6 @@ module Pixel_canvas = struct
   type held = Alone | Shift | Command
   type pointer = Pressed of held | Moved | Released | Scrolled | Double_clicked
 
-  module Ids = Map.Make (Int)
 
   let native = function
     | Piece { picture; from; x; y } ->
@@ -324,16 +337,8 @@ module Pixel_canvas = struct
               | Fill _ | Write _ -> used)
             Ids.empty marks
         in
-        Ids.iter
-          (fun id (p : Picture.t) ->
-            if not (Ids.mem id !kept) then
-              Ui.push ui (Add_picture (view.id, id, p.width, p.height, p.pixels)))
-          used;
-        Ui.push ui (Set_pixels (view.id, List.map native marks));
-        Ids.iter
-          (fun id _ -> if not (Ids.mem id used) then Ui.push ui (Drop_picture (view.id, id)))
-          !kept;
-        kept := used);
+        keep_pictures ui view kept used;
+        Ui.push ui (Set_pixels (view.id, List.map native marks)));
     view
 end
 
@@ -555,19 +560,6 @@ module Slider = struct
     view
 end
 
-module Search_field = struct
-  let make ?(hint = fixed "") ?(size = fixed 1.) ?(border = fixed true) ~text
-      ~on_change () =
-    component @@ fun () ->
-    let ui = Ui.current () in
-    let view =
-      control ui (fun id -> Search_field_create (id, once hint, once size, once border))
-    in
-    Ui.handle ui view.id (On_change on_change);
-    R.create_effect (fun () -> Ui.push ui (Set_text (view.id, R.get text)));
-    view
-end
-
 module Palette = struct
   let make ?(margin = fixed Window_spacing) ?(top = fixed 0.2) ~shown ~on_dismiss ~children () =
     component @@ fun () ->
@@ -616,6 +608,8 @@ module Canvas = struct
     | Typed of char
     | Command of key
 
+  type pointer = Pressed | Double_pressed | Secondary_pressed | Dragged | Released | Scrolled of float
+
   let rec key : Native.canvas_key -> key = function
     | Key_left -> Left
     | Key_right -> Right
@@ -644,7 +638,7 @@ module Canvas = struct
   let same_picture (file, kept) (file', kept') = String.equal file file' && Float.equal kept kept'
 
   let paint ui (view : View.t) ?fit ~draw ?visible ?(on_press = fun _ -> ()) ?on_release
-      ?on_double_press ?on_hover ?on_key ?on_focus ?on_scroll ?tip () =
+      ?on_double_press ?on_hover ?on_pointer ?on_key ?on_focus ?on_scroll ?tip () =
     let size, set_size = R.create_signal ~equals:(Option.equal same_size) None in
     let pictures = Hashtbl.create 8 in
     let wanted = ref [] in
@@ -706,6 +700,8 @@ module Canvas = struct
         (fun (rect, value) -> if Drawing.contains rect point then Some value else None)
         !areas
     in
+    let held : Drawing.point option ref = ref None in
+    let point what (at : Drawing.point) = Option.iter (fun f -> f what at) on_pointer in
     Ui.handle ui view.id
       (On_canvas
          (function
@@ -723,19 +719,31 @@ module Canvas = struct
              match (area { x; y }, on_double_press) with
              | Some value, Some f when presses = 2 -> f value
              | Some value, _ -> on_press value
-             | None, _ -> ())
+             | None, _ ->
+                 held := Some { x; y };
+                 point (if presses = 2 then Double_pressed else Pressed) { x; y })
+         | Pressed_secondary (x, y) -> point Secondary_pressed { x; y }
          | Read (file, kept, width, height) ->
              if List.exists (same_picture (file, kept)) !wanted then (
                Hashtbl.replace pictures (file, Int.of_float kept)
                  { Drawing.file; kept; width; height };
                R.update set_read succ)
          | Seen (top, bottom) -> R.set set_part (Some (top, bottom))
+         | Moved (x, y) when Option.is_some !held ->
+             held := Some { x; y };
+             point Dragged { x; y }
          | Moved (x, y) -> Option.iter (fun f -> f (area { x; y })) on_hover
-         | Let_go -> Option.iter (fun f -> f ()) on_release
+         | Let_go ->
+             Option.iter (point Released) !held;
+             held := None;
+             Option.iter (fun f -> f ()) on_release
          | Left_it -> Option.iter (fun f -> f None) on_hover
          | Key k -> Option.iter (fun f -> f (key k)) on_key
          | Focused focused -> Option.iter (fun f -> f focused) on_focus
-         | Scrolled by -> Option.iter (fun f -> f by) on_scroll));
+         | Scrolled (x, y, by) ->
+             point (Scrolled by) { x; y };
+             Option.iter (fun f -> f by) on_scroll));
+    let kept = ref Ids.empty in
     R.create_effect (fun () ->
         Option.iter
           (fun size ->
@@ -760,6 +768,17 @@ module Canvas = struct
                   tips := said;
                   Ui.push ui (Set_tips (view.id, said))))
               tip;
+            keep_pictures ui view kept
+              (List.fold_left
+                 (fun used (part : _ Drawing.t) ->
+                   match part with
+                   | Shape (Pixels (picture, _)) -> Ids.add picture.id picture used
+                   | Shape
+                       ( Fill _ | Stroke _ | Text _ | Field _ | Button _ | Image _ | Icon _
+                       | Gradient _ )
+                   | Area _ ->
+                       used)
+                 Ids.empty drawing);
             Ui.push ui
               (Set_drawing
                  ( view.id,
@@ -782,7 +801,7 @@ module Canvas = struct
       visible
 
   let make ~width ~height ?(grows = fixed Wide) ~draw ?enabled ?visible ?on_press ?on_release
-      ?on_double_press ?on_hover ?on_key ?on_focus ?on_scroll ?tip () =
+      ?on_double_press ?on_hover ?on_pointer ?on_key ?on_focus ?on_scroll ?tip () =
     component @@ fun () ->
     let ui = Ui.current () in
     let view =
@@ -795,11 +814,47 @@ module Canvas = struct
                 scrolls = Option.is_some on_scroll;
                 wider = (match once grows with Fixed -> false | Wide | Both -> true);
                 taller = (match once grows with Fixed | Wide -> false | Both -> true);
+                points = Option.is_some on_pointer;
               } ))
     in
     bind_enabled ui view enabled;
     paint ui view ~fit:(width, height) ~draw ?visible ?on_press ?on_release ?on_double_press
-      ?on_hover ?on_key ?on_focus ?on_scroll ?tip ();
+      ?on_hover ?on_pointer ?on_key ?on_focus ?on_scroll ?tip ();
+    view
+
+  let picture ~width ~height drawing =
+    if not (width > 0. && height > 0.) then
+      invalid_arg "Guitype.Canvas.picture: no size";
+    let shapes =
+      List.filter_map
+        (fun (part : _ Drawing.t) ->
+          match part with Shape shape -> Some shape | Area _ -> None)
+        drawing
+    in
+    let width, height, pixels =
+      Eio_unix.run_in_systhread (fun () -> Toolkit.picture width height shapes)
+    in
+    Picture.make ~width ~height pixels
+end
+
+module Search_field = struct
+  let make ?(hint = fixed "") ?(size = fixed 1.) ?(border = fixed true) ~text ~on_change
+      ?on_key ?(on_press = ignore) () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let view =
+      control ui (fun id -> Search_field_create (id, once hint, once size, once border, Option.is_some on_key))
+    in
+    Ui.handle ui view.id
+      (On_query
+         ( on_change,
+           function
+           | Key key -> Option.iter (fun f -> f (Canvas.key key)) on_key
+           | Pressed _ -> on_press ()
+           | Sized _ | Pressed_secondary _ | Moved _ | Focused _ | Scrolled _ | Read _ | Seen _
+           | Left_it | Let_go ->
+               () ));
+    R.create_effect (fun () -> Ui.push ui (Set_text (view.id, R.get text)));
     view
 end
 
@@ -1495,11 +1550,18 @@ module Column = struct
 end
 
 module Backdrop = struct
-  let make ~draw ~children () =
+  let make ~draw ?on_press ?on_pointer ?on_key ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let view = control ui (fun id -> Backdrop_create id) in
-    Canvas.paint ui view ~draw ();
+    let keys = Option.is_some on_key in
+    let points = Option.is_some on_press || Option.is_some on_pointer in
+    let view =
+      control ui (fun id ->
+          Backdrop_create
+            ( id,
+              { keys; hovers = false; scrolls = false; wider = true; taller = true; points } ))
+    in
+    Canvas.paint ui view ~draw ?on_press ?on_pointer ?on_key ();
     Ui.push ui (Insert (view.id, 0, (one ui children : View.t).id));
     view
 end

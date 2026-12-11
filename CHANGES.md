@@ -1,5 +1,21 @@
 # Changes
 
+## 0.4.0 (2026-12-11)
+
+- `Backdrop` takes `on_press`, `on_pointer` and `on_key`, as `Canvas` does.
+- `Search_field` takes `on_key`, for the arrow keys and Enter, and `on_press`.
+- `Drawing.stroke` takes its `ends`, flat or round. Breaking: a
+  `Drawing.Stroke` has them too.
+- `Canvas` takes `on_pointer`, which says where it is pressed outside its areas,
+  dragged and scrolled, with the keyboard elsewhere too.
+- `Canvas.picture` draws shapes into a `Picture`, off screen.
+- `Drawing.text` takes an `angle`, in radians clockwise. Breaking: a
+  `Drawing.text` record has it too.
+- `Canvas.on_pointer` tells a press of the other button, as
+  `Secondary_pressed`.
+- Haiku: a `Canvas` is sent a picture once, however often it draws it.
+- Haiku: a `Download` names its program and version to the server.
+
 ## 0.3.2 (2026-12-11)
 
 - Haiku: a `Sidebar`, and a `Scroll` with neither border nor document, shows
