@@ -1,5 +1,5 @@
 (executables
- (names counter todos files shelf)
+ (names counter todos files)
  (libraries guitype eio eio_main mtime)
  (preprocess
   (pps ppx_guitype)))

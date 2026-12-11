@@ -14,6 +14,7 @@ type node = {
   mutable drawn : Drawing.text list;
   mutable read : (string * float) list;
   mutable size : float * float;
+  mutable frame : string;
   keys : Native.id;
 }
 
@@ -39,6 +40,7 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1) kind =
     drops = -1;
     drawn = [];
     size = (0., 0.);
+    frame = "";
     read = [];
     keys;
   }
@@ -63,6 +65,25 @@ let side_line : Native.side_line -> string = function
   | Side_entry (_, _, text) -> text
 
 
+
+let length name least most =
+  let ems = Printf.sprintf "%s %s%g" name in
+  if most = Float.infinity then [ name ^ " fill" ]
+  else
+    match (least >= 0., most >= 0.) with
+    | false, false -> []
+    | true, true when Float.equal least most -> [ ems "" least ]
+    | true, true -> [ Printf.sprintf "%s %g to %g" name least most ]
+    | true, false -> [ ems "at least " least ]
+    | false, true -> [ ems "at most " most ]
+
+let aligned names (align : Native.align) =
+  let start, middle, finish = names in
+  match align with
+  | Unaligned -> []
+  | Start -> [ start ]
+  | Middle -> [ middle ]
+  | Finish -> [ finish ]
 
 let apply t (op : Native.op) =
   let add id n = t.nodes <- Ids.add id n t.nodes in
@@ -100,7 +121,7 @@ let apply t (op : Native.op) =
            | Title -> "title"
            | Plain | Bold | Fixed -> "label"))
   | Button_create (id, text) -> add id (node ~text "button")
-  | Text_field_create (id, label, _) ->
+  | Text_field_create (id, label) ->
       add id (node "field");
       on id (fun n -> n.note <- label)
   | Group_create (id, vertical, _) ->
@@ -109,23 +130,22 @@ let apply t (op : Native.op) =
   | Checkbox_create (id, text) -> add id (node ~text "checkbox")
   | Set_checked (id, checked) -> on id (fun n -> n.checked <- checked)
   | Set_enabled (id, enabled) -> on id (fun n -> n.enabled <- enabled)
-  | Scroll_create (id, _, _, _) -> add id (node "scroll")
+  | Scroll_create (id, _, _, _, _) -> add id (node "scroll")
   | Item_create (id, _) -> add id (node "tile")
   | Pages_create id -> add id (node "pages")
   | Set_page (id, index) | Set_selected (id, index) ->
       on id (fun n -> n.selected <- index)
-  | Slider_create (id, _, _, _, _) -> add id (node "slider")
+  | Slider_create (id, _, _, _) -> add id (node "slider")
   | Progress_create id -> add id (node "progress")
-  | Set_tip (id, tip) -> on id (fun n -> n.note <- tip)
   | Set_value (id, value) ->
       on id (fun n -> n.text <- Printf.sprintf "%g" value)
   | Paragraph_create id -> add id (node "paragraph")
   | Glue_create id -> add id (node "glue")
-  | Grid_create (id, _) -> add id (node "grid")
+  | Grid_create (id, _, _) -> add id (node "grid")
   | Icon_create (id, _) -> add id (node "icon")
   | Set_icon (id, _, source) -> on id (fun n -> n.text <- source)
   | Tabs_create id -> add id (node "tabs")
-  | Add_tab (id, title, child) ->
+  | Add_tab (id, title, child, _) ->
       on id (fun n -> n.lines <- n.lines @ [ title ]);
       append id child
   | Toolbar_create id -> add id (node "toolbar")
@@ -140,7 +160,8 @@ let apply t (op : Native.op) =
   | Accept_drops (id, drops) -> on id (fun n -> n.drops <- drops)
   | Focus _ | Set_margin _ | Make_default _ | Query_open _ ->
       ()
-  | List_create id -> add id (node "sidebar")
+  | List_create (id, field) ->
+      add id (node (if field then "list" else "sidebar"))
   | Set_items (id, items) ->
       on id (fun n -> n.lines <- List.map side_line items)
   | Separator_create (id, text) -> add id (node ~text "separator")
@@ -175,12 +196,10 @@ let apply t (op : Native.op) =
   | Panel_show (id, _, text, _) | Save_panel_show (id, text, _, _) ->
       add id (node ~text "panel")
   | Menu_ask (id, lines) -> add id (node ~lines "asked menu")
-  | Palette_create (id, _, _, _, query, _, _) ->
-      add id (node ~shown:false "palette");
-      add query (node "query");
-      append id query
+  | Palette_create (id, _, _) -> add id (node ~shown:false "palette")
+  | Search_field_create (id, _, _, _) -> add id (node "query")
   | Palette_show (id, shown) -> on id (fun n -> n.shown <- shown)
-  | Popover_create id -> add id (node ~shown:false "popover")
+  | Popover_create (id, _) -> add id (node ~shown:false "popover")
   | Popover_show (id, _, _, _, _) -> on id (fun n -> n.shown <- true)
   | Popover_dismiss id -> on id (fun n -> n.shown <- false)
   | Canvas_scroll _ | Window_full_screen _ -> ()
@@ -216,7 +235,7 @@ let apply t (op : Native.op) =
             String.concat " "
               (List.map (fun (text : Drawing.text) -> text.text) n.drawn))
   | Form_create id -> add id (node "form")
-  | Form_add (id, label, field) ->
+  | Form_add (id, label, field, _) ->
       append id label;
       append id field
   | Choice_create id -> add id (node "choice")
@@ -226,9 +245,21 @@ let apply t (op : Native.op) =
   | Pixel_canvas_create id -> add id (node "pixels")
   | Set_pixel_canvas (id, width, height, _) ->
       on id (fun n -> n.note <- Printf.sprintf "%d by %d" width height)
-  | Text_area_create id -> add id (node "text area")
+  | Text_area_create (id, _) -> add id (node "text area")
   | Set_text_area (id, _, text, _, _) -> on id (fun n -> n.text <- text)
-  | Set_spans _ | Text_command _ | Set_tips _ -> ()
+  | Set_tips (id, tips) ->
+      on id (fun n ->
+          n.note <- (match tips with [ (_, tip) ] -> tip | [] | _ :: _ -> ""))
+  | Set_frame (id, least_width, most_width, least_height, most_height, across, down)
+    ->
+      on id (fun n ->
+          n.frame <-
+            String.concat ", "
+              (length "width" least_width most_width
+              @ length "height" least_height most_height
+              @ aligned ("left", "center", "right") across
+              @ aligned ("top", "middle", "bottom") down))
+  | Set_spans _ | Text_command _ -> ()
   | Set_place _ | Add_picture _ | Drop_picture _ | Set_pixels _ -> ()
   | Set_rows (id, rows) ->
       on id (fun n -> n.lines <- List.map (String.concat " | ") rows)
@@ -271,7 +302,8 @@ let rec lines_of t ~indent id =
              else [ "\"" ^ n.text ^ "\"" ])
           @ (if is "checkbox" then [ (if n.checked then "on" else "off") ]
              else [])
-          @ if n.enabled then [] else [ "disabled" ]
+          @ (if n.enabled then [] else [ "disabled" ])
+          @ if String.equal n.frame "" then [] else [ "[" ^ n.frame ^ "]" ]
         in
         ((indent ^ String.concat " " parts) :: List.mapi list_line n.lines)
         @ held

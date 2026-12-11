@@ -2,7 +2,15 @@ type id = int
 
 type font = Plain | Bold | Fixed | Heading | Title
 type alignment = Left | Center | Right
-type spacing = Default | Small | Half_item | No_spacing
+type spacing =
+  | Default
+  | Small
+  | Half_item
+  | No_spacing
+  | Window_spacing
+  | Ems of float
+
+type align = Unaligned | Start | Middle | Finish
 
 type alert = Info | Idea | Warning | Stop
 
@@ -64,13 +72,13 @@ type mark =
   | Write of int * int * int * int * bool * string
 
 type op =
-  | Window_create of id * bool * bool
+  | Window_create of id * spacing * bool
   | Window_set_title of id * string
   | Window_show of id * float * float
   | Window_destroy of id
   | Label_create of id * font * alignment * bool * bool
   | Button_create of id * string
-  | Text_field_create of id * string * float
+  | Text_field_create of id * string
   | Group_create of id * bool * spacing
   | Set_text of id * string
   | Insert of id * int * id
@@ -78,7 +86,7 @@ type op =
   | Checkbox_create of id * string
   | Set_checked of id * bool
   | Set_enabled of id * bool
-  | Scroll_create of id * bool * bool * bool
+  | Scroll_create of id * bool * spacing * bool * bool
   | Item_create of id * bool
   | Pages_create of id
   | Set_page of id * int
@@ -86,17 +94,17 @@ type op =
   | Set_value of id * float
   | Paragraph_create of id
   | Glue_create of id
-  | Grid_create of id * float
+  | Grid_create of id * float * spacing
   | Icon_create of id * float
   | Set_icon of id * icon_kind * string
   | Tabs_create of id
-  | Add_tab of id * string * id
+  | Add_tab of id * string * id * spacing
   | Toolbar_create of id
   | Tool_button_create of id * arrow
   | Set_toolbar of id * id
   | Add_shortcut of id * shortcut * id
   | Focus of id
-  | List_create of id
+  | List_create of id * bool
   | Set_items of id * side_line list
   | Set_selected of id * int
   | Separator_create of id * string
@@ -113,12 +121,12 @@ type op =
   | Alert_show of id * alert * string * string list
   | Panel_show of id * bool * string * string
   | Accept_drops of id * id
-  | Set_margin of id
-  | Palette_create of id * float * float * float * id * id * string
+  | Set_margin of id * spacing
+  | Palette_create of id * spacing * float
   | Palette_show of id * bool
   | Query_open of id * string list * string * int
   | Query_close of id
-  | Popover_create of id
+  | Popover_create of id * spacing
   | Popover_show of id * float * float * float * float
   | Popover_dismiss of id
   | Canvas_create of id * canvas
@@ -128,7 +136,7 @@ type op =
   | Set_drawing of id * Drawing.shape list
   | Make_default of id
   | Form_create of id
-  | Form_add of id * id * id
+  | Form_add of id * id * id * bool
   | Choice_create of id
   | Set_choices of id * string list
   | Table_create of id * (string * float) list
@@ -141,16 +149,17 @@ type op =
   | Add_picture of id * int * int * int * string
   | Drop_picture of id * int
   | Set_pixels of id * mark list
-  | Slider_create of id * bool * int * float * float
+  | Slider_create of id * bool * int * float
   | Save_panel_show of id * string * string * string
   | Menu_ask of id * string list
   | Window_full_screen of id * bool
-  | Set_tip of id * string
-  | Text_area_create of id
+  | Text_area_create of id * bool
   | Set_text_area of id * int * string * int * int
   | Set_spans of id * int * span list
   | Text_command of id * text_command
   | Set_tips of id * (Drawing.rect * string) list
+  | Set_frame of id * float * float * float * float * align * align
+  | Search_field_create of id * string * float * bool
 
 let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 
@@ -159,21 +168,21 @@ let describe = function
   | Window_set_title (id, title) -> Some (Printf.sprintf "%d title %S" id title)
   | Label_create (id, _, _, _, _) -> Some (Printf.sprintf "%d label" id)
   | Button_create (id, _) -> Some (Printf.sprintf "%d button" id)
-  | Text_field_create (id, label, _) -> Some (Printf.sprintf "%d text field %S" id label)
+  | Text_field_create (id, label) -> Some (Printf.sprintf "%d text field %S" id label)
   | Group_create (id, _, _) -> Some (Printf.sprintf "%d group" id)
   | Checkbox_create (id, label) -> Some (Printf.sprintf "%d checkbox %S" id label)
-  | Scroll_create (id, _, _, _) -> Some (Printf.sprintf "%d scroll" id)
+  | Scroll_create (id, _, _, _, _) -> Some (Printf.sprintf "%d scroll" id)
   | Item_create (id, _) -> Some (Printf.sprintf "%d item" id)
   | Pages_create id -> Some (Printf.sprintf "%d pages" id)
-  | Slider_create (id, _, _, _, _) -> Some (Printf.sprintf "%d slider" id)
+  | Slider_create (id, _, _, _) -> Some (Printf.sprintf "%d slider" id)
   | Progress_create id -> Some (Printf.sprintf "%d progress" id)
   | Paragraph_create id -> Some (Printf.sprintf "%d paragraph" id)
   | Glue_create id -> Some (Printf.sprintf "%d glue" id)
-  | Grid_create (id, _) -> Some (Printf.sprintf "%d grid" id)
+  | Grid_create (id, _, _) -> Some (Printf.sprintf "%d grid" id)
   | Icon_create (id, _) -> Some (Printf.sprintf "%d icon" id)
   | Set_icon (id, _, source) -> Some (Printf.sprintf "%d icon %S" id source)
   | Tabs_create id -> Some (Printf.sprintf "%d tabs" id)
-  | Add_tab (id, label, child) -> Some (Printf.sprintf "%d tab %S %d" id label child)
+  | Add_tab (id, label, child, _) -> Some (Printf.sprintf "%d tab %S %d" id label child)
   | Toolbar_create id -> Some (Printf.sprintf "%d toolbar" id)
   | Tool_button_create (id, arrow) -> Some (Printf.sprintf "%d tool button %s" id (arrow_name arrow))
   | Add_shortcut (_, shortcut, id) ->
@@ -186,7 +195,7 @@ let describe = function
       in
       let name = match shortcut with Escape -> "Escape" | Command k -> Wording.command (key k) in
       Some (Printf.sprintf "%d shortcut %s" id name)
-  | List_create id -> Some (Printf.sprintf "%d list" id)
+  | List_create (id, _) -> Some (Printf.sprintf "%d list" id)
   | Set_items (id, items) ->
       Some
         (Printf.sprintf "%d items %s" id
@@ -213,11 +222,12 @@ let describe = function
   | Save_panel_show (id, title, _, _) -> Some (Printf.sprintf "%d save panel %S" id title)
   | Menu_ask (id, items) -> Some (Printf.sprintf "%d menu %s" id (String.concat ", " items))
   | Accept_drops (_, id) -> Some (Printf.sprintf "%d drops" id)
-  | Palette_create (id, _, _, _, query, _, _) -> Some (Printf.sprintf "%d palette, %d query" id query)
+  | Palette_create (id, _, _) -> Some (Printf.sprintf "%d palette" id)
+  | Search_field_create (id, _, _, _) -> Some (Printf.sprintf "%d query" id)
   | Palette_show (id, shown) -> Some (Printf.sprintf "%d palette %s" id (if shown then "shown" else "dismissed"))
   | Query_open (id, _, predicate, _) -> Some (Printf.sprintf "%d query %S" id predicate)
   | Query_close id -> Some (Printf.sprintf "%d query closed" id)
-  | Popover_create id -> Some (Printf.sprintf "%d popover" id)
+  | Popover_create (id, _) -> Some (Printf.sprintf "%d popover" id)
   | Popover_show (id, left, top, _, _) ->
       Some (Printf.sprintf "%d popover shown at %g, %g" id left top)
   | Popover_dismiss id -> Some (Printf.sprintf "%d popover dismissed" id)
@@ -246,13 +256,12 @@ let describe = function
   | Pixel_canvas_create id -> Some (Printf.sprintf "%d pixels" id)
   | Set_pixel_canvas _ | Set_place _ | Add_picture _ | Drop_picture _ | Set_pixels _ -> None
   | Add_menu_item _ | Add_menu _ | Add_program_item _ | Dialog_dismiss _ -> None
-  | Text_area_create id -> Some (Printf.sprintf "%d text area" id)
+  | Text_area_create (id, _) -> Some (Printf.sprintf "%d text area" id)
   | Set_text_area (id, _, _, from, upto) ->
       Some (Printf.sprintf "%d text set, %d to %d selected" id from upto)
   | Set_spans _ | Text_command _ | Set_tips _ -> None
-  | Window_full_screen _ | Set_toolbar _ | Focus _ | Make_default _ | Set_selected _ | Set_margin _ -> None
+  | Window_full_screen _ | Set_toolbar _ | Focus _ | Make_default _ | Set_selected _ | Set_margin _ | Set_frame _ -> None
   | Set_text (id, text) -> Some (Printf.sprintf "%d text %S" id text)
-  | Set_tip (id, text) -> Some (Printf.sprintf "%d tip %S" id text)
   | Set_page (id, page) -> Some (Printf.sprintf "%d page %d" id page)
   | Set_value (id, value) -> Some (Printf.sprintf "%d value %.2f" id value)
   | Window_show _ | Window_destroy _ | Insert _ | Remove _ | Set_checked _

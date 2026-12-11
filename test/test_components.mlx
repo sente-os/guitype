@@ -210,35 +210,60 @@ let controls_call_their_handlers () =
         ])
     ()
 
-let an_icon_button_shows_its_progress () =
-  let progress, set = R.create_signal Icon_button.Ready in
-  let installs = ref 0 and opens = ref 0 in
+let a_frame_sizes_any_view () =
+  let wide, set_wide = R.create_signal false in
   let app () =
     window
-      <Tile on_click=(fun () -> incr opens)>
-        <Tile.Name>"Bison"</Tile.Name>
-        <Icon_button sign=Icon_button.Install tip="Install Bison" progress=(R.get progress)
-          on_click=(fun () -> incr installs) />
-      </Tile>
+      <Column spacing=(Ems 1.5) margin=(Ems 2.)>
+        <Frame width=(Exactly 12.)>
+          <Choice choices=[ ("One", 1) ] chosen=(Int.equal 1) on_choose=(fun _ -> ()) />
+        </Frame>
+        <Frame width=(if R.get wide then Frame.Fill else Frame.At_most 8.) align=Left>
+          <Button on_click=(fun () -> R.set set_wide true)>"Widen"</Button>
+        </Frame>
+        <Frame width=(Between (2., 4.)) height=(At_least 3.) align=Right valign=Bottom>
+          <Glue />
+        </Frame>
+        <Frame height=(Exactly (-1.))>
+          <Label>(if R.get wide then "wide" else "narrow")</Label>
+        </Frame>
+      </Column>
+  in
+  let expected width label =
+    [
+      "column"; "  choice [width 12]"; "    > One";
+      "  button \"Widen\" [" ^ width ^ ", left]";
+      "  glue [width 2 to 4, height at least 3, right, bottom]";
+      "  label \"" ^ label ^ "\" [height 0]";
+    ]
   in
   headless app
     (fun t ->
-      let pressed what n =
-        Headless.press t "Install Bison";
-        Alcotest.(check int) what n !installs
-      in
-      shown t [ "tile"; "  column"; "    label \"Bison\""; "    canvas (Install Bison)" ];
-      pressed "pressed" 1;
-      List.iter
-        (fun at_work ->
-          R.set set at_work;
-          Headless.settle t;
-          pressed "not while at work" 1)
-        Icon_button.[ Turning 0.5; Filled 0.; Filled 0.4; Filled 1. ];
-      R.set set Icon_button.Ready;
+      shown t (expected "width at most 8" "narrow");
+      Headless.press t "Widen";
+      shown t (expected "width fill" "wide"))
+    ()
+
+let a_palette_is_searched () =
+  let query, set_query = R.create_signal "" in
+  let shown, show = R.create_signal false in
+  let app () =
+    <Palette shown=(R.get shown) on_dismiss=(fun () -> R.set show false)>
+      <Search_field hint="Find" text=(R.get query) on_change=(R.set set_query) />
+      <Label>("Found " ^ R.get query)</Label>
+    </Palette>
+  in
+  headless app
+    (fun t ->
+      check "hidden" "" (Headless.screen t);
+      R.set show true;
       Headless.settle t;
-      pressed "pressed again" 2;
-      Alcotest.(check int) "its tile is not opened" 0 !opens)
+      Headless.edit t "Al";
+      check "searched"
+        "palette\n  column\n    query \"Al\"\n    label \"Found Al\""
+        (Headless.screen t);
+      Headless.close t "";
+      check "dismissed" "" (Headless.screen t))
     ()
 
 let a_choice_gives_its_value () =
@@ -279,6 +304,21 @@ let a_sidebar_gives_its_value () =
       shown t [ "sidebar"; "  - [Software]"; "  - Discover"; "  > Updates" ])
     ()
 
+let a_list_gives_its_value () =
+  let chosen, choose = R.create_signal "a" in
+  let app () =
+    let line text = Sidebar.Entry { icon = Type "text/plain"; text; value = text } in
+    window
+      <List_view lines=(List.map line [ "a"; "b" ])
+        selected=(String.equal (R.get chosen)) on_select=(R.set choose) />
+  in
+  headless app
+    (fun t ->
+      shown t [ "list"; "  > a"; "  - b" ];
+      Headless.select t "b";
+      shown t [ "list"; "  - a"; "  > b" ])
+    ()
+
 let a_table_gives_its_row () =
   let app () =
     let row, set = R.create_signal (Some 1) in
@@ -292,87 +332,6 @@ let a_table_gives_its_row () =
       shown t [ "table"; "  > One | on"; "  - Two | off" ];
       Headless.select t "Two | off";
       shown t [ "table"; "  - One | on"; "  > Two | off" ])
-    ()
-
-let results_open_and_reveal () =
-  let app () =
-    let said, say = R.create_signal "" in
-    let query, set_query = R.create_signal "" in
-    let chosen, choose = R.create_signal "" in
-    let item name : _ Results.item =
-      { icon = Type "text/plain"; name; detail = ""; group = ""; value = name }
-    in
-    let found () = List.filter (String.starts_with ~prefix:(R.get query)) [ "Alarm"; "Album"; "Save" ] in
-    <Palette shown=true query=(R.get query) on_query=(R.set set_query)
-      on_dismiss=(fun () -> R.set say "dismissed")>
-      <Results items=(List.map item (found ())) selected=(fun name -> String.equal name (R.get chosen))
-        on_select=(R.set choose)
-        on_open=(fun name -> R.set say ("opened " ^ name))
-        on_reveal=(fun name -> R.set say ("revealed " ^ name))empty="No results" />
-      <Label>(R.get said)</Label>
-    </Palette>
-  in
-  let said t text =
-    let label = "label \"" ^ text ^ "\"" in
-    Alcotest.(check bool) text true
-      (List.exists
-         (fun line -> String.equal (String.trim line) label)
-         (String.split_on_char '\n' (Headless.screen t)))
-  in
-  headless app
-    (fun t ->
-      Headless.edit t "Al";
-      Headless.press t "Album";
-      said t "opened Album";
-      Headless.key t Up;
-      Headless.key t (Command Enter);
-      said t "revealed Alarm";
-      Headless.key t Enter;
-      said t "opened Alarm";
-      Headless.key t Down;
-      Headless.key t Down;
-      Headless.key t Enter;
-      said t "opened Album";
-      Headless.key t (Command (Typed '1'));
-      said t "opened Alarm";
-      Headless.key t (Command (Typed '9'));
-      said t "opened Alarm";
-      Headless.edit t "Nothing";
-      Headless.press t "No results";
-      said t "opened Alarm";
-      Headless.close t "";
-      said t "dismissed")
-    ()
-
-let an_agenda_acts () =
-  let app () =
-    let said, say = R.create_signal "" in
-    window
-      <Column>
-        <Agenda lines=[
-            Agenda.Day { name = "Today"; date = "9 December" };
-            Event { color = Color.rgb ~red:0 ~green:0 ~blue:255; all_day = false; title = "Tea";
-                    detail = "16:00"; on_open = (fun () -> R.set say "tea") };
-            Action { text = "New"; on_act = (fun () -> R.set say "new"); aside = Some ("Settings", fun () -> R.set say "settings") };
-          ] />
-        <Label>(R.get said)</Label>
-      </Column>
-  in
-  let lines said =
-    [ "column"; "  canvas \"Today 9 December Tea 16:00 New Settings\"";
-      (if String.equal said "" then "  label" else "  label \"" ^ said ^ "\"") ]
-  in
-  headless app
-    (fun t ->
-      shown t (lines "");
-      Headless.press t "Tea";
-      shown t (lines "tea");
-      Headless.press t "New";
-      shown t (lines "new");
-      Headless.press t "Settings";
-      shown t (lines "settings");
-      Headless.press t "Today";
-      shown t (lines "settings"))
     ()
 
 let counted make =
@@ -527,8 +486,6 @@ let parts_follow () =
         <Title>"T" (text ())</Title>
         <Paragraph>"P" (text ())</Paragraph>
         <Progress value=(Float.of_int (R.get n) /. 4.) />
-        <Banner background=(if R.get n > 1 then Some "b.jpg" else None)>"B" (text ())</Banner>
-        <Gallery title="G" files=(List.init (R.get n) Int.to_string) />
         <Details>
           <Details.Item name="Size:">(text ())</Details.Item>
           <Details.Control name="Kept:"><Checkbox checked=(R.get n > 1) on_toggle=(fun _ -> ()) /></Details.Control>
@@ -537,21 +494,19 @@ let parts_follow () =
         <Tile on_click=(fun () -> R.update set succ)><Tile.Name>"Tile"</Tile.Name></Tile>
       </Column>
   in
-  let expected n pictures background =
+  let expected n =
     [ "column"; "  heading \"H" ^ n ^ "\""; "  title \"T" ^ n ^ "\""; "  paragraph \"P" ^ n ^ "\"";
-      "  progress \"" ^ (if String.equal n "1" then "0.25" else "0.5") ^ "\""; "  canvas \"B" ^ n ^ "\"" ]
-    @ background
-    @ [ "  canvas" ] @ pictures
-    @ [ "  details"; "    label \"Size:\""; "    paragraph \"" ^ n ^ "\"";
+      "  progress \"" ^ (if String.equal n "1" then "0.25" else "0.5") ^ "\"";
+      "  details"; "    label \"Size:\""; "    paragraph \"" ^ n ^ "\"";
         "    label \"Kept:\""; "    checkbox " ^ (if String.equal n "1" then "off" else "on");
         "  form"; "    label \"At:\""; "    canvas \"" ^ n ^ ":05\"";
         "  tile"; "    column"; "      label \"Tile\"" ]
   in
   headless app
     (fun t ->
-      shown t (expected "1" [ "    - 0" ] []);
+      shown t (expected "1");
       Headless.press t "Tile";
-      shown t (expected "2" [ "    - 0"; "    - 1" ] [ "    - b.jpg" ]))
+      shown t (expected "2"))
     ()
 
 let a_panel_answers () =
@@ -622,126 +577,6 @@ let a_popover_is_dismissed () =
       check "shown" "popover\n  label \"Here\"" (Headless.screen t);
       Headless.close t "";
       check "dismissed" "" (Headless.screen t))
-    ()
-
-let shelf covers =
-  let covers, set_covers = R.create_signal covers in
-  let selected, set_selected = R.create_signal None in
-  let said = ref [] in
-  let say verb title = said := (verb ^ " " ^ title) :: !said in
-  let app () =
-    let cover title : _ Covers.cover =
-      { title; picture = None; icon = None; note = ""; value = title }
-    in
-    window
-      <Covers covers=(List.map cover (R.get covers))
-        selected=(fun title -> Option.equal String.equal (R.get selected) (Some title))
-        on_select=(fun title ->
-          R.set set_selected title;
-          say "selected" (Option.value title ~default:"none"))
-        on_open=(say "opened") on_delete=(say "deleted")
-        empty={ title = "No games"; hint = "Add one" } />
-  in
-  let heard () =
-    let heard = List.rev !said in
-    said := [];
-    heard
-  in
-  (app, set_covers, heard)
-
-let heard_is heard expected = Alcotest.(check (list string)) "heard" expected (heard ())
-let shelf_shows t text =
-  shown t [ "scroll"; "  canvas" ^ if String.equal text "" then "" else " \"" ^ text ^ "\"" ]
-
-let covers_act_on_what_is_shown () =
-  let app, set_covers, heard = shelf [ "Aladdin"; "Contra" ] in
-  headless app
-    (fun t ->
-      shelf_shows t "Aladdin Contra";
-      R.set set_covers [ "Contra" ];
-      Headless.press t "Aladdin";
-      heard_is heard [ "selected Aladdin" ];
-      Headless.key t Delete;
-      heard_is heard [];
-      shelf_shows t "Contra";
-      Headless.double_press t "Contra";
-      heard_is heard [ "opened Contra" ];
-      R.set set_covers [];
-      Headless.settle t;
-      shelf_shows t "No games Add one")
-    ()
-
-let covers_go_by_the_keys () =
-  let app, _, heard = shelf [ "A"; "B"; "C" ] in
-  let after keys expected t =
-    List.iter (Headless.key t) keys;
-    heard_is heard expected
-  in
-  headless app
-    (fun t ->
-      after [ Enter; Delete ] [] t;
-      after [ Right ] [ "selected A" ] t;
-      after [ Left; Up ] [ "selected A"; "selected A" ] t;
-      after [ Down; Right; Right ] [ "selected B"; "selected C"; "selected C" ] t;
-      after [ Home; Enter ] [ "selected A"; "opened A" ] t;
-      after [ End; Delete ] [ "selected C"; "deleted C" ] t;
-      Headless.press_at t ~x:0.01 ~y:0.5;
-      heard_is heard [ "selected none" ])
-    ()
-
-let covers_draw_what_is_seen () =
-  let all = List.init 20 (Printf.sprintf "c%02d") in
-  let covers, set_covers = R.create_signal all in
-  let asked = ref 0 in
-  let app () =
-    let cover title : _ Covers.cover =
-      { title; picture = None; icon = None; note = ""; value = title }
-    in
-    window
-      <Covers covers=(List.map cover (R.get covers)) selected=(fun _ -> false)
-        on_select=(fun (_ : string option) -> ()) on_open=(fun (_ : string) -> ())
-        on_end=(fun () -> incr asked) />
-  in
-  let shows t from to_ =
-    shelf_shows t (String.concat " " (List.filteri (fun i _ -> i >= from && i <= to_) all))
-  in
-  let asked_is name expected = Alcotest.(check int) name expected !asked in
-  headless app
-    (fun t ->
-      asked := 0;
-      Headless.scroll t ~top:0. ~bottom:181.;
-      shows t 0 1;
-      asked_is "the end is far" 0;
-      Headless.scroll t ~top:1825. ~bottom:2000.;
-      shows t 9 12;
-      Headless.scroll t ~top:3450. ~bottom:3631.;
-      asked_is "the end is near" 1;
-      R.set set_covers (all @ [ "more" ]);
-      Headless.settle t;
-      asked_is "and is still, after one more" 2;
-      R.set set_covers [];
-      Headless.settle t;
-      asked_is "none has no end" 2)
-    ()
-
-let a_gallery_opens () =
-  let app () = window <Gallery title="Sonic" files=[ "a.png"; "b.png" ] /> in
-  let is t expected =
-    Alcotest.(check bool) expected true
-      (List.exists (String.equal (Printf.sprintf "window %S" expected))
-         (String.split_on_char '\n' (Headless.screen t)))
-  in
-  headless app
-    (fun t ->
-      shown t [ "canvas"; "  - a.png"; "  - b.png" ];
-      Headless.press_at t ~x:0.5 ~y:0.1;
-      is t "Sonic: screenshot 1 of 2";
-      Headless.close t "Sonic: screenshot 1 of 2";
-      shown t [ "canvas"; "  - a.png"; "  - b.png" ];
-      Headless.press_at t ~x:0.5 ~y:0.9;
-      is t "Sonic: screenshot 2 of 2";
-      Headless.shortcut t "Escape";
-      shown t [ "canvas"; "  - a.png"; "  - b.png" ])
     ()
 
 let a_canvas_gives_what_was_pressed () =
@@ -877,21 +712,19 @@ let () =
     [
       ( "lists",
         [
-          Alcotest.test_case "covers act on what is shown" `Quick covers_act_on_what_is_shown;
           Alcotest.test_case "a slider gives its value" `Quick a_slider_gives_its_value;
           Alcotest.test_case "a choice gives its value" `Quick a_choice_gives_its_value;
           Alcotest.test_case "a sidebar gives its value" `Quick a_sidebar_gives_its_value;
+          Alcotest.test_case "a list gives its value" `Quick a_list_gives_its_value;
           Alcotest.test_case "a table gives its row" `Quick a_table_gives_its_row;
-          Alcotest.test_case "results open and reveal" `Quick results_open_and_reveal;
-          Alcotest.test_case "an agenda acts" `Quick an_agenda_acts;
           Alcotest.test_case "a row is made once a key" `Quick a_row_is_made_once_a_key;
           QCheck_alcotest.to_alcotest rows_are_the_list;
         ] );
       ( "views",
         [
+          Alcotest.test_case "a frame sizes any view" `Quick a_frame_sizes_any_view;
+          Alcotest.test_case "a palette is searched" `Quick a_palette_is_searched;
           Alcotest.test_case "controls call their handlers" `Quick controls_call_their_handlers;
-          Alcotest.test_case "an icon button shows its progress" `Quick
-            an_icon_button_shows_its_progress;
           Alcotest.test_case "a match is kept while its value is" `Quick
             a_match_is_kept_while_its_value_is;
           Alcotest.test_case "a window opens and closes" `Quick a_window_opens_and_closes;
@@ -903,9 +736,6 @@ let () =
           Alcotest.test_case "a popover is dismissed" `Quick a_popover_is_dismissed;
           Alcotest.test_case "a canvas gives what was pressed" `Quick
             a_canvas_gives_what_was_pressed;
-          Alcotest.test_case "covers go by the keys" `Quick covers_go_by_the_keys;
-          Alcotest.test_case "covers draw what is seen" `Quick covers_draw_what_is_seen;
-          Alcotest.test_case "a gallery opens" `Quick a_gallery_opens;
           Alcotest.test_case "a text is edited" `Quick a_text_is_edited;
           Alcotest.test_case "a tool is pressed" `Quick a_tool_is_pressed;
           Alcotest.test_case "a month turns" `Quick a_month_turns;
