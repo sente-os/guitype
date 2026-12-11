@@ -547,7 +547,7 @@ module Slider = struct
 end
 
 module Palette = struct
-  let make ?(width = fixed 40.) ?(hint = fixed "") ?icon ~shown ~query ~on_query ~on_dismiss ~children () =
+  let make ?(width = fixed 44.) ?(hint = fixed "") ?icon ~shown ~query ~on_query ~on_dismiss ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
     let id = Ui.fresh ui and query_id = Ui.fresh ui in
@@ -2092,18 +2092,20 @@ module Results = struct
 
   let gap em = Float.round (em /. 2.)
   let line size = Float.ceil (size *. 1.36)
+  let grid length = Float.round (length /. 4.) *. 4.
   let icon_size em = Float.round (em *. 8. /. 3.)
   let name_size em = em *. 1.35
 
   let middle = 0.71
 
   let row_height em = function
-    | Heading _ -> line (em *. 0.85) +. (gap em *. 2.)
+    | Heading _ -> grid (line (em *. 0.85) +. (gap em *. 2.))
     | Item (_, { detail; _ }) ->
         let lines = line (name_size em) +. if String.equal detail "" then 0. else line em in
-        Float.max (icon_size em) lines +. Float.round (gap em *. 1.5)
+        grid (Float.max (icon_size em) lines +. Float.round (gap em *. 1.5))
 
-  let keys_height em = line em +. (gap em *. 2.)
+  let keys_height em = grid (line em +. (gap em *. 2.)) -. 1.
+  let keys_middle em height = (height +. grid (em *. 2. /. 3.)) /. 2.
   let height rows em = List.fold_left (fun h row -> h +. row_height em row) 0. rows
 
   let reach ~selected rows em =
@@ -2164,7 +2166,7 @@ module Results = struct
     let has_detail = not (String.equal item.detail "") in
     let first = center -. ((line name +. if has_detail then line em else 0.) /. 2.) in
     let ring : Drawing.rect =
-      let aside = gap /. 2. and above = gap /. 4. in
+      let aside = gap /. 2. and above = gap /. 3. in
       {
         left = left +. aside;
         top = top +. above;
@@ -2191,7 +2193,7 @@ module Results = struct
     @ [ Drawing.area frame item.value ]
 
   let draw_keys keys ({ em; width; height; _ } : Drawing.size) =
-    let y = height -. (line em /. 2.) in
+    let y = keys_middle em height in
     let muted = muted ~on:Panel Panel_text in
     let says (says, key) = says ^ "  " ^ key in
     match keys with
@@ -2274,7 +2276,7 @@ module Results = struct
     let draw ({ em; height; width; _ } : Drawing.size) =
       [
         Drawing.text ~within:width (muted ~on:Panel Panel_text) ~size:em
-          { x = side +. text_left em; y = height -. (line em /. 2.) }
+          { x = side +. text_left em; y = keys_middle em height }
           (R.get says);
       ]
     in

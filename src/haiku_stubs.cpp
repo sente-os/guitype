@@ -1430,7 +1430,7 @@ class Face : public BGroupView {
  public:
   Face() : BGroupView(B_VERTICAL, 0) {
     SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
-    GroupLayout()->SetInsets(be_control_look->DefaultLabelSpacing() * 2);
+    GroupLayout()->SetInsets(Margin());
     SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
   }
 
@@ -1440,6 +1440,9 @@ class Face : public BGroupView {
     StrokeRect(Bounds());
   }
 
+  static float Grid(float length) { return roundf(length / 4) * 4; }
+  static float Margin() { return Grid(be_plain_font->Size() * 2 / 3); }
+  static float HeadHeight() { return Grid(be_plain_font->Size() * 3.6f); }
   static float Radius() { return be_plain_font->Size() * 0.55f; }
 
   static void DrawShape(BView* view) {
@@ -1458,8 +1461,7 @@ class Face : public BGroupView {
     auto frame = [view](BView* of) {
       return view->ConvertFromScreen(of->ConvertToScreen(of->Bounds()));
     };
-    BRect head = frame(query).InsetBySelf(0, 1);
-    head.right -= 1;
+    BRect head = frame(query).InsetBySelf(1, 1);
     BRect under = head;
     if (list != nullptr) under = frame(list).InsetBySelf(1, 1);
     BShape shape = Stepped(head, under);
@@ -1567,11 +1569,11 @@ class FittedScroll : public BView {
   }
   float Height() {
     float wanted = group_->Content()->View()->PreferredSize().height + kTop + kBottom;
-    return std::min(wanted, floorf(BScreen(Window()).Frame().Height() * kMost));
+    return Face::Grid(std::min(wanted, BScreen(Window()).Frame().Height() * kMost)) - 1;
   }
 
-  static constexpr float kTop = 3;
-  static constexpr float kBottom = 5;
+  static constexpr float kTop = 5;
+  static constexpr float kBottom = 7;
   static constexpr float kMost = 0.55f;
   ScrollableGroup* group_;
   BScrollBar* bar_;
@@ -2228,7 +2230,7 @@ class Query : public BTextView {
     SetFont(&font);
     SetDrawingMode(B_OP_OVER);
     SetHighColor(mix_color(ViewColor(), ui_color(B_DOCUMENT_TEXT_COLOR), 115));
-    DrawString(hint_.c_str(), BPoint(TextRect().left + 4, ceilf(height.ascent)));
+    DrawString(hint_.c_str(), TextRect().LeftTop() + BPoint(2, ceilf(height.ascent)));
     PopState();
   }
 
@@ -2269,23 +2271,26 @@ class Query : public BTextView {
 class Head : public BGroupView {
  public:
   Head(BView* icon, Query* query)
-      : BGroupView(B_HORIZONTAL, be_control_look->DefaultLabelSpacing() * 2) {
+      : BGroupView(B_HORIZONTAL, Face::Margin()) {
     SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
     SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-    float spacing = be_control_look->DefaultLabelSpacing();
+    float inset = Face::Grid(be_plain_font->Size()), step = Face::NamesLeft() - inset;
     if (icon != nullptr) {
       BGroupView* corner = new BGroupView(B_HORIZONTAL, 0);
       corner->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
       corner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
       corner->GroupLayout()->AddView(icon);
       corner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
-      BSize size(Face::NamesLeft() - spacing * 4 - 1, B_SIZE_UNSET);
+      BSize size(step - Face::Margin() - 1, B_SIZE_UNSET);
       corner->SetExplicitMinSize(size);
       corner->SetExplicitMaxSize(size);
       GroupLayout()->AddView(corner);
     }
     Place* place = new Place();
-    place->GroupLayout()->SetInsets(spacing * 2, spacing * 1.5f, spacing * 2, spacing * 1.5f);
+    place->GroupLayout()->SetInsets(inset, 0, inset, 0);
+    place->SetExplicitMinSize(BSize(B_SIZE_UNSET, Face::HeadHeight()));
+    place->SetExplicitMaxSize(BSize(B_SIZE_UNSET, Face::HeadHeight()));
+    query->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_MIDDLE));
     place->GroupLayout()->AddView(query);
     GroupLayout()->AddView(place);
   }
@@ -3041,7 +3046,7 @@ class Palette : public BWindow {
     BGroupLayout* layout = new BGroupLayout(B_VERTICAL, 0);
     SetLayout(layout);
     Face* face = new Face();
-    float pixels = width * be_plain_font->Size();
+    float pixels = Face::Grid(width * be_plain_font->Size());
     face->SetExplicitMinSize(BSize(pixels, B_SIZE_UNSET));
     face->SetExplicitMaxSize(BSize(pixels, B_SIZE_UNSET));
     head_ = new Head(icon, query);
@@ -3059,8 +3064,8 @@ class Palette : public BWindow {
     query_->SelectAll();
     BRect screen = BScreen(this).Frame();
     Fit();
-    MoveTo(screen.left + roundf((screen.Width() - Frame().Width()) / 2),
-           screen.top + roundf(screen.Height() / 5));
+    MoveTo(screen.left + Face::Grid((screen.Width() - Frame().Width()) / 2),
+           screen.top + Face::Grid(screen.Height() / 5));
     if (IsHidden()) Show();
     Activate(true);
   }
