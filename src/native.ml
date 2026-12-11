@@ -114,7 +114,7 @@ type op =
   | Panel_show of id * bool * string * string
   | Accept_drops of id * id
   | Set_margin of id
-  | Palette_create of id * float * id * id * string
+  | Palette_create of id * float * float * float * id * id * string
   | Palette_show of id * bool
   | Query_open of id * string list * string * int
   | Query_close of id
@@ -213,7 +213,7 @@ let describe = function
   | Save_panel_show (id, title, _, _) -> Some (Printf.sprintf "%d save panel %S" id title)
   | Menu_ask (id, items) -> Some (Printf.sprintf "%d menu %s" id (String.concat ", " items))
   | Accept_drops (_, id) -> Some (Printf.sprintf "%d drops" id)
-  | Palette_create (id, _, query, _, _) -> Some (Printf.sprintf "%d palette, %d query" id query)
+  | Palette_create (id, _, _, _, query, _, _) -> Some (Printf.sprintf "%d palette, %d query" id query)
   | Palette_show (id, shown) -> Some (Printf.sprintf "%d palette %s" id (if shown then "shown" else "dismissed"))
   | Query_open (id, _, predicate, _) -> Some (Printf.sprintf "%d query %S" id predicate)
   | Query_close id -> Some (Printf.sprintf "%d query closed" id)
