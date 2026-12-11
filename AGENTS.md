@@ -27,5 +27,8 @@ examples/  never released
 - A batch of ops is applied whole, every window locked.
 - The C++ reads ops and events by their order in `native.ml`.
 - A component and its `COVERAGE.md` row land together.
+- guitype takes capabilities, native defaults and fixes. A measurement or a
+  design stays in its app.
+- Every default size yields to the app's `Frame`.
 - Use the system's controls; draw what it lacks with `Canvas`, in OCaml.
 - No comments; prose short.

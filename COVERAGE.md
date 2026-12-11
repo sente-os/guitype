@@ -17,7 +17,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BWindow`, skinned | `Skin_window` | partial |
 | `BScreen` | | not yet |
 | `BAlert` | `Dialog.alert` | done |
-| `BToolTip` | `Icon_button` | partial |
+| `BToolTip` | `Canvas` (`tip`) | partial |
 | `BCursor` | | not yet |
 | `BDragger`, `BShelf` | | not yet |
 | `BPrintJob` | | not yet |
@@ -31,6 +31,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BCheckBox` | `Checkbox` | done |
 | `BRadioButton` | | not yet |
 | `BTextControl` | `Text_field` | done |
+| `BTextControl`, for searching | `Search_field` | done |
 | `BTextView`, read-only | `Paragraph` | done |
 | `BTextView`, editable | `Text_area` | done |
 | `BStringView` | `Label`, `Heading`, `Title` | done |
@@ -42,13 +43,13 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BPictureButton` | | not yet |
 | `BIconUtils`, `BNodeInfo::GetTrackerIcon`, `BMimeType::GetIcon` | `Icon` | done |
 | `BBitmap`, made in code | `Picture` | done |
-| `BBitmap`, from a file | `Canvas`, `Banner`, `Gallery`, `Covers` | done |
+| `BBitmap`, from a file | `Canvas` | done |
 
 ## Lists and tables
 
 | Haiku | guitype | State |
 |---|---|---|
-| `BListView`, `BListItem` | `Sidebar` | partial |
+| `BListView`, `BListItem` | `Sidebar`, `List_view` | partial |
 | `BOutlineListView` | | not yet |
 | `BColumnListView` | `Table` | partial |
 
@@ -65,6 +66,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 |---|---|---|
 | `BGroupLayout`, `BGroupView` | `Column`, `Row` | done |
 | `BSpaceLayoutItem` | `Glue` | done |
+| `BView::SetExplicitSize`, `BView::SetExplicitAlignment` | `Frame` | done |
 | `BGridLayout`, `BGridView` | `Details`, `Details.Item`, `Details.Control` | partial |
 | `BCardLayout`, `BCardView` | `Pages` | done |
 | `BTabView`, `BTab` | `Tabs`, `Tabs.Tab` | done |
@@ -115,7 +117,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 
 | Haiku | guitype | State |
 |---|---|---|
-| `BTranslationUtils`, `BTranslatorRoster` | `Banner`, `Gallery`, `Haiku.Thumbnail.set` | partial |
+| `BTranslationUtils`, `BTranslatorRoster` | `Canvas`, `Haiku.Thumbnail.set` | partial |
 
 ## Locale Kit
 
@@ -156,9 +158,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 
 | What | guitype | State |
 |---|---|---|
-| Small icon button | `Icon_button` | done |
 | Labelled fields | `Form`, `Form.Field` | done |
-| List of events | `Agenda` | done |
 | Month calendar | `Month` | done |
 | Time of day | `Time_field` | done |
 | Clickable card | `Tile`, `Tile.Name`, `Tile.Text` | partial |
@@ -167,7 +167,3 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | View of a value | `Match` | done |
 | Back, forward and place | `Navigator`, `Navigator.Back`, `Navigator.Forward`, `Navigator.Up`, `Navigator.Place` | done |
 | Toolbar | `Tools` | done |
-| Grid of covers | `Covers` | done |
-| Search results | `Results` | done |
-| Picture under a title | `Banner` | done |
-| Screenshots | `Gallery` | done |

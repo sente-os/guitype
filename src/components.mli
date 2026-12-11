@@ -8,7 +8,34 @@ type text = string Reactive.accessor list
 
 type children = View.t Reactive.accessor list
 
-type spacing = Default | Small | Half_item | No_spacing
+type spacing =
+  | Default
+  | Small
+  | Half_item
+  | No_spacing
+  | Window_spacing
+  | Ems of float
+
+module Frame : sig
+  type length =
+    | Exactly of float
+    | At_least of float
+    | At_most of float
+    | Between of float * float
+    | Fill
+
+  type align = Left | Center | Right
+  type valign = Top | Middle | Bottom
+
+  val make :
+    ?width:length Reactive.accessor ->
+    ?height:length Reactive.accessor ->
+    ?align:align Reactive.accessor ->
+    ?valign:valign Reactive.accessor ->
+    children:children ->
+    unit ->
+    View.t
+end
 
 module Menu : sig
   type t
@@ -44,7 +71,7 @@ module Window : sig
 
   val make :
     ?size:(float * float) Reactive.fixed ->
-    ?margin:bool Reactive.fixed ->
+    ?margin:spacing Reactive.fixed ->
     ?toolbar:View.t Reactive.fixed ->
     ?shortcuts:(shortcut * (unit -> unit)) list Reactive.fixed ->
     ?menus:Menu.t list Reactive.fixed ->
@@ -91,22 +118,6 @@ module Icon : sig
 
   val make :
     size:float Reactive.fixed -> source:source Reactive.accessor -> unit -> View.t
-end
-
-module Banner : sig
-  val make :
-    ?background:string option Reactive.accessor ->
-    ?logo:string option Reactive.accessor ->
-    ?cover:string option Reactive.accessor ->
-    ?icon:Icon.source option Reactive.accessor ->
-    children:text ->
-    unit ->
-    View.t
-end
-
-module Gallery : sig
-  val make :
-    title:string Reactive.accessor -> files:string list Reactive.accessor -> unit -> View.t
 end
 
 module Pixel_canvas : sig
@@ -170,7 +181,12 @@ module Form : sig
   val make : children:field Reactive.fixed list -> unit -> View.t
 
   module Field : sig
-    val make : label:string Reactive.accessor -> children:children -> unit -> field
+    val make :
+      label:string Reactive.accessor ->
+      ?top:bool Reactive.fixed ->
+      children:children ->
+      unit ->
+      field
   end
 end
 
@@ -197,7 +213,6 @@ end
 module Text_field : sig
   val make :
     ?label:string Reactive.fixed ->
-    ?width:float Reactive.fixed ->
     ?enabled:bool Reactive.accessor ->
     text:string Reactive.accessor ->
     on_change:(string -> unit) ->
@@ -228,6 +243,7 @@ module Text_area : sig
   val make :
     value:value Reactive.accessor ->
     ?spans:span list Reactive.accessor ->
+    ?field:bool Reactive.fixed ->
     on_change:(value -> unit) ->
     unit ->
     View.t
@@ -273,7 +289,6 @@ module Slider : sig
     ?thumb:thumb Reactive.fixed ->
     ?color:Color.t Reactive.fixed ->
     ?thickness:float Reactive.fixed ->
-    ?width:float Reactive.fixed ->
     ?enabled:bool Reactive.accessor ->
     value:float Reactive.accessor ->
     on_change:(float -> unit) ->
@@ -281,16 +296,22 @@ module Slider : sig
     View.t
 end
 
+module Search_field : sig
+  val make :
+    ?hint:string Reactive.fixed ->
+    ?size:float Reactive.fixed ->
+    ?border:bool Reactive.fixed ->
+    text:string Reactive.accessor ->
+    on_change:(string -> unit) ->
+    unit ->
+    View.t
+end
+
 module Palette : sig
   val make :
-    ?width:float Reactive.fixed ->
-    ?margin:float Reactive.fixed ->
-    ?query_height:float Reactive.fixed ->
-    ?hint:string Reactive.fixed ->
-    ?icon:Icon.source Reactive.accessor ->
+    ?margin:spacing Reactive.fixed ->
+    ?top:float Reactive.fixed ->
     shown:bool Reactive.accessor ->
-    query:string Reactive.accessor ->
-    on_query:(string -> unit) ->
     on_dismiss:(unit -> unit) ->
     children:children ->
     unit ->
@@ -299,6 +320,7 @@ end
 
 module Popover : sig
   val make :
+    ?margin:spacing Reactive.fixed ->
     at:App.frame option Reactive.accessor ->
     on_dismiss:(unit -> unit) ->
     children:children ->
@@ -355,26 +377,6 @@ module Tools : sig
     View.t
 end
 
-module Icon_button : sig
-  type sign =
-    | Install
-    | Update
-    | Uninstall
-
-  type progress =
-    | Ready
-    | Turning of float
-    | Filled of float
-
-  val make :
-    sign:sign Reactive.accessor ->
-    tip:string Reactive.accessor ->
-    ?progress:progress Reactive.accessor ->
-    on_click:(unit -> unit) ->
-    unit ->
-    View.t
-end
-
 module Month : sig
   val make :
     today:Ptime.date Reactive.accessor ->
@@ -392,22 +394,6 @@ module Month : sig
   val days : first_weekday:Ptime.weekday -> Ptime.date -> Ptime.date list
 end
 
-module Agenda : sig
-  type line =
-    | Day of { name : string; date : string }
-    | Event of {
-        color : Color.t;
-        all_day : bool;
-        title : string;
-        detail : string;
-        on_open : unit -> unit;
-      }
-    | Note of string
-    | Action of { text : string; on_act : unit -> unit; aside : (string * (unit -> unit)) option }
-
-  val make : lines:line list Reactive.accessor -> unit -> View.t
-end
-
 module Pages : sig
   val make : shown:int Reactive.accessor -> children:children -> unit -> View.t
 end
@@ -416,7 +402,12 @@ module Tabs : sig
   type tab
 
   module Tab : sig
-    val make : title:string Reactive.fixed -> children:children -> unit -> tab
+    val make :
+      title:string Reactive.fixed ->
+      ?margin:spacing Reactive.fixed ->
+      children:children ->
+      unit ->
+      tab
   end
 
   val make :
@@ -430,6 +421,7 @@ end
 module Scroll : sig
   val make :
     ?document:bool Reactive.fixed ->
+    ?margin:spacing Reactive.fixed ->
     ?border:bool Reactive.fixed ->
     ?fitted:bool Reactive.fixed ->
     children:children ->
@@ -444,6 +436,15 @@ module Sidebar : sig
 
   val make :
     lines:'a line list Reactive.accessor ->
+    selected:('a -> bool) Reactive.accessor ->
+    on_select:('a -> unit) ->
+    unit ->
+    View.t
+end
+
+module List_view : sig
+  val make :
+    lines:'a Sidebar.line list Reactive.accessor ->
     selected:('a -> bool) Reactive.accessor ->
     on_select:('a -> unit) ->
     unit ->
@@ -476,13 +477,18 @@ module Glue : sig
 end
 
 module Row : sig
-  val make : ?spacing:spacing Reactive.fixed -> children:children -> unit -> View.t
+  val make :
+    ?spacing:spacing Reactive.fixed ->
+    ?margin:spacing Reactive.fixed ->
+    children:children ->
+    unit ->
+    View.t
 end
 
 module Column : sig
   val make :
     ?spacing:spacing Reactive.fixed ->
-    ?margin:bool Reactive.fixed ->
+    ?margin:spacing Reactive.fixed ->
     children:children ->
     unit ->
     View.t
@@ -516,50 +522,6 @@ module For : sig
     key:('a -> string) Reactive.fixed ->
     each:'a list Reactive.accessor ->
     children:('a Reactive.accessor -> View.t) Reactive.fixed list ->
-    unit ->
-    View.t
-end
-
-module Covers : sig
-  type 'a cover = {
-    title : string;
-    picture : string option;
-    icon : Icon.source option;
-    note : string;
-    value : 'a;
-  }
-
-  type empty = { title : string; hint : string }
-
-  val make :
-    covers:'a cover list Reactive.accessor ->
-    selected:('a -> bool) Reactive.accessor ->
-    on_select:('a option -> unit) ->
-    on_open:('a -> unit) ->
-    ?on_delete:('a -> unit) ->
-    ?on_end:(unit -> unit) ->
-    ?aspect:float Reactive.fixed ->
-    ?empty:empty Reactive.accessor ->
-    unit ->
-    View.t
-end
-
-module Results : sig
-  type 'a item = {
-    icon : Icon.source;
-    name : string;
-    detail : string;
-    group : string;
-    value : 'a;
-  }
-
-  val make :
-    items:'a item list Reactive.accessor ->
-    selected:('a -> bool) Reactive.accessor ->
-    on_select:('a -> unit) ->
-    on_open:('a -> unit) ->
-    ?on_reveal:('a -> unit) ->
-    ?empty:string Reactive.accessor ->
     unit ->
     View.t
 end

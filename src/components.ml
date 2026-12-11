@@ -8,13 +8,22 @@ end
 
 type text = string R.accessor list
 type children = View.t R.accessor list
-type spacing = Default | Small | Half_item | No_spacing
+
+type spacing =
+  | Default
+  | Small
+  | Half_item
+  | No_spacing
+  | Window_spacing
+  | Ems of float
 
 let native_spacing : spacing -> Native.spacing = function
   | Default -> Default
   | Small -> Small
   | Half_item -> Half_item
   | No_spacing -> No_spacing
+  | Window_spacing -> Window_spacing
+  | Ems ems -> Ems (Float.max 0. ems)
 
 let component f = R.untrack f
 
@@ -154,13 +163,13 @@ module Window = struct
     Ui.push ui (Insert (id, 0, content.id));
     R.create_effect (fun () -> Ui.push ui (Window_set_title (id, R.get title)))
 
-  let make ?(size = fixed (0., 0.)) ?(margin = fixed true) ?toolbar
+  let make ?(size = fixed (0., 0.)) ?(margin = fixed Window_spacing) ?toolbar
       ?(shortcuts = fixed []) ?(menus = fixed []) ?(program_menu = fixed []) ?(resizable = fixed true) ?full_screen ?on_settings
       ?on_drop ~title ~on_close ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
     let id = Ui.fresh ui in
-    Ui.push ui (Window_create (id, once margin, once resizable));
+    Ui.push ui (Window_create (id, native_spacing (once margin), once resizable));
     Ui.handle ui id (On_close on_close);
     furnish ui id ~menus ~shortcuts ?on_drop ~title children;
     Option.iter
@@ -379,15 +388,15 @@ module Details = struct
 end
 
 module Form = struct
-  type field = { label : Native.id; view : Native.id }
+  type field = { label : Native.id; view : Native.id; top : bool }
 
   module Field = struct
-    let make ~label:text ~children () =
+    let make ~label:text ?(top = fixed false) ~children () =
       component @@ fun () ->
       let ui = Ui.current () in
       let label = label ui ~font:Plain ~alignment:Right ~fill:false ~truncate:false [ text ] in
       let (view : View.t) = one ui children in
-      { label = label.id; view = view.id }
+      { label = label.id; view = view.id; top = once top }
   end
 
   let make ~children () =
@@ -397,7 +406,7 @@ module Form = struct
     List.iter
       (fun child ->
         let (field : field) = once child in
-        Ui.push ui (Form_add (view.id, field.label, field.view)))
+        Ui.push ui (Form_add (view.id, field.label, field.view, field.top)))
       children;
     view
 end
@@ -427,10 +436,10 @@ module Checkbox = struct
 end
 
 module Text_field = struct
-  let make ?(label = fixed "") ?(width = fixed 0.) ?enabled ~text ~on_change () =
+  let make ?(label = fixed "") ?enabled ~text ~on_change () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let view = control ui (fun id -> Text_field_create (id, once label, once width)) in
+    let view = control ui (fun id -> Text_field_create (id, once label)) in
     Ui.handle ui view.id (On_change on_change);
     bind_text ui view [ text ];
     bind_enabled ui view enabled;
@@ -471,10 +480,10 @@ module Text_area = struct
         (match span.tone with Text -> Text_tone | Muted -> Muted_tone | Link -> Link_tone);
     }
 
-  let make ~value ?(spans = R.Const []) ~on_change () =
+  let make ~value ?(spans = R.Const []) ?(field = fixed false) ~on_change () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let view = control ui (fun id -> Text_area_create id) in
+    let view = control ui (fun id -> Text_area_create (id, once field)) in
     let known = ref { text = ""; from = 0; upto = 0 } and revision = ref 0 in
     Ui.handle ui view.id
       (On_edited
@@ -531,14 +540,14 @@ module Slider = struct
 
   let steps = 1000.
 
-  let make ?(thumb = fixed Block) ?color ?(thickness = fixed 0.65) ?(width = fixed 5.) ?enabled
+  let make ?(thumb = fixed Block) ?color ?(thickness = fixed 0.65) ?enabled
       ~value ~on_change () =
     component @@ fun () ->
     let ui = Ui.current () in
     let triangle = match once thumb with Triangle -> true | Block -> false in
     let color = Option.fold color ~none:(-1) ~some:(fun color -> Color.packed (once color)) in
     let view =
-      control ui (fun id -> Slider_create (id, triangle, color, once thickness, once width))
+      control ui (fun id -> Slider_create (id, triangle, color, once thickness))
     in
     Ui.handle ui view.id (On_select (fun step -> on_change (Float.of_int step /. steps)));
     R.create_effect (fun () -> Ui.push ui (Set_value (view.id, R.get value)));
@@ -546,19 +555,26 @@ module Slider = struct
     view
 end
 
-module Palette = struct
-  let make ?(width = fixed 40.) ?(margin = fixed 1.) ?(query_height = fixed 4.) ?(hint = fixed "") ?icon ~shown ~query ~on_query ~on_dismiss ~children () =
+module Search_field = struct
+  let make ?(hint = fixed "") ?(size = fixed 1.) ?(border = fixed true) ~text
+      ~on_change () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let id = Ui.fresh ui and query_id = Ui.fresh ui in
-    let (icon : View.t option) = Option.map (fun icon -> Icon.place ui 32. icon) icon in
-    let icon_id = match icon with Some icon -> icon.id | None -> -1 in
-    Ui.push ui
-      (Palette_create
-         (id, once width, once margin, once query_height, query_id, icon_id, once hint));
+    let view =
+      control ui (fun id -> Search_field_create (id, once hint, once size, once border))
+    in
+    Ui.handle ui view.id (On_change on_change);
+    R.create_effect (fun () -> Ui.push ui (Set_text (view.id, R.get text)));
+    view
+end
+
+module Palette = struct
+  let make ?(margin = fixed Window_spacing) ?(top = fixed 0.2) ~shown ~on_dismiss ~children () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let id = Ui.fresh ui in
+    Ui.push ui (Palette_create (id, native_spacing (once margin), once top));
     Ui.handle ui id (On_close on_dismiss);
-    Ui.handle ui query_id (On_change on_query);
-    R.create_effect (fun () -> Ui.push ui (Set_text (query_id, R.get query)));
     let content = one ui children in
     Ui.push ui (Insert (id, 0, content.id));
     R.create_effect (fun () -> Ui.push ui (Palette_show (id, R.get shown)));
@@ -566,11 +582,11 @@ module Palette = struct
 end
 
 module Popover = struct
-  let make ~at ~on_dismiss ~children () =
+  let make ?(margin = fixed Window_spacing) ~at ~on_dismiss ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
     let id = Ui.fresh ui in
-    Ui.push ui (Popover_create id);
+    Ui.push ui (Popover_create (id, native_spacing (once margin)));
     Ui.handle ui id (On_close on_dismiss);
     let content = one ui children in
     Ui.push ui (Insert (id, 0, content.id));
@@ -779,101 +795,6 @@ module Canvas = struct
     view
 end
 
-module Icon_button = struct
-  type sign = Install | Update | Uninstall
-  type progress = Ready | Turning of float | Filled of float
-
-  let is_ready = function Ready -> true | Turning _ | Filled _ -> false
-  let side = 1.6
-
-  let arc ({ x; y } : Drawing.point) ~radius ~start ~part : Drawing.path =
-    let steps = Int.max 1 (Float.to_int (Float.ceil (part *. 48.))) in
-    let at i : Drawing.point =
-      let turn = start +. (part *. Float.of_int i /. Float.of_int steps) in
-      let angle = turn *. 2. *. Float.pi in
-      { x = x +. (radius *. Float.sin angle); y = y -. (radius *. Float.cos angle) }
-    in
-    List.init (steps + 1) (fun i : Drawing.step ->
-        if i = 0 then Move_to (at i) else Line_to (at i))
-
-  let lines sign ~em (center : Drawing.point) : Drawing.path =
-    let at (x, y) : Drawing.point =
-      { x = center.x +. ((x -. 0.5) *. em); y = center.y +. ((y -. 0.5) *. em) }
-    in
-    let line : _ -> Drawing.path = function
-      | [] -> []
-      | first :: rest -> Move_to (at first) :: List.map (fun p -> Drawing.Line_to (at p)) rest
-    in
-    match sign with
-    | Install ->
-        line [ (0.5, 0.08); (0.5, 0.64) ]
-        @ line [ (0.25, 0.41); (0.5, 0.66); (0.75, 0.41) ]
-        @ line [ (0.12, 0.92); (0.88, 0.92) ]
-    | Update ->
-        arc center ~radius:(em *. 0.4) ~start:0.18 ~part:0.8
-        @ line [ (0.64, 0.02); (0.5, 0.1); (0.64, 0.24) ]
-    | Uninstall ->
-        line [ (0.1, 0.22); (0.9, 0.22) ]
-        @ line [ (0.36, 0.2); (0.36, 0.06); (0.64, 0.06); (0.64, 0.2) ]
-        @ line [ (0.2, 0.24); (0.26, 0.94); (0.74, 0.94); (0.8, 0.24) ]
-
-  let draw ~sign ~progress ~hovered ({ width; height; em; read = _; seen = _ } : Drawing.size) =
-    let center : Drawing.point = { x = width /. 2.; y = height /. 2. } in
-    let ink part : Drawing.color = Faded (Document_text, part) in
-    let pen = em /. 9. in
-    let ring ~start ~part =
-      let radius = em *. 0.46 in
-      [
-        Drawing.stroke (ink 0.15) ~width:(pen *. 1.5) (Drawing.circle center ~radius);
-        Drawing.stroke Link ~width:(pen *. 1.5) (arc center ~radius ~start ~part);
-      ]
-    in
-    match progress with
-    | Turning turn -> ring ~start:turn ~part:0.25
-    | Filled value -> ring ~start:0. ~part:(Float.max 0. (Float.min 1. value))
-    | Ready ->
-        let color : Drawing.color =
-          match (sign, hovered) with
-          | (Install | Update), _ -> Link
-          | Uninstall, true -> ink 0.8
-          | Uninstall, false -> ink 0.35
-        in
-        (if hovered then
-           [ Drawing.fill (ink 0.1) (Drawing.circle center ~radius:(Float.min width height /. 2.)) ]
-         else [])
-        @ [
-            Drawing.stroke color ~width:pen (lines sign ~em:(em *. 0.95) center);
-            Drawing.area { left = 0.; top = 0.; right = width; bottom = height } ();
-          ]
-
-  let make ~sign ~tip ?(progress : progress R.accessor = Const Ready) ~on_click () =
-    component @@ fun () ->
-    let ui = Ui.current () in
-    let hovered, set_hovered = R.create_signal ~equals:Bool.equal false in
-    let pressed = ref false in
-    let view =
-      Canvas.make ~width:(Const side)
-        ~height:(Const (fun _size -> side))
-        ~grows:(fixed Canvas.Fixed)
-        ~draw:
-          (Derived
-             (fun () ->
-               draw ~sign:(R.get sign) ~progress:(R.get progress) ~hovered:(R.get hovered)))
-        ~on_press:(fun () ->
-          R.set set_hovered true;
-          pressed := true)
-        ~on_hover:(fun over -> R.set set_hovered (Option.is_some over))
-        ~on_release:(fun () ->
-          let act = !pressed && R.get hovered && is_ready (R.get progress) in
-          pressed := false;
-          if act then on_click ())
-        ()
-    in
-    let tip = R.create_memo ~equals:String.equal (fun () -> R.get tip) in
-    R.create_effect (fun () -> Ui.push ui (Set_tip (view.id, R.get tip)));
-    view
-end
-
 module Tools = struct
   type 'a tool = { value : 'a; tip : string; draw : 'area. Drawing.rect -> 'area Drawing.t list }
 
@@ -953,155 +874,6 @@ module Tools = struct
         match List.nth_opt tools i with
         | Some (_x, tool) when not labelled -> tool.tip
         | Some _ | None -> "")
-      ()
-end
-
-module Banner = struct
-  let height = 16.
-  let black = Drawing.Rgb (Color.rgb ~red:0 ~green:0 ~blue:0)
-  let white = Drawing.Rgb (Color.rgb ~red:255 ~green:255 ~blue:255)
-
-  let at_bottom ({ left; bottom; _ } : Drawing.rect) ~width ~height : Drawing.rect =
-    { left; top = bottom -. height; right = left +. width; bottom }
-
-  let fitted picture area =
-    let { Drawing.left; top; right; bottom } = Drawing.fitted picture area in
-    at_bottom area ~width:(right -. left) ~height:(bottom -. top)
-
-  let draw_background ({ width; height; _ } : Drawing.size) picture =
-    let whole : Drawing.rect = { left = 0.; top = 0.; right = width; bottom = height } in
-    [
-      Drawing.picture picture whole;
-      Drawing.gradient whole
-        ({ x = 0.; y = height *. 0.45 }, Faded (Panel, 0.))
-        ({ x = 0.; y = height }, Panel);
-      Drawing.gradient whole
-        ({ x = 0.; y = 0. }, Faded (black, 0.43))
-        ({ x = width *. 0.6; y = 0. }, Faded (black, 0.));
-    ]
-
-  let draw ~background ~logo ~cover ~icon ~title ({ width; height; em; read; _ } as size : Drawing.size)
-      =
-    let picture file = Option.bind file (fun file -> read file) in
-    let background = picture background in
-    let margin = em *. 1.5 in
-    let area : Drawing.rect =
-      { left = margin; top = margin; right = width *. 0.45; bottom = height -. margin }
-    in
-    let titled left y =
-      let color = match background with Some _ -> white | None -> Panel_text in
-      Drawing.text ~bold:true
-        ~within:(Float.max 0. (width -. margin -. left))
-        color ~size:(em *. 2.5) { x = left; y } title
-    in
-    let bottom = area.bottom -. (em *. 1.6) in
-    let over =
-      match (picture logo, picture cover, icon) with
-      | Some logo, _, _ -> [ Drawing.picture logo (fitted logo area) ]
-      | None, Some cover, _ ->
-          let box = { area with right = area.left +. (area.bottom -. area.top) } in
-          let frame = fitted cover box in
-          [ Drawing.picture cover frame; titled (frame.right +. margin) bottom ]
-      | None, None, Some icon ->
-          let size = Float.round (em *. 16. /. 3.) in
-          let frame = at_bottom area ~width:size ~height:size in
-          [
-            Drawing.icon icon frame;
-            titled (frame.right +. em) ((frame.top +. frame.bottom) /. 2.);
-          ]
-      | None, None, None -> [ titled area.left bottom ]
-    in
-    Option.fold background ~none:[] ~some:(draw_background size) @ over
-
-  let make ?(background = R.Const None) ?(logo = R.Const None) ?(cover = R.Const None)
-      ?(icon = R.Const None) ~children () =
-    component @@ fun () ->
-    let draw size =
-      draw ~background:(R.get background) ~logo:(R.get logo) ~cover:(R.get cover)
-        ~icon:(R.get icon)
-        ~title:(String.concat "" (List.map R.get children))
-        size
-    in
-    Canvas.make ~width:(Const 20.) ~height:(Const (fun _ -> height)) ~draw:(Const draw) ()
-end
-
-module Gallery = struct
-  let frames files ({ width; em; read; _ } : Drawing.size) =
-    let height = Float.round (em *. 9.) and gap = Float.round (em *. 0.5) in
-    let place (left, top) (i, (picture : Drawing.picture)) =
-      let wide = Float.round (picture.width *. height /. picture.height) in
-      let left, top =
-        if left > 0. && left +. wide > width then (0., top +. height +. gap) else (left, top)
-      in
-      let frame : Drawing.rect = { left; top; right = left +. wide; bottom = top +. height } in
-      ((left +. wide +. gap, top), (i, picture, frame))
-    in
-    List.mapi (fun i file -> Option.map (fun picture -> (i, picture)) (read ~height file)) files
-    |> List.filter_map Fun.id
-    |> List.fold_left_map place (0., 0.)
-    |> snd
-
-  let bottom frames =
-    List.fold_left
-      (fun most (_, _, ({ bottom; _ } : Drawing.rect)) -> Float.max most bottom)
-      0. frames
-
-  let large ~title ~files ~first ~close =
-    let place, set_place = R.create_signal ~equals:Int.equal first in
-    let count () = List.length (R.get files) in
-    let turn by =
-      let next = R.get place + by in
-      if next >= 0 && next < count () then R.set set_place next
-    in
-    let draw ({ width; height; read; _ } : Drawing.size) =
-      let whole : Drawing.rect = { left = 0.; top = 0.; right = width; bottom = height } in
-      let picture = Option.bind (List.nth_opt (R.get files) (R.get place)) (fun file -> read file) in
-      Drawing.fill Banner.black (Drawing.rounded whole)
-      :: Option.fold picture ~none:[] ~some:(fun picture ->
-             [ Drawing.picture picture (Drawing.fitted picture whole) ])
-    in
-    let view =
-      Canvas.make ~width:(Const 20.) ~height:(Const (fun _ -> 15.)) ~grows:(Const Both)
-        ~draw:(Const draw)
-        ~on_key:(function
-          | Left -> turn (-1)
-          | Right | Typed ' ' -> turn 1
-          | Up | Down | Page_up | Page_down | Home | End | Enter | Backspace | Delete | Typed _
-          | Command _ ->
-              ())
-        ()
-    in
-    Window.make
-      ~size:(Const (70., 40.))
-      ~margin:(Const false)
-      ~shortcuts:(Const [ (Window.Escape, close) ])
-      ~title:
-        (Derived
-           (fun () ->
-             Printf.sprintf "%s: screenshot %d of %d" (R.get title) (R.get place + 1) (count ())))
-      ~on_close:close
-      ~children:[ Const view ]
-      ();
-    View.focus view
-
-  let make ~title ~files () =
-    component @@ fun () ->
-    let opened, set_opened = R.create_signal None in
-    Window.while_
-      (Derived (fun () -> Option.is_some (R.get opened)))
-      (fun () ->
-        Option.iter
-          (fun first -> large ~title ~files ~first ~close:(fun () -> R.set set_opened None))
-          (R.get opened));
-    let draw size =
-      List.concat_map
-        (fun (i, picture, frame) -> [ Drawing.picture picture frame; Drawing.area frame i ])
-        (frames (R.get files) size)
-    in
-    Canvas.make ~width:(Const 10.)
-      ~height:(Const (fun size -> bottom (frames (R.get files) size) /. size.em))
-      ~draw:(Const draw)
-      ~on_press:(fun i -> R.set set_opened (Some i))
       ()
 end
 
@@ -1504,119 +1276,6 @@ module Month = struct
       ()
 end
 
-module Agenda = struct
-  type line =
-    | Day of { name : string; date : string }
-    | Event of {
-        color : Color.t;
-        all_day : bool;
-        title : string;
-        detail : string;
-        on_open : unit -> unit;
-      }
-    | Note of string
-    | Action of { text : string; on_act : unit -> unit; aside : (string * (unit -> unit)) option }
-
-  type target = { place : int * bool; run : unit -> unit }
-
-  let same_place (line, aside) (other, other_aside) = line = other && Bool.equal aside other_aside
-
-  let height i = function
-    | Event { detail = ""; _ } -> 1.75
-    | Event _ -> 3.1
-    | Note _ -> 2.
-    | Day _ | Action _ -> if i = 0 then 2. else 2.8
-
-  let total lines = List.fold_left ( +. ) 0. (List.mapi height lines)
-  let muted : Drawing.color = Mixed (Panel_text, Panel, 0.43)
-
-  let draw_line ~hovered ~em ~right ~top i line =
-    let bottom = top +. (height i line *. em) in
-    let indent = em *. 1.1 in
-    let row left : Drawing.rect = { left; top; right; bottom } in
-    let is_over place = Option.equal same_place hovered (Some place) in
-    let text ?align ?bold ?(left = 0.) color y =
-      Drawing.text ?align ?bold ~within:(right -. left) color ~size:em
-        { x = (match align with Some Drawing.Right -> right | Some (Left | Center) | None -> left); y }
-    in
-    let middle = Float.round (bottom -. em) in
-    match line with
-    | Day { name; date } ->
-        [
-          Drawing.text ~bold:true ~within:(right *. 0.6) Panel_text ~size:em
-            { x = 0.; y = middle } name;
-          text ~align:Right muted middle date;
-        ]
-    | Event { color; all_day; title; detail; on_open } ->
-        let middle = Float.round (top +. (em *. 0.85)) and center = em *. 0.3 in
-        let mark =
-          if all_day then
-            let half = em *. 0.18 in
-            Drawing.rounded ~radius:half
-              {
-                left = center -. half;
-                top = middle -. (em /. 2.);
-                right = center +. half;
-                bottom = middle +. (em /. 2.);
-              }
-          else Drawing.circle { x = center; y = middle } ~radius:(em *. 0.28)
-        in
-        [
-          Drawing.fill (Rgb color) mark;
-          text ~left:indent (if is_over (i, false) then Link else Panel_text) middle title;
-          Drawing.area (row 0.) { place = (i, false); run = on_open };
-        ]
-        @
-        if String.equal detail "" then []
-        else [ text ~left:indent muted (middle +. (em *. 1.35)) detail ]
-    | Note note -> [ text muted middle note ]
-    | Action { text = action; on_act; aside } ->
-        let color place : Drawing.color = if is_over place then Link else muted in
-        let reach = em *. 0.32 in
-        let plus =
-          Drawing.
-            [
-              Move_to { x = 0.; y = middle };
-              Line_to { x = reach *. 2.; y = middle };
-              Move_to { x = reach; y = middle -. reach };
-              Line_to { x = reach; y = middle +. reach };
-            ]
-        in
-        [
-          Drawing.stroke (color (i, false)) ~width:(em /. 8.) plus;
-          text ~left:indent (color (i, false)) middle action;
-          Drawing.area (row 0.) { place = (i, false); run = on_act };
-        ]
-        @ Option.fold aside ~none:[] ~some:(fun (aside, run) ->
-              let left = right -. Drawing.text_width ~size:em aside -. (em *. 0.4) in
-              [
-                text ~align:Right (color (i, true)) middle aside;
-                Drawing.area (row left) { place = (i, true); run };
-              ])
-
-  let draw ~lines ~hovered ({ width; em; _ } : Drawing.size) =
-    let (_ : float), drawn =
-      List.fold_left_map
-        (fun top (i, line) ->
-          (top +. (height i line *. em), draw_line ~hovered ~em ~right:width ~top i line))
-        0.
-        (List.mapi (fun i line -> (i, line)) lines)
-    in
-    List.concat drawn
-
-  let make ~lines () =
-    component @@ fun () ->
-    let hovered, set_hovered = R.create_signal ~equals:(Option.equal same_place) None in
-    let lines = R.create_memo ~equals:(fun _ _ -> false) (fun () -> R.get lines) in
-    let draw size = draw ~lines:(R.get lines) ~hovered:(R.get hovered) size in
-    Canvas.make ~width:(Const 8.)
-      ~height:(Const (fun _ -> total (R.get lines)))
-      ~draw:(Const draw)
-      ~on_press:(fun { run; _ } -> run ())
-      ~on_hover:(fun target -> R.set set_hovered (Option.map (fun { place; _ } -> place) target))
-      ()
-end
-
 module Pages = struct
   let make ~shown ~children () =
     component @@ fun () ->
@@ -1628,11 +1287,16 @@ module Pages = struct
 end
 
 module Tabs = struct
-  type tab = { title : string; view : View.t }
+  type tab = { title : string; margin : Native.spacing; view : View.t }
 
   module Tab = struct
-    let make ~title ~children () =
-      component @@ fun () -> { title = once title; view = one (Ui.current ()) children }
+    let make ~title ?(margin = fixed Default) ~children () =
+      component @@ fun () ->
+      {
+        title = once title;
+        margin = native_spacing (once margin);
+        view = one (Ui.current ()) children;
+      }
   end
 
   let make ~selected ~on_select ~children () =
@@ -1643,252 +1307,29 @@ module Tabs = struct
     List.iter
       (fun tab ->
         let tab = once tab in
-        Ui.push ui (Add_tab (view.id, tab.title, tab.view.id)))
+        Ui.push ui (Add_tab (view.id, tab.title, tab.view.id, tab.margin)))
       children;
     R.create_effect (fun () -> Ui.push ui (Set_page (view.id, R.get selected)));
     view
 end
 
 module Scroll = struct
-  let make ?(document = fixed true) ?(border = fixed true) ?(fitted = fixed false) ~children () =
+  let make ?(document = fixed true) ?margin ?(border = fixed true) ?(fitted = fixed false) ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
+    let margin : spacing =
+      match margin with
+      | Some margin -> once margin
+      | None -> if once document then No_spacing else Window_spacing
+    in
     let view =
-      control ui (fun id -> Scroll_create (id, once document, once border, once fitted))
+      control ui (fun id ->
+          Scroll_create
+            (id, once document, native_spacing margin, once border, once fitted))
     in
     let content = one ui children in
     Ui.push ui (Insert (view.id, 0, content.id));
     view
-end
-
-module Covers = struct
-  type 'a cover = {
-    title : string;
-    picture : string option;
-    icon : Icon.source option;
-    note : string;
-    value : 'a;
-  }
-
-  type empty = { title : string; hint : string }
-
-  let box = 0.75
-
-  let sides aspect =
-    let high = 13. *. Float.sqrt (box /. aspect) in
-    (high *. aspect, high)
-
-  type plan = {
-    em : float;
-    columns : int;
-    cover : float;
-    wide : float;
-    tall : float;
-    line : float;
-    gap : float;
-  }
-
-  let plan ~aspect ({ width; em; _ } : Drawing.size) =
-    let wide, cover = sides aspect in
-    let wide = Float.round (em *. wide) and cover = Float.round (em *. cover) in
-    let line = Float.ceil (em *. 1.36) in
-    let gap = Float.round (em *. 1.5) in
-    {
-      em;
-      columns = Int.max 1 (Int.of_float ((width -. gap) /. (wide +. gap)));
-      cover;
-      wide;
-      tall = cover +. Float.round (em /. 2.) +. (2. *. line);
-      line;
-      gap;
-    }
-
-  let cell { columns; wide; tall; gap; _ } i : Drawing.rect =
-    let left = gap +. (Float.of_int (i mod columns) *. (wide +. gap)) in
-    let top = gap +. (Float.of_int (i / columns) *. (tall +. gap)) in
-    { left; top; right = left +. wide; bottom = top +. tall }
-
-  let inset ({ left; top; right; bottom } : Drawing.rect) by : Drawing.rect =
-    { left = left +. by; top = top +. by; right = right -. by; bottom = bottom -. by }
-
-  let rows { columns; _ } count = (count + columns - 1) / columns
-
-  let height ~aspect count (size : Drawing.size) =
-    let ({ tall; gap; em; _ } as plan) = plan ~aspect size in
-    let rows = rows plan count in
-    if count = 0 then 14. else (gap +. (Float.of_int rows *. (tall +. gap))) /. em
-
-  let lines ~em ~wide title =
-    let width = Drawing.text_width ~size:em in
-    let line text = (text, Float.min wide (width text)) in
-    let rec break before =
-      match String.rindex_from_opt title before ' ' with
-      | Some space when space > 0 ->
-          let first = String.sub title 0 space in
-          if width first <= wide then
-            [ first; String.sub title (space + 1) (String.length title - space - 1) ]
-          else break (space - 1)
-      | Some _ | None -> [ title ]
-    in
-    if width title <= wide then [ line title ]
-    else List.map line (break (String.length title - 1))
-
-  let muted : Drawing.color = Mixed (Document_text, Document, 0.4)
-
-  let draw_box plan ~(read : ?height:float -> string -> Drawing.picture option)
-      ~frame:({ left; top; right; bottom } as frame : Drawing.rect) (c : _ cover) =
-    let em = plan.em in
-    match Option.bind c.picture (fun file -> read ~height:plan.cover file) with
-    | Some picture -> [ Drawing.picture picture frame ]
-    | None ->
-        let center = (left +. right) /. 2. and middle = (top +. bottom) /. 2. in
-        Drawing.fill
-          (Mixed (Document, Banner.black, 0.15))
-          (Drawing.rounded ~radius:(Float.round (em /. 3.)) frame)
-        ::
-        (match c.icon with
-        | Some icon ->
-            let half = Float.round (plan.wide /. 4.) in
-            let left = Float.round (center -. half) and top = Float.round (middle -. half) in
-            [
-              Drawing.icon icon
-                { left; top; right = left +. (half *. 2.); bottom = top +. (half *. 2.) };
-            ]
-        | None when String.equal c.note "" -> []
-        | None ->
-            [
-              Drawing.text ~align:Center ~within:plan.wide muted ~size:em
-                { x = center; y = middle } c.note;
-            ])
-
-  let draw_cover plan ~read ~lines ~selected i (c : _ cover) =
-    let em = plan.em in
-    let cell = cell plan i in
-    let frame = { cell with bottom = cell.top +. plan.cover } in
-    let center = (cell.left +. cell.right) /. 2. in
-    let outline =
-      let width = Float.max 2. (Float.round (em /. 6.)) in
-      if selected then
-        [ Drawing.stroke Highlight ~width (Drawing.rounded (inset frame (-.(width /. 2.) -. 1.))) ]
-      else []
-    in
-    let title row (text, wide) =
-      let y =
-        frame.bottom +. Float.round (em /. 2.) +. (plan.line *. (Float.of_int row +. 0.5))
-      in
-      let half = (wide /. 2.) +. 4. in
-      (if selected then
-         [
-           Drawing.fill Selected
-             (Drawing.rounded ~radius:3.
-                {
-                  left = center -. half;
-                  top = y -. (plan.line /. 2.);
-                  right = center +. half;
-                  bottom = y +. (plan.line /. 2.);
-                });
-         ]
-       else [])
-      @ [
-          Drawing.text ~align:Center ~within:plan.wide
-            (if selected then Selected_text else Document_text)
-            ~size:em { x = center; y } text;
-        ]
-    in
-    draw_box plan ~read ~frame c
-    @ outline
-    @ List.concat (List.mapi title (lines ~em ~wide:plan.wide c.title))
-    @ [ Drawing.area cell (Some c.value) ]
-
-  let draw_empty { title; hint } ({ width; em; _ } : Drawing.size) =
-    let says ?bold size y text =
-      Drawing.text ~align:Center ?bold ~within:width muted ~size { x = width /. 2.; y } text
-    in
-    [ says ~bold:true (em *. 1.3) (em *. 9.) title; says em (em *. 11.) hint ]
-
-  let drawn { tall; gap; _ } ({ top; bottom; _ } : Drawing.rect) =
-    let row y = Float.to_int (Float.floor ((y -. gap) /. (tall +. gap))) in
-    let more = bottom -. top in
-    (row (top -. more), row (bottom +. more))
-
-  let make ~covers ~selected ~on_select ~on_open ?(on_delete = fun _ -> ()) ?(on_end = fun () -> ())
-      ?(aspect = fixed box) ?(empty = R.Const { title = ""; hint = "" }) () =
-    component @@ fun () ->
-    let aspect = once aspect in
-    let plan = plan ~aspect in
-    let at_end, set_at_end = R.create_signal ~equals:Bool.equal false in
-    let measured = Hashtbl.create 64 in
-    let lines ~em ~wide title =
-      let key = Printf.sprintf "%g %g %s" em wide title in
-      match Hashtbl.find_opt measured key with
-      | Some lines -> lines
-      | None ->
-          let found = lines ~em ~wide title in
-          Hashtbl.replace measured key found;
-          found
-    in
-    let place () = List.find_index (fun (c : _ cover) -> R.get selected c.value) (R.get covers) in
-    let columns = ref 1 in
-    let draw (size : Drawing.size) =
-      let plan = plan size in
-      columns := plan.columns;
-      let whole : Drawing.rect =
-        { left = 0.; top = 0.; right = size.width; bottom = size.height }
-      in
-      Drawing.area whole None
-      ::
-      (match R.get covers with
-      | [] ->
-          R.set set_at_end false;
-          draw_empty (R.get empty) size
-      | covers ->
-          let first, last = drawn plan (size.seen ()) in
-          R.set set_at_end (last >= rows plan (List.length covers) - 1);
-          List.concat
-            (List.mapi
-               (fun i (c : _ cover) ->
-                 let row = i / plan.columns in
-                 if row < first || row > last then []
-                 else draw_cover plan ~read:size.read ~lines ~selected:(R.get selected c.value) i c)
-               covers))
-    in
-    let visible (size : Drawing.size) =
-      Option.map (fun i -> inset (cell (plan size) i) (-.size.em)) (place ())
-    in
-    let go to_ =
-      let last = List.length (R.get covers) - 1 in
-      let i = match place () with None -> 0 | Some i -> to_ i last in
-      if i >= 0 && i <= last then
-        Option.iter (fun (c : _ cover) -> on_select (Some c.value)) (List.nth_opt (R.get covers) i)
-    in
-    let chosen f =
-      Option.iter
-        (fun (c : _ cover) -> f c.value)
-        (Option.bind (place ()) (List.nth_opt (R.get covers)))
-    in
-    let canvas =
-      Canvas.make
-        ~width:(Const (fst (sides aspect) +. 3.))
-        ~height:(Const (fun size -> height ~aspect (List.length (R.get covers)) size))
-        ~draw:(Const draw) ~visible:(Const visible) ~on_press:on_select
-        ~on_double_press:(Option.iter on_open)
-        ~on_key:(function
-          | Left -> go (fun i _ -> Int.max 0 (i - 1))
-          | Right -> go (fun i last -> Int.min last (i + 1))
-          | Up -> go (fun i _ -> if i >= !columns then i - !columns else i)
-          | Down -> go (fun i last -> Int.min last (i + !columns))
-          | Home -> go (fun _ _ -> 0)
-          | End -> go (fun _ last -> last)
-          | Enter -> chosen on_open
-          | Delete -> chosen on_delete
-          | Page_up | Page_down | Backspace | Typed _ | Command _ -> ())
-        ()
-    in
-    let count = R.create_memo ~equals:Int.equal (fun () -> List.length (R.get covers)) in
-    R.create_effect (fun () ->
-        ignore (R.get count : int);
-        if R.get at_end then R.untrack on_end);
-    Scroll.make ~border:(Const false) ~children:[ Const canvas ] ()
 end
 
 module Sidebar = struct
@@ -1907,10 +1348,10 @@ module Sidebar = struct
         let kind, source = Icon.native icon in
         Side_entry (kind, source, text)
 
-  let make ~lines ~selected ~on_select () =
+  let list ~field ~lines ~selected ~on_select () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let view = control ui (fun id -> List_create id) in
+    let view = control ui (fun id -> List_create (id, field)) in
     let is_selected = function
       | Heading _ -> false
       | Entry { value; _ } -> R.get selected value
@@ -1927,6 +1368,14 @@ module Sidebar = struct
            | Some (Entry { value; _ }) -> on_select value
            | Some (Heading _) | None -> ()));
     view
+
+  let make ~lines ~selected ~on_select () =
+    list ~field:false ~lines ~selected ~on_select ()
+end
+
+module List_view = struct
+  let make ~lines ~selected ~on_select () =
+    Sidebar.list ~field:true ~lines ~selected ~on_select ()
 end
 
 module Separator = struct
@@ -1938,20 +1387,80 @@ module Glue = struct
   let make () = component @@ fun () -> control (Ui.current ()) (fun id -> Glue_create id)
 end
 
-let lay_out ~vertical ?(spacing = fixed Default) ?(margin = fixed false) children =
+module Frame = struct
+  type length =
+    | Exactly of float
+    | At_least of float
+    | At_most of float
+    | Between of float * float
+    | Fill
+
+  type align = Left | Center | Right
+  type valign = Top | Middle | Bottom
+
+  let unset = -1.
+
+  let limits = function
+    | None -> (unset, unset)
+    | Some length -> (
+        let ems = Float.max 0. in
+        match R.get length with
+        | Exactly length -> (ems length, ems length)
+        | At_least least -> (ems least, unset)
+        | At_most most -> (unset, ems most)
+        | Between (least, most) -> (ems least, Float.max (ems least) (ems most))
+        | Fill -> (unset, Float.infinity))
+
+  let across : align option -> Native.align = function
+    | None -> Unaligned
+    | Some Left -> Start
+    | Some Center -> Middle
+    | Some Right -> Finish
+
+  let down : valign option -> Native.align = function
+    | None -> Unaligned
+    | Some Top -> Start
+    | Some Middle -> Middle
+    | Some Bottom -> Finish
+
+  let make ?width ?height ?align ?valign ~children () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let (view : View.t) = one ui children in
+    R.create_effect (fun () ->
+        let least_width, most_width = limits width in
+        let least_height, most_height = limits height in
+        Ui.push ui
+          (Set_frame
+             ( view.id,
+               least_width,
+               most_width,
+               least_height,
+               most_height,
+               across (Option.map R.get align),
+               down (Option.map R.get valign) )));
+    view
+end
+
+let lay_out ~vertical ?(spacing = fixed Default) ?(margin = fixed No_spacing) children =
   component @@ fun () ->
   let ui = Ui.current () in
   let view = group ui ~vertical (once spacing) in
-  if once margin then Ui.push ui (Set_margin view.id);
+  (match once margin with
+  | No_spacing -> ()
+  | (Default | Small | Half_item | Window_spacing | Ems _) as margin ->
+      Ui.push ui (Set_margin (view.id, native_spacing margin)));
   insert_all ui view children;
   view
 
 module Row = struct
-  let make ?spacing ~children () = lay_out ~vertical:false ?spacing children
+  let make ?spacing ?margin ~children () =
+    lay_out ~vertical:false ?spacing ?margin children
 end
 
 module Column = struct
-  let make ?spacing ?margin ~children () = lay_out ~vertical:true ?spacing ?margin children
+  let make ?spacing ?margin ~children () =
+    lay_out ~vertical:true ?spacing ?margin children
 end
 
 module Show = struct
@@ -2014,7 +1523,7 @@ module For = struct
       match once layout with
       | Vertical -> group ui ~vertical:true (once spacing)
       | Horizontal -> group ui ~vertical:false (once spacing)
-      | Grid width -> control ui (fun id -> Grid_create (id, width))
+      | Grid width -> control ui (fun id -> Grid_create (id, width, native_spacing (once spacing)))
     in
     let makers = List.map once children in
     let make_row item =
@@ -2070,253 +1579,6 @@ module For = struct
               keys;
             order := place ui holder rows 0 kept (List.map fst keys)));
     holder
-end
-
-module Results = struct
-  type 'a item = {
-    icon : Icon.source;
-    name : string;
-    detail : string;
-    group : string;
-    value : 'a;
-  }
-
-  type 'a row = Heading of string | Item of int * 'a item
-
-  let rows items =
-    let row group (i, item) =
-      ( item.group,
-        if String.equal item.group "" || String.equal item.group group then [ Item (i, item) ]
-        else [ Heading item.group; Item (i, item) ] )
-    in
-    let (_ : string), rows = List.fold_left_map row "" (List.mapi (fun i item -> (i, item)) items) in
-    List.concat rows
-
-  let gap em = Float.round (em /. 2.)
-  let line size = Float.ceil (size *. 1.36)
-  let grid length = Float.round (length /. 4.) *. 4.
-  let icon_size em = Float.round (em *. 8. /. 3.)
-  let name_size em = em *. 1.35
-
-  let middle = 0.71
-
-  let row_height em = function
-    | Heading _ -> grid (line (em *. 0.85) +. (gap em *. 2.))
-    | Item (_, { detail; _ }) ->
-        let lines = line (name_size em) +. if String.equal detail "" then 0. else line em in
-        grid (Float.max (icon_size em) lines +. Float.round (gap em *. 1.5))
-
-  let keys_height em = grid (line em +. (gap em *. 3.)) -. 1.
-  let height rows em = List.fold_left (fun h row -> h +. row_height em row) 0. rows
-
-  let reach ~selected rows em =
-    let rec find ~heading top = function
-      | [] -> None
-      | (Heading _ as row) :: rest -> find ~heading:(Some top) (top +. row_height em row) rest
-      | (Item (_, item) as row) :: rest ->
-          let bottom = top +. row_height em row in
-          if selected item.value then Some (Option.value heading ~default:top, bottom)
-          else find ~heading:None bottom rest
-    in
-    find ~heading:None 0. rows
-
-  let muted ~on text : Drawing.color = Mixed (text, on, 0.39)
-  let margin em = Float.round (gap em *. 2.5)
-
-  let side = 5.
-
-  let text_left em = margin em +. icon_size em +. (gap em *. 2.)
-
-  let draw_return ~em ~right ~middle color =
-    let size = Float.round em in
-    let left = right -. (size *. 1.3) and arm = size /. 3. in
-    let at x y : Drawing.point = { x; y } in
-    ( left,
-      Drawing.stroke color
-        ~width:(Float.max 1. (Float.round (em /. 8.)))
-        [
-          Move_to (at right (middle -. (size /. 2.)));
-          Line_to (at right middle);
-          Line_to (at left middle);
-          Move_to (at (left +. arm) (middle -. arm));
-          Line_to (at left middle);
-          Line_to (at (left +. arm) (middle +. arm));
-        ] )
-
-  let draw_item ~em ~selected ({ left; top; right; bottom } as frame : Drawing.rect) i item =
-    let gap = gap em and center = (top +. bottom) /. 2. in
-    let ink : Drawing.color = Document_text in
-    let muted = muted ~on:Panel ink in
-    let icon = icon_size em in
-    let icon_left = left +. margin em in
-    let icon_top = Float.round (center -. (icon /. 2.)) in
-    let text_left = left +. text_left em in
-    let edge = right -. margin em in
-    let edge, key =
-      if selected then
-        let left, arrow = draw_return ~em ~right:edge ~middle:(Float.round center) muted in
-        (left -. (gap *. 3.), [ arrow ])
-      else if i < 9 then
-        let hint = Wording.command (Int.to_string (i + 1)) in
-        ( edge -. Drawing.text_width ~size:em hint -. (gap *. 3.),
-          [ Drawing.text ~align:Right muted ~size:em { x = edge; y = center } hint ] )
-      else (edge, [])
-    in
-    let within = Float.max 0. (edge -. text_left) in
-    let name = name_size em in
-    let has_detail = not (String.equal item.detail "") in
-    let first = center -. ((line name +. if has_detail then line em else 0.) /. 2.) in
-    let ring : Drawing.rect =
-      let aside = gap /. 2. and above = gap /. 3. in
-      {
-        left = left +. aside;
-        top = top +. above;
-        right = right -. aside;
-        bottom = bottom -. above;
-      }
-    in
-    (if selected then
-       [ Drawing.stroke Link ~width:(em /. 8.) (Drawing.rounded ~radius:(em *. 0.4) ring) ]
-     else [])
-    @ [
-        Drawing.icon item.icon
-          { left = icon_left; top = icon_top; right = icon_left +. icon; bottom = icon_top +. icon };
-        Drawing.text ~bold:selected ~within ink ~size:name { x = text_left; y = first +. (name *. middle) } item.name;
-      ]
-    @ (if has_detail then
-         [
-           Drawing.text ~within ~cut:Middle muted ~size:em
-             { x = text_left; y = first +. line name +. (em *. middle) }
-             item.detail;
-         ]
-       else [])
-    @ key
-    @ [ Drawing.area frame item.value ]
-
-  let draw_keys keys ({ em; width; height; _ } : Drawing.size) =
-    let y = height /. 2. in
-    let muted = muted ~on:Panel Panel_text in
-    let says (says, key) = says ^ "  " ^ key in
-    match keys with
-    | [] -> []
-    | [ key ] -> [ Drawing.text ~align:Right muted ~size:em { x = width -. 1.; y } (says key) ]
-    | key :: other :: _ ->
-        [
-          Drawing.text ~align:Right muted ~size:em { x = width -. 1.; y } (says key);
-          Drawing.text muted ~size:em { x = 1.; y } (says other);
-        ]
-
-  let draw ~rows ~selected ({ width; em; _ } : Drawing.size) =
-    let draw_row top row =
-      let bottom = top +. row_height em row in
-      ( bottom,
-        match row with
-        | Heading text ->
-            [
-              Drawing.text ~bold:true (Mixed (Document_text, Panel, 0.5)) ~size:(em *. 0.85)
-                { x = margin em; y = bottom -. (gap em /. 2.) -. (em *. 0.55) }
-                text;
-            ]
-        | Item (i, item) ->
-            draw_item ~em ~selected:(selected item.value)
-              { left = 0.; top; right = width; bottom }
-              i item )
-    in
-    let (_ : float), drawn = List.fold_left_map draw_row 0. rows in
-    List.concat drawn
-
-  let canvas ~items ~selected ~on_select ~on_open ~on_reveal =
-    let items () = R.get items in
-    let place () = List.find_index (fun item -> R.get selected item.value) (items ()) in
-    let chosen f =
-      Option.iter (fun item -> f item.value) (Option.bind (place ()) (List.nth_opt (items ())))
-    in
-    let go by =
-      let last = List.length (items ()) - 1 in
-      let i = Option.value (place ()) ~default:(-1) + by in
-      Option.iter
-        (fun item -> on_select item.value)
-        (List.nth_opt (items ()) (Int.max 0 (Int.min last i)))
-    in
-    let draw size = draw ~rows:(rows (items ())) ~selected:(R.get selected) size in
-    let visible ({ em; width; _ } : Drawing.size) =
-      Option.map
-        (fun (top, bottom) : Drawing.rect -> { left = 0.; top; right = width; bottom })
-        (reach ~selected:(R.get selected) (rows (items ())) em)
-    in
-    Canvas.make ~width:(Const 8.)
-      ~height:(Const (fun ({ em; _ } : Drawing.size) -> height (rows (items ())) em /. em))
-      ~draw:(Const draw) ~visible:(Const visible)
-      ~on_press:(fun value ->
-        on_select value;
-        on_open value)
-      ~on_key:(function
-        | Up -> go (-1)
-        | Down -> go 1
-        | Enter -> chosen on_open
-        | Command Enter -> Option.iter chosen on_reveal
-        | Command (Typed ('1' .. '9' as c)) ->
-            Option.iter
-              (fun item -> on_open item.value)
-              (List.nth_opt (items ()) (Char.code c - Char.code '1'))
-        | Left | Right | Page_up | Page_down | Home | End | Backspace | Delete | Typed _ | Command _
-          ->
-            ())
-      ()
-
-  let keys ~on_reveal =
-    let keys =
-      ("Open", "Enter")
-      :: (if Option.is_some on_reveal then [ (Wording.show_file, Wording.command "Enter") ] else [])
-    in
-    Canvas.make ~width:(Const 8.)
-      ~height:(Const (fun ({ em; _ } : Drawing.size) -> keys_height em /. em))
-      ~draw:(Const (draw_keys keys)) ()
-
-  let nothing ~says =
-    let draw ({ em; height; width; _ } : Drawing.size) =
-      [
-        Drawing.text ~within:width (muted ~on:Panel Panel_text) ~size:em
-          { x = side +. text_left em; y = height /. 2. }
-          (R.get says);
-      ]
-    in
-    Canvas.make ~width:(Const 8.)
-      ~height:(Const (fun ({ em; _ } : Drawing.size) -> keys_height em /. em))
-      ~draw:(Const draw) ()
-
-  let make ~items ~selected ~on_select ~on_open ?on_reveal ?(empty = R.Const "") () =
-    component @@ fun () ->
-    let found = R.create_memo ~equals:Bool.equal (fun () -> not (List.is_empty (R.get items))) in
-    let says = R.create_memo ~equals:String.equal (fun () -> R.get empty) in
-    let silent () = (not (R.get found)) && not (String.equal (R.get says) "") in
-    Column.make ~spacing:(Const No_spacing)
-      ~children:
-        [
-          Const
-            (Show.make ~when_:found
-               ~children:
-                 [
-                   Const
-                     (fun () ->
-                       let list =
-                         Scroll.make ~fitted:(fixed true)
-                           ~children:
-                             [ Const (canvas ~items ~selected ~on_select ~on_open ~on_reveal) ]
-                           ()
-                       in
-                       Column.make ~spacing:(Const No_spacing)
-                         ~children:[ Const list; Const (keys ~on_reveal) ]
-                         ());
-                 ]
-               ());
-          Const
-            (Show.make
-               ~when_:(Derived silent)
-               ~children:[ Const (fun () -> nothing ~says) ]
-               ());
-        ]
-      ()
 end
 
 module Table = struct
