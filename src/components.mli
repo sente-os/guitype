@@ -284,6 +284,8 @@ end
 module Palette : sig
   val make :
     ?width:float Reactive.fixed ->
+    ?margin:float Reactive.fixed ->
+    ?query_height:float Reactive.fixed ->
     ?hint:string Reactive.fixed ->
     ?icon:Icon.source Reactive.accessor ->
     shown:bool Reactive.accessor ->

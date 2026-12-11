@@ -175,7 +175,7 @@ let apply t (op : Native.op) =
   | Panel_show (id, _, text, _) | Save_panel_show (id, text, _, _) ->
       add id (node ~text "panel")
   | Menu_ask (id, lines) -> add id (node ~lines "asked menu")
-  | Palette_create (id, _, query, _, _) ->
+  | Palette_create (id, _, _, _, query, _, _) ->
       add id (node ~shown:false "palette");
       add query (node "query");
       append id query

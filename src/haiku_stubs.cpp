@@ -1428,9 +1428,9 @@ class ScrollableGroup : public BView {
 
 class Face : public BGroupView {
  public:
-  Face() : BGroupView(B_VERTICAL, 0) {
+  explicit Face(float margin) : BGroupView(B_VERTICAL, 0), margin_(margin) {
     SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
-    GroupLayout()->SetInsets(be_control_look->DefaultLabelSpacing() * 2);
+    KeepMargin(true);
     SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
   }
 
@@ -1440,6 +1440,10 @@ class Face : public BGroupView {
     StrokeRect(Bounds());
   }
 
+  static float Grid(float length) { return roundf(length / 4) * 4; }
+  void KeepMargin(bool under) {
+    GroupLayout()->SetInsets(margin_, margin_, margin_, under ? margin_ : 0);
+  }
   static float Radius() { return be_plain_font->Size() * 0.55f; }
 
   static void DrawShape(BView* view) {
@@ -1458,8 +1462,7 @@ class Face : public BGroupView {
     auto frame = [view](BView* of) {
       return view->ConvertFromScreen(of->ConvertToScreen(of->Bounds()));
     };
-    BRect head = frame(query).InsetBySelf(0, 1);
-    head.right -= 1;
+    BRect head = frame(query).InsetBySelf(1, 1);
     BRect under = head;
     if (list != nullptr) under = frame(list).InsetBySelf(1, 1);
     BShape shape = Stepped(head, under);
@@ -1520,6 +1523,8 @@ class Face : public BGroupView {
     shape.Close();
     return shape;
   }
+
+  float margin_;
 };
 
 class FittedScroll : public BView {
@@ -1567,11 +1572,11 @@ class FittedScroll : public BView {
   }
   float Height() {
     float wanted = group_->Content()->View()->PreferredSize().height + kTop + kBottom;
-    return std::min(wanted, floorf(BScreen(Window()).Frame().Height() * kMost));
+    return Face::Grid(std::min(wanted, BScreen(Window()).Frame().Height() * kMost)) - 1;
   }
 
-  static constexpr float kTop = 3;
-  static constexpr float kBottom = 5;
+  static constexpr float kTop = 5;
+  static constexpr float kBottom = 7;
   static constexpr float kMost = 0.55f;
   ScrollableGroup* group_;
   BScrollBar* bar_;
@@ -2086,6 +2091,16 @@ class SideList : public BListView {
     quiet_ = false;
   }
 
+  void MouseDown(BPoint where) override {
+    int32 pressed = IndexOf(where);
+    bool again = pressed >= 0 && pressed == CurrentSelection();
+    BListView::MouseDown(where);
+    if (!again || CurrentSelection() != pressed) return;
+    Event event{kSelect, id_, {}, false};
+    event.index = pressed;
+    push(event);
+  }
+
   void SelectionChanged() override {
     BListView::SelectionChanged();
     if (quiet_) return;
@@ -2228,7 +2243,7 @@ class Query : public BTextView {
     SetFont(&font);
     SetDrawingMode(B_OP_OVER);
     SetHighColor(mix_color(ViewColor(), ui_color(B_DOCUMENT_TEXT_COLOR), 115));
-    DrawString(hint_.c_str(), BPoint(TextRect().left + 4, ceilf(height.ascent)));
+    DrawString(hint_.c_str(), TextRect().LeftTop() + BPoint(2, ceilf(height.ascent)));
     PopState();
   }
 
@@ -2268,24 +2283,27 @@ class Query : public BTextView {
 
 class Head : public BGroupView {
  public:
-  Head(BView* icon, Query* query)
-      : BGroupView(B_HORIZONTAL, be_control_look->DefaultLabelSpacing() * 2) {
+  Head(BView* icon, Query* query, float margin, float height)
+      : BGroupView(B_HORIZONTAL, margin) {
     SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
     SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-    float spacing = be_control_look->DefaultLabelSpacing();
+    float inset = Face::Grid(be_plain_font->Size()), step = Face::NamesLeft() - inset;
     if (icon != nullptr) {
       BGroupView* corner = new BGroupView(B_HORIZONTAL, 0);
       corner->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
       corner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
       corner->GroupLayout()->AddView(icon);
       corner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
-      BSize size(Face::NamesLeft() - spacing * 4 - 1, B_SIZE_UNSET);
+      BSize size(step - margin - 1, B_SIZE_UNSET);
       corner->SetExplicitMinSize(size);
       corner->SetExplicitMaxSize(size);
       GroupLayout()->AddView(corner);
     }
     Place* place = new Place();
-    place->GroupLayout()->SetInsets(spacing * 2, spacing * 1.5f, spacing * 2, spacing * 1.5f);
+    place->GroupLayout()->SetInsets(inset, 0, inset, 0);
+    place->SetExplicitMinSize(BSize(B_SIZE_UNSET, height));
+    place->SetExplicitMaxSize(BSize(B_SIZE_UNSET, height));
+    query->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_MIDDLE));
     place->GroupLayout()->AddView(query);
     GroupLayout()->AddView(place);
   }
@@ -2491,6 +2509,20 @@ class TextArea : public BTextView {
     SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
   }
 
+  void BecomeField() {
+    field_ = true;
+    float em = be_plain_font->Size();
+    float inset = floorf(be_control_look->DefaultLabelSpacing() / 2);
+    SetInsets(inset, inset, inset, inset);
+    font_height height;
+    be_plain_font->GetHeight(&height);
+    float line = ceilf(height.ascent + height.descent + height.leading);
+    float tall = line * 4 + inset * 2;
+    SetExplicitMinSize(BSize(em * 20, tall));
+    SetExplicitPreferredSize(BSize(em * 40, tall));
+    SetExplicitMaxSize(BSize(em * 40, tall));
+  }
+
   void AttachedToWindow() override {
     BTextView::AttachedToWindow();
     SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
@@ -2618,6 +2650,7 @@ class TextArea : public BTextView {
   }
 
   void Center() {
+    if (field_) return;
     float em = be_plain_font->Size();
     float side = std::max(em * 2, floorf((Bounds().Width() - em * kColumn) / 2));
     if (side == side_) return;
@@ -2639,6 +2672,7 @@ class TextArea : public BTextView {
 
   static constexpr float kColumn = 38;
   int32 id_;
+  bool field_ = false;
   int32 revision_ = 0;
   int32 from_ = 0, upto_ = 0;
   bool quiet_ = false, changed_ = false;
@@ -3029,7 +3063,7 @@ bool is_canvas(BView* view) { return dynamic_cast<Canvas*>(view) != nullptr; }
 
 class Palette : public BWindow {
  public:
-  Palette(int32 id, float width, Query* query, BView* icon)
+  Palette(int32 id, float width, float margin, float height, Query* query, BView* icon)
       : BWindow(BRect(0, 0, 320, 80), "", B_NO_BORDER_WINDOW_LOOK, B_FLOATING_ALL_WINDOW_FEEL,
                 B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
                     B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS,
@@ -3040,16 +3074,18 @@ class Palette : public BWindow {
                                        &Palette::FilterKey));
     BGroupLayout* layout = new BGroupLayout(B_VERTICAL, 0);
     SetLayout(layout);
-    Face* face = new Face();
-    float pixels = width * be_plain_font->Size();
-    face->SetExplicitMinSize(BSize(pixels, B_SIZE_UNSET));
-    face->SetExplicitMaxSize(BSize(pixels, B_SIZE_UNSET));
-    head_ = new Head(icon, query);
-    face->GroupLayout()->AddView(head_);
+    float em = be_plain_font->Size();
+    margin = Face::Grid(margin * em);
+    face_ = new Face(margin);
+    float pixels = Face::Grid(width * em);
+    face_->SetExplicitMinSize(BSize(pixels, B_SIZE_UNSET));
+    face_->SetExplicitMaxSize(BSize(pixels, B_SIZE_UNSET));
+    head_ = new Head(icon, query, margin, Face::Grid(height * em));
+    face_->GroupLayout()->AddView(head_);
     body_ = new BGroupView(B_VERTICAL, 0);
     body_->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-    face->GroupLayout()->AddView(body_);
-    layout->AddView(face);
+    face_->GroupLayout()->AddView(body_);
+    layout->AddView(face_);
   }
 
   BGroupLayout* Content() const { return body_->GroupLayout(); }
@@ -3059,8 +3095,8 @@ class Palette : public BWindow {
     query_->SelectAll();
     BRect screen = BScreen(this).Frame();
     Fit();
-    MoveTo(screen.left + roundf((screen.Width() - Frame().Width()) / 2),
-           screen.top + roundf(screen.Height() / 5));
+    MoveTo(screen.left + Face::Grid((screen.Width() - Frame().Width()) / 2),
+           screen.top + Face::Grid(screen.Height() / 5));
     if (IsHidden()) Show();
     Activate(true);
   }
@@ -3077,6 +3113,7 @@ class Palette : public BWindow {
       body_->Show();
     else if (!any && !body_->IsHidden(body_))
       body_->Hide();
+    face_->KeepMargin(!any);
     ResizeToPreferred();
     head_->Invalidate();
     if (BView* place = head_->FindView(Face::kQueryPlace)) place->Invalidate();
@@ -3142,6 +3179,7 @@ class Palette : public BWindow {
 
   int32 id_;
   Query* query_;
+  Face* face_;
   Head* head_;
   BGroupView* body_;
 };
@@ -3355,7 +3393,14 @@ class Form : public BGridView {
   void Add(BView* label, BView* field) {
     BGridLayout* layout = GridLayout();
     int32 row = layout->CountRows();
-    label->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
+    auto scroll = dynamic_cast<BScrollView*>(field);
+    auto area = scroll == nullptr ? nullptr : dynamic_cast<TextArea*>(scroll->Target());
+    if (area != nullptr) {
+      scroll->SetBorder(B_FANCY_BORDER);
+      area->BecomeField();
+    }
+    label->SetExplicitAlignment(
+        BAlignment(B_ALIGN_RIGHT, area == nullptr ? B_ALIGN_MIDDLE : B_ALIGN_TOP));
     field->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_MIDDLE));
     layout->AddView(label, 0, row);
     layout->AddView(field, 1, row);
@@ -3833,9 +3878,11 @@ Op decode(value v) {
       break;
     case kPaletteCreate:
       op.width = Double_val(Field(v, 1));
-      op.child = Int_val(Field(v, 2));
-      op.index = Int_val(Field(v, 3));
-      op.text = String_val(Field(v, 4));
+      op.place[0] = Double_val(Field(v, 2));
+      op.height = Double_val(Field(v, 3));
+      op.child = Int_val(Field(v, 4));
+      op.index = Int_val(Field(v, 5));
+      op.text = String_val(Field(v, 6));
       break;
     case kPaletteShow:
       op.flag = Bool_val(Field(v, 1));
@@ -4483,7 +4530,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       Query* query = new Query(op.child, op.text);
       keep(op.child, query);
       BView* icon = op.index >= 0 ? view_of(op.index) : nullptr;
-      Palette* palette = new Palette(op.id, op.width, query, icon);
+      Palette* palette = new Palette(op.id, op.width, op.place[0], op.height, query, icon);
       palette->Lock();
       locked.push_back(palette);
       {
