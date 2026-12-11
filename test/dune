@@ -66,6 +66,19 @@
 
 (test
  (package guitype)
+ (name test_columns)
+ (modules test_columns)
+ (libraries alcotest qcheck-core qcheck-alcotest)
+ (foreign_stubs
+  (language cxx)
+  (names columns_stubs)
+  (flags (:standard -std=c++17 -Wall))
+  (extra_deps ../src/columns.h))
+ (link_flags
+  (:include link_flags.sexp)))
+
+(test
+ (package guitype)
  (name test_components)
  (modules test_components)
  (libraries guitype alcotest eio_main qcheck-core qcheck-alcotest)

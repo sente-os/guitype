@@ -15,7 +15,7 @@
  (names haiku_stubs storage_stubs locale_stubs network_stubs)
  (flags
   (:standard -std=c++17 -Wall))
- (extra_deps clock.h picture.h snap.h))
+ (extra_deps clock.h columns.h picture.h snap.h))
 
 (foreign_library
  (archive_name guitype_toolkit)
