@@ -15,6 +15,7 @@ type node = {
   mutable read : (string * float) list;
   mutable size : float * float;
   mutable frame : string;
+  mutable margin : string;
   keys : Native.id;
 }
 
@@ -41,6 +42,7 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1) kind =
     drawn = [];
     size = (0., 0.);
     frame = "";
+    margin = "";
     read = [];
     keys;
   }
@@ -76,6 +78,21 @@ let length name least most =
     | true, true -> [ Printf.sprintf "%s %g to %g" name least most ]
     | true, false -> [ ems "at least " least ]
     | false, true -> [ ems "at most " most ]
+
+let spacing : Native.spacing -> string = function
+  | Default -> "default"
+  | Small -> "small"
+  | Half_item -> "half item"
+  | No_spacing -> "0"
+  | Window_spacing -> "window"
+  | Ems ems -> Printf.sprintf "%g" ems
+
+let margin left top right bottom =
+  match List.map spacing [ left; top; right; bottom ] with
+  | [ left; top; right; bottom ] as sides
+    when not (List.for_all (String.equal left) sides) ->
+      Printf.sprintf "margin left %s, top %s, right %s, bottom %s" left top right bottom
+  | _ -> ""
 
 let aligned names (align : Native.align) =
   let start, middle, finish = names in
@@ -158,8 +175,9 @@ let apply t (op : Native.op) =
   | Add_shortcut (_, shortcut, id) ->
       t.shortcuts <- (shortcut_name shortcut, id) :: t.shortcuts
   | Accept_drops (id, drops) -> on id (fun n -> n.drops <- drops)
-  | Focus _ | Set_margin _ | Make_default _ | Query_open _ ->
-      ()
+  | Focus _ | Make_default _ | Query_open _ -> ()
+  | Set_margin (id, left, top, right, bottom) ->
+      on id (fun n -> n.margin <- margin left top right bottom)
   | List_create (id, field) ->
       add id (node (if field then "list" else "sidebar"))
   | Set_items (id, items) ->
@@ -204,6 +222,9 @@ let apply t (op : Native.op) =
   | Popover_dismiss id -> on id (fun n -> n.shown <- false)
   | Canvas_scroll _ | Window_full_screen _ -> ()
   | Canvas_create (id, _) -> add id (node "canvas")
+  | Backdrop_create id ->
+      add id (node "backdrop");
+      t.unsized <- (id, 40., 20.) :: t.unsized
   | Set_canvas_size (id, width, height) ->
       on id (fun n -> n.size <- (width, height));
       t.unsized <- (id, width, height) :: t.unsized
@@ -303,7 +324,9 @@ let rec lines_of t ~indent id =
           @ (if is "checkbox" then [ (if n.checked then "on" else "off") ]
              else [])
           @ (if n.enabled then [] else [ "disabled" ])
-          @ if String.equal n.frame "" then [] else [ "[" ^ n.frame ^ "]" ]
+          @ List.filter_map
+              (fun said -> if String.equal said "" then None else Some ("[" ^ said ^ "]"))
+              [ n.margin; n.frame ]
         in
         ((indent ^ String.concat " " parts) :: List.mapi list_line n.lines)
         @ held

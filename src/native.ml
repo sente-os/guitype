@@ -121,7 +121,7 @@ type op =
   | Alert_show of id * alert * string * string list
   | Panel_show of id * bool * string * string
   | Accept_drops of id * id
-  | Set_margin of id * spacing
+  | Set_margin of id * spacing * spacing * spacing * spacing
   | Palette_create of id * spacing * float
   | Palette_show of id * bool
   | Query_open of id * string list * string * int
@@ -160,6 +160,7 @@ type op =
   | Set_tips of id * (Drawing.rect * string) list
   | Set_frame of id * float * float * float * float * align * align
   | Search_field_create of id * string * float * bool
+  | Backdrop_create of id
 
 let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 
@@ -236,6 +237,7 @@ let describe = function
   | Choice_create id -> Some (Printf.sprintf "%d choice" id)
   | Set_choices (id, texts) -> Some (Printf.sprintf "%d choices %s" id (String.concat ", " texts))
   | Canvas_create (id, _) -> Some (Printf.sprintf "%d canvas" id)
+  | Backdrop_create id -> Some (Printf.sprintf "%d backdrop" id)
   | Set_canvas_size (id, width, height) ->
       Some (Printf.sprintf "%d canvas %g by %g ems" id width height)
   | Canvas_scroll (id, top, bottom) ->

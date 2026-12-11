@@ -11,7 +11,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BWindow`, floating launcher | `Palette` | done |
 | `BWindow`, under a Deskbar item | `Popover`, `App.on_tray` | done |
 | `BView::MakeFocus` | `View.focus` | done |
-| `BView`, custom drawing | `Canvas` | done |
+| `BView`, custom drawing | `Canvas`, `Backdrop` | done |
 | `BShape`, `BPicture`, `BGradient`, `BPolygon` | `Canvas` | partial |
 | `BView`, pixel drawing | `Pixel_canvas` | partial |
 | `BWindow`, skinned | `Skin_window` | partial |

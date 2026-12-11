@@ -371,6 +371,9 @@ module Tools : sig
   val make :
     tools:'a tool list list Reactive.fixed ->
     ?labelled:bool Reactive.fixed ->
+    ?size:float Reactive.fixed ->
+    ?picture:float Reactive.fixed ->
+    ?apart:float Reactive.fixed ->
     lit:('a -> bool) Reactive.accessor ->
     on_press:('a -> unit) ->
     unit ->
@@ -480,6 +483,10 @@ module Row : sig
   val make :
     ?spacing:spacing Reactive.fixed ->
     ?margin:spacing Reactive.fixed ->
+    ?margin_left:spacing Reactive.fixed ->
+    ?margin_top:spacing Reactive.fixed ->
+    ?margin_right:spacing Reactive.fixed ->
+    ?margin_bottom:spacing Reactive.fixed ->
     children:children ->
     unit ->
     View.t
@@ -489,6 +496,18 @@ module Column : sig
   val make :
     ?spacing:spacing Reactive.fixed ->
     ?margin:spacing Reactive.fixed ->
+    ?margin_left:spacing Reactive.fixed ->
+    ?margin_top:spacing Reactive.fixed ->
+    ?margin_right:spacing Reactive.fixed ->
+    ?margin_bottom:spacing Reactive.fixed ->
+    children:children ->
+    unit ->
+    View.t
+end
+
+module Backdrop : sig
+  val make :
+    draw:(Drawing.size -> 'a Drawing.t list) Reactive.accessor ->
     children:children ->
     unit ->
     View.t
