@@ -205,6 +205,8 @@ enum Op_tag {
   kSetFrame,
   kSearchFieldCreate,
   kBackdropCreate,
+  kMediaButtonCreate,
+  kSetMediaState,
 };
 
 enum Canvas_event { kSized, kPressed, kMoved, kKey, kFocused, kScrolled, kRead, kSeen, kPressedSecondary, kLeftIt, kLetGo };
@@ -1347,6 +1349,195 @@ class Button : public BButton {
     if (Window()->DefaultButton() == this) Window()->SetDefaultButton(nullptr);
     BButton::DetachedFromWindow();
   }
+};
+
+// The media buttons are MediaPlayer's SymbolButton and PlayPauseButton, and
+// its symbols, from Haiku: Copyright 2010, Stephan Aßmus
+// <superstippi@gmx.de>, distributed under the terms of the MIT License.
+class MediaButton : public BButton {
+ public:
+  enum Symbol { kSkipBack, kPlayPause, kStop, kSkipForward };
+  enum State { kPlaying, kPaused, kStopped };
+
+  MediaButton(int32 symbol, uint32 borders, BMessage* message)
+      : BButton(nullptr, nullptr, message), symbol_(symbol), borders_(borders) {
+    Shape();
+  }
+
+  void SetState(int32 state) {
+    if (state == state_) return;
+    state_ = state;
+    Invalidate();
+  }
+
+  void Draw(BRect update) override {
+    uint32 flags = be_control_look->Flags(this);
+    rgb_color base = LowColor();
+    BRect bounds(Bounds());
+    be_control_look->DrawButtonFrame(this, bounds, update, base, base,
+                                     flags & ~BControlLook::B_DISABLED, borders_);
+    be_control_look->DrawButtonBackground(this, bounds, update, base, flags);
+    if (symbol_ == kPlayPause)
+      DrawPlayPause();
+    else
+      DrawSymbol(*first_, Ink(LowColor()));
+  }
+
+  BSize MinSize() override {
+    BSize size;
+    if (symbol_ == kPlayPause) {
+      size.width = ceilf((first_->Bounds().Width() + second_->Bounds().Width()) * 2.5f);
+      size.height = ceilf(second_->Bounds().Height() * 2.5f);
+    } else {
+      size.width = ceilf(first_->Bounds().Width() * 2.5f);
+      size.height = ceilf(first_->Bounds().Height() * 2.5f);
+    }
+    return BLayoutUtils::ComposeSize(ExplicitMinSize(), size);
+  }
+
+  BSize MaxSize() override { return BLayoutUtils::ComposeSize(ExplicitMaxSize(), MinSize()); }
+
+  BSize PreferredSize() override { return MinSize(); }
+
+ private:
+  void Shape() {
+    float height = int(be_plain_font->Size() / 1.33) | 1;
+    first_.reset(new BShape());
+    second_.reset(new BShape());
+    BShape* shape = first_.get();
+    float stop = ceilf(height / 6);
+    switch (symbol_) {
+      case kSkipBack:
+        shape->MoveTo(BPoint(-stop, height));
+        shape->LineTo(BPoint(0, height));
+        shape->LineTo(BPoint(0, 0));
+        shape->LineTo(BPoint(-stop, 0));
+        shape->Close();
+        shape->MoveTo(BPoint(0, height / 2));
+        shape->LineTo(BPoint(height, height));
+        shape->LineTo(BPoint(height, 0));
+        shape->Close();
+        shape->MoveTo(BPoint(height, height / 2));
+        shape->LineTo(BPoint(height * 2, height));
+        shape->LineTo(BPoint(height * 2, 0));
+        shape->Close();
+        break;
+      case kSkipForward:
+        shape->MoveTo(BPoint(height, height / 2));
+        shape->LineTo(BPoint(0, height));
+        shape->LineTo(BPoint(0, 0));
+        shape->Close();
+        shape->MoveTo(BPoint(height * 2, height / 2));
+        shape->LineTo(BPoint(height, height));
+        shape->LineTo(BPoint(height, 0));
+        shape->Close();
+        shape->MoveTo(BPoint(height * 2, height));
+        shape->LineTo(BPoint(height * 2 + stop, height));
+        shape->LineTo(BPoint(height * 2 + stop, 0));
+        shape->LineTo(BPoint(height * 2, 0));
+        shape->Close();
+        break;
+      case kStop:
+        shape->MoveTo(BPoint(0, height));
+        shape->LineTo(BPoint(height, height));
+        shape->LineTo(BPoint(height, 0));
+        shape->LineTo(BPoint(0, 0));
+        shape->Close();
+        break;
+      default: {
+        float step = floorf(height / 8);
+        shape->MoveTo(BPoint(height + step, height / 2));
+        shape->LineTo(BPoint(-step, height + step));
+        shape->LineTo(BPoint(-step, 0 - step));
+        shape->Close();
+        BShape* pause = second_.get();
+        float stem = floorf(height / 3);
+        pause->MoveTo(BPoint(0, height));
+        pause->LineTo(BPoint(stem, height));
+        pause->LineTo(BPoint(stem, 0));
+        pause->LineTo(BPoint(0, 0));
+        pause->Close();
+        pause->MoveTo(BPoint(height - stem, height));
+        pause->LineTo(BPoint(height, height));
+        pause->LineTo(BPoint(height, 0));
+        pause->LineTo(BPoint(height - stem, 0));
+        pause->Close();
+      }
+    }
+  }
+
+  rgb_color Ink(rgb_color base) {
+    if (IsEnabled())
+      return tint_color(base, Value() == B_CONTROL_ON
+                                  ? (B_DARKEN_4_TINT + B_DARKEN_MAX_TINT) / 2
+                                  : B_DARKEN_4_TINT);
+    return tint_color(base, Value() == B_CONTROL_ON ? B_DARKEN_2_TINT : B_DARKEN_1_TINT);
+  }
+
+  void DrawSymbol(BShape& symbol, rgb_color base) {
+    BRect bounds(Bounds());
+    BPoint offset((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+    offset.x -= symbol.Bounds().Width() / 2;
+    offset.y -= symbol.Bounds().Height() / 2;
+    offset.x = floorf(offset.x - symbol.Bounds().left);
+    offset.y = ceilf(offset.y - symbol.Bounds().top);
+    MovePenTo(offset);
+    BGradientLinear gradient;
+    gradient.AddColor(tint_color(base, B_DARKEN_1_TINT), 0);
+    gradient.AddColor(base, 255);
+    gradient.SetStart(offset);
+    offset.y += symbol.Bounds().Height();
+    gradient.SetEnd(offset);
+    FillShape(&symbol, gradient);
+  }
+
+  void Fill(BShape& symbol, BPoint offset, float height, bool active, rgb_color base) {
+    static const rgb_color green = {116, 224, 0, 255};
+    MovePenTo(offset);
+    BGradientLinear gradient;
+    if (active) {
+      gradient.AddColor(green, 0);
+      gradient.AddColor(tint_color(green, B_LIGHTEN_1_TINT), 255);
+    } else {
+      gradient.AddColor(tint_color(base, B_DARKEN_1_TINT), 0);
+      gradient.AddColor(base, 255);
+    }
+    gradient.SetStart(offset);
+    gradient.SetEnd(BPoint(offset.x, offset.y + height));
+    FillShape(&symbol, gradient);
+    if (active) {
+      SetHighColor(tint_color(green, B_DARKEN_3_TINT));
+      MovePenBy(0.5, 0.5);
+      StrokeShape(&symbol);
+    }
+  }
+
+  void DrawPlayPause() {
+    rgb_color base = Ink(ui_color(B_PANEL_BACKGROUND_COLOR));
+    BRect bounds(Bounds());
+    BRect pause = second_->Bounds(), play = first_->Bounds();
+    float spacing = pause.Height() / 4;
+    BPoint offset((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+    offset.x -= (pause.Width() + play.Width() + spacing) / 2;
+    offset.y -= pause.Height() / 2;
+    offset.x = floorf(offset.x - play.left + 0.5);
+    offset.y = ceilf(offset.y - pause.top);
+    if (Value() == B_CONTROL_ON) {
+      offset.x += 1;
+      offset.y += 1;
+    }
+    bool on = Value() == B_CONTROL_ON;
+    bool playing = IsEnabled() && ((state_ == kPlaying && !on) || (state_ == kPaused && on));
+    bool paused = IsEnabled() && ((state_ == kPaused && !on) || (state_ == kPlaying && on));
+    Fill(*first_, offset, play.Height(), playing, base);
+    offset.x += ceilf(play.Width() + spacing);
+    Fill(*second_, offset, play.Height(), paused, base);
+  }
+
+  int32 symbol_;
+  uint32 borders_;
+  int32 state_ = kStopped;
+  std::unique_ptr<BShape> first_, second_;
 };
 
 class CheckBox : public BCheckBox {
@@ -4265,6 +4456,14 @@ Op decode(value v) {
     case kSetValue:
       op.width = Double_val(Field(v, 1));
       break;
+    case kMediaButtonCreate:
+      op.index = Int_val(Field(v, 1));
+      op.flag = Bool_val(Field(v, 2));
+      op.child = Bool_val(Field(v, 3));
+      break;
+    case kSetMediaState:
+      op.index = Int_val(Field(v, 1));
+      break;
     case kSliderCreate:
       op.flag = Bool_val(Field(v, 1));
       op.index = Int_val(Field(v, 2));
@@ -4538,6 +4737,16 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       break;
     case kSliderCreate:
       keep(op.id, new Slider(op.id, op.flag, op.index, op.height));
+      break;
+    case kMediaButtonCreate: {
+      uint32 borders = BControlLook::B_TOP_BORDER | BControlLook::B_BOTTOM_BORDER;
+      if (op.flag) borders |= BControlLook::B_LEFT_BORDER;
+      if (op.child) borders |= BControlLook::B_RIGHT_BORDER;
+      keep(op.id, new MediaButton(op.index, borders, event_message(op.id, kClick)));
+      break;
+    }
+    case kSetMediaState:
+      if (auto button = dynamic_cast<MediaButton*>(view_of(op.id))) button->SetState(op.index);
       break;
     case kParagraphCreate:
       keep(op.id, new Paragraph());

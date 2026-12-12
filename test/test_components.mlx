@@ -210,6 +210,48 @@ let controls_call_their_handlers () =
         ])
     ()
 
+let media_buttons_are_pressed () =
+  let app () =
+    let state, set_state = R.create_signal Media_buttons.Paused in
+    let at, set_at = R.create_signal 1 in
+    let press : Media_buttons.button -> unit = function
+      | Previous -> R.update set_at pred
+      | Next -> R.update set_at succ
+      | Stop -> R.set set_state Media_buttons.Stopped
+      | Play_pause ->
+          R.update set_state (function
+            | Media_buttons.Playing -> Media_buttons.Paused
+            | Paused | Stopped -> Playing)
+    in
+    window
+      <Column>
+        <Media_buttons state=(R.get state) previous=(R.get at > 0) next=(R.get at < 2)
+          on_press=press />
+        <Label>(Int.to_string (R.get at))</Label>
+      </Column>
+  in
+  headless app
+    (fun t ->
+      let shows playing next at =
+        shown t
+          [
+            "column"; "  row"; "    button \"Previous\""; "    button \"" ^ playing ^ "\"";
+            "    button \"Stop\""; "    button \"Next\"" ^ next; "  label \"" ^ Int.to_string at ^ "\"";
+          ]
+      in
+      shows "Play" "" 1;
+      Headless.press t "Play";
+      shows "Pause" "" 1;
+      Headless.press t "Next";
+      shows "Pause" " disabled" 2;
+      (match Headless.press t "Next" with
+      | () -> Alcotest.fail "the last has a next"
+      | exception Invalid_argument _ -> ());
+      Headless.press t "Previous";
+      Headless.press t "Stop";
+      shows "Play" "" 1)
+    ()
+
 let a_frame_sizes_any_view () =
   let wide, set_wide = R.create_signal false in
   let app () =
@@ -965,6 +1007,7 @@ let () =
           Alcotest.test_case "a drawing is a picture" `Quick a_drawing_is_a_picture;
           Alcotest.test_case "a text is edited" `Quick a_text_is_edited;
           Alcotest.test_case "a tool is pressed" `Quick a_tool_is_pressed;
+          Alcotest.test_case "media buttons are pressed" `Quick media_buttons_are_pressed;
           Alcotest.test_case "a month turns" `Quick a_month_turns;
           Alcotest.test_case "a canvas is pointed at" `Quick a_canvas_is_pointed_at;
           Alcotest.test_case "pixels are of their size" `Quick pixels_are_of_their_size;

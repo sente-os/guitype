@@ -54,6 +54,9 @@ type span = {
 
 type text_command = Cut | Copy | Paste | Select_all
 
+type media_symbol = Skip_back | Play_pause | Stop_symbol | Skip_forward
+type media_state = Media_playing | Media_paused | Media_stopped
+
 type canvas_event =
   | Sized of float * float * float
   | Pressed of float * float * int
@@ -162,6 +165,8 @@ type op =
   | Set_frame of id * float * float * float * float * align * align
   | Search_field_create of id * string * float * bool * bool
   | Backdrop_create of id * canvas
+  | Media_button_create of id * media_symbol * bool * bool
+  | Set_media_state of id * media_state
 
 let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 
@@ -239,6 +244,8 @@ let describe = function
   | Set_choices (id, texts) -> Some (Printf.sprintf "%d choices %s" id (String.concat ", " texts))
   | Canvas_create (id, _) -> Some (Printf.sprintf "%d canvas" id)
   | Backdrop_create (id, _) -> Some (Printf.sprintf "%d backdrop" id)
+  | Media_button_create (id, _, _, _) -> Some (Printf.sprintf "%d media button" id)
+  | Set_media_state _ -> None
   | Set_canvas_size (id, width, height) ->
       Some (Printf.sprintf "%d canvas %g by %g ems" id width height)
   | Canvas_scroll (id, top, bottom) ->
