@@ -1,5 +1,10 @@
 # Changes
 
+## 0.4.1 (2026-12-12)
+
+- `Media_buttons`: previous, play or pause, stop and next, joined, as
+  MediaPlayer's are, with the symbol for what is happening green.
+
 ## 0.4.0 (2026-12-11)
 
 - `Backdrop` takes `on_press`, `on_pointer` and `on_key`, as `Canvas` does.

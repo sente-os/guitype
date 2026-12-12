@@ -560,6 +560,36 @@ module Slider = struct
     view
 end
 
+module Media_buttons = struct
+  type state = Playing | Paused | Stopped
+  type button = Previous | Play_pause | Stop | Next
+
+  let make ~state ?previous ?next ~on_press () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let row = group ui ~vertical:false No_spacing in
+    let button index symbol ~left ~right enabled pressed =
+      let view = control ui (fun id -> Media_button_create (id, symbol, left, right)) in
+      Ui.handle ui view.id (On_click (fun () -> on_press pressed));
+      bind_enabled ui view enabled;
+      Ui.push ui (Insert (row.id, index, view.id));
+      view
+    in
+    ignore (button 0 Skip_back ~left:true ~right:false previous Previous : View.t);
+    let play = button 1 Play_pause ~left:false ~right:false None Play_pause in
+    ignore (button 2 Stop_symbol ~left:false ~right:false None Stop : View.t);
+    ignore (button 3 Skip_forward ~left:false ~right:true next Next : View.t);
+    R.create_effect (fun () ->
+        Ui.push ui
+          (Set_media_state
+             ( play.id,
+               match R.get state with
+               | Playing -> Media_playing
+               | Paused -> Media_paused
+               | Stopped -> Media_stopped )));
+    row
+end
+
 module Palette = struct
   let make ?(margin = fixed Window_spacing) ?(top = fixed 0.2) ~shown ~on_dismiss ~children () =
     component @@ fun () ->

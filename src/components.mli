@@ -296,6 +296,19 @@ module Slider : sig
     View.t
 end
 
+module Media_buttons : sig
+  type state = Playing | Paused | Stopped
+  type button = Previous | Play_pause | Stop | Next
+
+  val make :
+    state:state Reactive.accessor ->
+    ?previous:bool Reactive.accessor ->
+    ?next:bool Reactive.accessor ->
+    on_press:(button -> unit) ->
+    unit ->
+    View.t
+end
+
 module Palette : sig
   val make :
     ?margin:spacing Reactive.fixed ->

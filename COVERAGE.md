@@ -37,6 +37,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BStringView` | `Label`, `Heading`, `Title` | done |
 | `BStatusBar` | `Progress` | done |
 | `BSlider` | `Slider` | done |
+| `BButton`, as MediaPlayer's transport | `Media_buttons` | done |
 | `BSpinner`, `BDecimalSpinner` | | not yet |
 | `BColorControl` | | not yet |
 | `BMenuField`, `BOptionPopUp` | `Choice` | done |

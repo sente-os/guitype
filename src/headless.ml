@@ -140,6 +140,14 @@ let apply t (op : Native.op) =
            | Title -> "title"
            | Plain | Bold | Fixed -> "label"))
   | Button_create (id, text) -> add id (node ~text "button")
+  | Media_button_create (id, symbol, _, _) ->
+      add id
+        (node
+           ~text:(match symbol with Skip_back -> "Previous" | Play_pause -> "Play" | Stop_symbol -> "Stop" | Skip_forward -> "Next")
+           "button")
+  | Set_media_state (id, state) ->
+      on id (fun n ->
+          n.text <- (match state with Media_playing -> "Pause" | Media_paused | Media_stopped -> "Play"))
   | Text_field_create (id, label) ->
       add id (node "field");
       on id (fun n -> n.note <- label)
