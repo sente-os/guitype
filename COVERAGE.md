@@ -93,6 +93,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BClipboard` | `Clipboard.copy` | partial |
 | Dropped files, `RefsReceived`, `ArgvReceived` | `Window`, `App.on_open` | done |
 | `BNotification` | `Haiku.Notification.show` | partial |
+| `BKeyStore`, `BKey`, `BPasswordKey` | `Haiku.Keystore.keyrings`, `Haiku.Keystore.keys`, `Haiku.Keystore.add`, `Haiku.Keystore.remove`, `Haiku.Keystore.applications`, `Haiku.Keystore.remove_application`, `Haiku.Keystore.error_to_string` | partial |
 | `BMessageRunner` | | not planned |
 
 ## Storage Kit

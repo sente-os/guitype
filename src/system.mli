@@ -79,4 +79,25 @@ module Haiku : sig
   val notify : string -> string -> string -> string -> (unit, string) result
   val read_message : string -> (message, string) result
   val write_message : string -> message -> (unit, string) result
+
+  type key_kind = Password_key | Data_key | Certificate_key
+  type purpose = Generic | Keyring | Web | Network | Volume
+  type keystore_failure = Refused | Failed of string
+
+  type key = {
+    kind : key_kind;
+    purpose : purpose;
+    identifier : string;
+    secondary_identifier : string;
+    data : string;
+  }
+
+  val keyrings : unit -> (string list, keystore_failure) result
+  val keys : string -> (key list, keystore_failure) result
+  val add_key : string -> key -> (unit, keystore_failure) result
+  val remove_key : string -> key -> (unit, keystore_failure) result
+  val key_applications : string -> (string list, keystore_failure) result
+
+  val remove_key_application :
+    string -> string -> (unit, keystore_failure) result
 end

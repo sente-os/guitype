@@ -63,6 +63,29 @@ let no_download () =
     "an error" true
     (Result.is_error (Download.file ~url:"file:///none" "/none"))
 
+let no_key_store () =
+  Eio_main.run @@ fun _env ->
+  let not_here what = function
+    | Error (`Keystore (`Failed _)) -> ()
+    | Error (`Keystore `Refused) -> Alcotest.failf "%s: refused" what
+    | Ok _ -> Alcotest.failf "%s: a key store" what
+  in
+  let key =
+    {
+      Haiku.Keystore.purpose = Web;
+      identifier = "example.com";
+      secondary_identifier = None;
+      secret = Password "none";
+    }
+  in
+  not_here "keyrings" (Haiku.Keystore.keyrings ());
+  not_here "keys" (Haiku.Keystore.keys "Master");
+  not_here "added" (Haiku.Keystore.add ~keyring:"Master" key);
+  not_here "removed" (Haiku.Keystore.remove ~keyring:"Master" key);
+  not_here "programs" (Haiku.Keystore.applications "Master");
+  not_here "a program removed"
+    (Haiku.Keystore.remove_application ~keyring:"Master" "application/x-vnd.none")
+
 let no_program_runs () =
   Eio_main.run @@ fun _env ->
   let about =
@@ -87,6 +110,7 @@ let () =
           Alcotest.test_case "dates" `Quick dates_are_written;
           Alcotest.test_case "what needs Haiku" `Quick what_needs_haiku_fails;
           Alcotest.test_case "downloads" `Quick no_download;
+          Alcotest.test_case "no key store" `Quick no_key_store;
           Alcotest.test_case "programs" `Quick no_program_runs;
         ] );
     ]

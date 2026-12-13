@@ -1,5 +1,10 @@
 # Changes
 
+## 0.4.2 (2026-12-13)
+
+- `Haiku.Keystore`: the system's key store, its keyrings, their keys and the
+  programs each lets in; a password added and removed, a program taken off.
+
 ## 0.4.1 (2026-12-12)
 
 - `Media_buttons`: previous, play or pause, stop and next, joined, as

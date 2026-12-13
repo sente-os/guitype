@@ -130,4 +130,35 @@ module Haiku = struct
 
   external write_message : string -> message -> (unit, string) result
     = "gui_message_write"
+
+  type key_kind = Password_key | Data_key | Certificate_key
+  type purpose = Generic | Keyring | Web | Network | Volume
+  type keystore_failure = Refused | Failed of string
+
+  type key = {
+    kind : key_kind;
+    purpose : purpose;
+    identifier : string;
+    secondary_identifier : string;
+    data : string;
+  }
+
+  external keyrings : unit -> (string list, keystore_failure) result
+    = "gui_keystore_keyrings"
+
+  external keys : string -> (key list, keystore_failure) result
+    = "gui_keystore_keys"
+
+  external add_key : string -> key -> (unit, keystore_failure) result
+    = "gui_keystore_add"
+
+  external remove_key : string -> key -> (unit, keystore_failure) result
+    = "gui_keystore_remove"
+
+  external key_applications : string -> (string list, keystore_failure) result
+    = "gui_keystore_applications"
+
+  external remove_key_application :
+    string -> string -> (unit, keystore_failure) result
+    = "gui_keystore_remove_application"
 end

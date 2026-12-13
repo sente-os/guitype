@@ -12,7 +12,7 @@
  (enabled_if
   (= %{system} beos))
  (language cxx)
- (names haiku_stubs storage_stubs locale_stubs network_stubs)
+ (names haiku_stubs storage_stubs locale_stubs network_stubs keystore_stubs)
  (flags
   (:standard -std=c++17 -Wall))
  (extra_deps clock.h columns.h download.h picture.h snap.h))

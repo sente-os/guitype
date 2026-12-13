@@ -118,3 +118,31 @@ module Query : sig
 
   val holds : attribute:string -> string -> string
 end
+
+module Keystore : sig
+  type error = [ `Keystore of [ `Refused | `Failed of string ] ]
+
+  val error_to_string : error -> string
+
+  type purpose = Generic | Keyring | Web | Network | Volume
+  type secret = Password of string | Data of string | Certificate of string
+
+  type key = {
+    purpose : purpose;
+    identifier : string;
+    secondary_identifier : string option;
+    secret : secret;
+  }
+
+  val keyrings : unit -> (string list, [> error ]) result
+
+  val keys : string -> (key list, [> error ]) result
+
+  val add : keyring:string -> key -> (unit, [> error ]) result
+
+  val remove : keyring:string -> key -> (unit, [> error ]) result
+
+  val applications : string -> (string list, [> error ]) result
+
+  val remove_application : keyring:string -> string -> (unit, [> error ]) result
+end
