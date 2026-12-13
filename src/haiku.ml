@@ -154,3 +154,62 @@ module Query = struct
             Reactive.on_cleanup (fun () -> Ui.push ui (Query_close id)));
     paths
 end
+
+module Keystore = struct
+  type error = [ `Keystore of [ `Refused | `Failed of string ] ]
+
+  let error_to_string (`Keystore reason) =
+    match reason with
+    | `Refused -> "the key store: not let in"
+    | `Failed message -> "the key store: " ^ message
+
+  type purpose = S.purpose = Generic | Keyring | Web | Network | Volume
+  type secret = Password of string | Data of string | Certificate of string
+
+  type key = {
+    purpose : purpose;
+    identifier : string;
+    secondary_identifier : string option;
+    secret : secret;
+  }
+
+  let call f =
+    match Eio_unix.run_in_systhread f with
+    | Ok v -> Ok v
+    | Error S.Refused -> Error (`Keystore `Refused)
+    | Error (S.Failed message) -> Error (`Keystore (`Failed message))
+
+  let of_raw (k : S.key) =
+    let secondary_identifier =
+      if String.equal k.secondary_identifier "" then None else Some k.secondary_identifier
+    in
+    let secret =
+      match k.kind with
+      | Password_key -> Password k.data
+      | Data_key -> Data k.data
+      | Certificate_key -> Certificate k.data
+    in
+    { purpose = k.purpose; identifier = k.identifier; secondary_identifier; secret }
+
+  let to_raw key : S.key =
+    let kind, data =
+      match key.secret with
+      | Password p -> (S.Password_key, p)
+      | Data d -> (Data_key, d)
+      | Certificate c -> (Certificate_key, c)
+    in
+    {
+      kind;
+      purpose = key.purpose;
+      identifier = key.identifier;
+      secondary_identifier = Option.value key.secondary_identifier ~default:"";
+      data;
+    }
+
+  let keyrings () = call S.keyrings
+  let keys keyring = Result.map (List.map of_raw) (call (fun () -> S.keys keyring))
+  let add ~keyring key = call (fun () -> S.add_key keyring (to_raw key))
+  let remove ~keyring key = call (fun () -> S.remove_key keyring (to_raw key))
+  let applications keyring = call (fun () -> S.key_applications keyring)
+  let remove_application ~keyring signature = call (fun () -> S.remove_key_application keyring signature)
+end

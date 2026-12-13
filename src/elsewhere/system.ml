@@ -157,4 +157,24 @@ module Haiku = struct
   let notify _id _title _text _opens = absent
   let read_message _path = absent
   let write_message _path (_ : message) = absent
+
+  type key_kind = Password_key | Data_key | Certificate_key
+  type purpose = Generic | Keyring | Web | Network | Volume
+  type keystore_failure = Refused | Failed of string
+
+  type key = {
+    kind : key_kind;
+    purpose : purpose;
+    identifier : string;
+    secondary_identifier : string;
+    data : string;
+  }
+
+  let not_here = Error (Failed "only on Haiku")
+  let keyrings () = not_here
+  let keys _keyring = not_here
+  let add_key _keyring (_ : key) = not_here
+  let remove_key _keyring (_ : key) = not_here
+  let key_applications _keyring = not_here
+  let remove_key_application _keyring _signature = not_here
 end
