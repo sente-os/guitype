@@ -6,8 +6,7 @@ let ask handler op =
   let answered, answer = Eio.Promise.create () in
   Hashtbl.replace ui.handlers id
     (handler (fun a -> ignore (Eio.Promise.try_resolve answer a : bool)));
-  Fun.protect
-    ~finally:(fun () ->
+  Fun.protect ~finally:(fun () ->
       Hashtbl.remove ui.handlers id;
       Ui.push ui (Dialog_dismiss id))
   @@ fun () ->
@@ -16,10 +15,15 @@ let ask handler op =
 
 let alert ?(kind = Info) ~text ~buttons () =
   match buttons with
-  | [] | _ :: _ :: _ :: _ :: _ -> invalid_arg "Guitype.Dialog.alert: one to three buttons"
+  | [] | _ :: _ :: _ :: _ :: _ ->
+      invalid_arg "Guitype.Dialog.alert: one to three buttons"
   | (_, first) :: _ ->
       let kind : Native.alert =
-        match kind with Info -> Info | Idea -> Idea | Warning -> Warning | Stop -> Stop
+        match kind with
+        | Info -> Info
+        | Idea -> Idea
+        | Warning -> Warning
+        | Stop -> Stop
       in
       let index =
         ask
@@ -27,6 +31,8 @@ let alert ?(kind = Info) ~text ~buttons () =
           (fun id -> Alert_show (id, kind, text, List.map fst buttons))
       in
       Option.fold ~none:first ~some:snd (List.nth_opt buttons index)
+
+let tell ?(kind = Info) text = alert ~kind ~text ~buttons:[ ("OK", ()) ] ()
 
 let open_files ~title ?(button = "Open") () =
   ask (fun f -> On_chosen f) (fun id -> Panel_show (id, false, title, button))
@@ -42,7 +48,9 @@ let choose_folder ~title () =
 
 let save_file ~title ?(folder = "") ~name () =
   match
-    ask (fun f -> On_chosen f) (fun id -> Save_panel_show (id, title, folder, name))
+    ask
+      (fun f -> On_chosen f)
+      (fun id -> Save_panel_show (id, title, folder, name))
   with
   | path :: _ -> Some path
   | [] -> None

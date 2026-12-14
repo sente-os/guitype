@@ -2,9 +2,7 @@ open Guitype
 module R = Reactive
 
 let check = Alcotest.(check string)
-
-let headless app f () =
-  Eio_main.run @@ fun _env -> Headless.run app f
+let headless app f () = Eio_main.run @@ fun _env -> Headless.run app f
 
 let a_fork_is_not_its_effect () =
   let a, set_a = R.create_signal 0 in
@@ -32,7 +30,8 @@ let a_text_is_edited () =
       R.create_signal { Text_area.text = "one"; from = 0; upto = 0 }
     in
     let shout () =
-      R.update set_value (fun v -> { v with text = String.uppercase_ascii v.text })
+      R.update set_value (fun v ->
+          { v with text = String.uppercase_ascii v.text })
     in
     <Window title="Write" on_close=(fun () -> ())>
       <Text_area value=(R.get value) on_change=(R.set set_value) />
@@ -45,7 +44,12 @@ let a_text_is_edited () =
       let shows text place =
         check "shown and said"
           (Printf.sprintf
-             "window \"Write\"\n  column\n    text area \"%s\"\n    label \"%s %d\"\n    button \"Shout\"" text text place)
+             "window \"Write\"\n\
+             \  column\n\
+             \    text area \"%s\"\n\
+             \    label \"%s %d\"\n\
+             \    button \"Shout\""
+             text text place)
           (String.trim (Headless.screen t))
       in
       shows "one" 0;
@@ -61,14 +65,25 @@ let a_tool_is_pressed () =
   let app () =
     let used, set_used = R.create_signal "none" in
     let letter text =
-      { Tools.value = text; tip = text;
-        draw = (fun { left; top; right; bottom } ->
-            [ Drawing.text Panel_text ~align:Center ~size:10.
-                { x = (left +. right) /. 2.; y = (top +. bottom) /. 2. } text ]) }
+      {
+        Tools.value = text;
+        tip = text;
+        draw =
+          (fun { left; top; right; bottom } ->
+            [
+              Drawing.text Panel_text ~align:Center ~size:10.
+                { x = (left +. right) /. 2.; y = (top +. bottom) /. 2. }
+                text;
+            ]);
+      }
     in
     let tools = [ [ letter "a"; letter "b" ]; [ letter "c" ] ] in
     <Window title="Tools" on_close=(fun () -> ())>
-      <Tools tools lit=(fun v -> String.equal v (R.get used)) on_press=(R.set set_used) />
+      <Tools
+        tools
+        lit=(fun v -> String.equal v (R.get used))
+        on_press=(R.set set_used)
+      />
       <Label>(R.get used)</Label>
     </Window>
   in
@@ -78,8 +93,10 @@ let a_tool_is_pressed () =
         (fun tool ->
           Headless.press t tool;
           let said = Printf.sprintf "label %S" tool in
-          Alcotest.(check bool) tool true
-            (List.exists (fun line -> String.equal (String.trim line) said)
+          Alcotest.(check bool)
+            tool true
+            (List.exists
+               (fun line -> String.equal (String.trim line) said)
                (String.split_on_char '\n' (Headless.screen t))))
         [ "c"; "a"; "b" ])
     ()
@@ -89,11 +106,17 @@ let a_handler_asks () =
     let said, say = R.create_signal "Nothing" in
     let count, set_count = R.create_signal 0 in
     <Window title="Ask" on_close=(fun () -> ())>
-      <Button on_click=(fun () ->
-          R.set say "Asking";
-          if Dialog.alert ~text:"Remove it?" ~buttons:[ ("Keep", false); ("Remove", true) ] ()
-          then R.set say "Removed"
-          else R.set say "Kept")>"Ask…"</Button>
+      <Button
+        on_click=(fun () ->
+                     R.set say "Asking";
+                     if
+                       Dialog.alert ~text:"Remove it?"
+                         ~buttons:[ ("Keep", false); ("Remove", true) ]
+                         ()
+                     then R.set say "Removed"
+                     else R.set say "Kept")>
+        "Ask…"
+      </Button>
       <Button on_click=(fun () -> R.update set_count succ)>"Count"</Button>
       <Label>(R.get said) " " (Int.to_string (R.get count))</Label>
     </Window>
@@ -122,14 +145,50 @@ let a_handler_asks () =
         (Headless.screen t))
     ()
 
+let a_handler_tells () =
+  let app () =
+    let said, say = R.create_signal "Nothing" in
+    <Window title="Tell" on_close=(fun () -> ())>
+      <Button
+        on_click=(fun () ->
+                     Dialog.tell ~kind:Stop "It could not be saved.";
+                     R.set say "Told")>
+        "Save"
+      </Button>
+      <Label>(R.get said)</Label>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      Headless.press t "Save";
+      check "told"
+        "window \"Tell\"\n\
+        \  column\n\
+        \    button \"Save\"\n\
+        \    label \"Nothing\"\n\
+         alert \"It could not be saved.\"\n\
+        \  - OK"
+        (Headless.screen t);
+      Headless.press t "OK";
+      check "answered"
+        "window \"Tell\"\n  column\n    button \"Save\"\n    label \"Told\""
+        (Headless.screen t))
+    ()
+
 let a_menu_is_asked () =
   let app () =
     let said, say = R.create_signal "Nothing" in
     <Window title="Ask" on_close=(fun () -> ())>
-      <Button on_click=(fun () ->
-          match Dialog.menu [ [ ("Rock", "rock") ]; []; [ ("Load…", "load") ] ] with
-          | Some it -> R.set say it
-          | None -> R.set say "Closed")>"Ask…"</Button>
+      <Button
+        on_click=(fun () ->
+                     match
+                       Dialog.menu
+                         [ [ ("Rock", "rock") ]; []; [ ("Load…", "load") ] ]
+                     with
+                     | Some it -> R.set say it
+                     | None -> R.set say "Closed")>
+        "Ask…"
+      </Button>
       <Label>(R.get said)</Label>
     </Window>
   in
@@ -138,10 +197,7 @@ let a_menu_is_asked () =
       Headless.press t "Ask…";
       Headless.press t "Load…";
       check "chosen"
-        "window \"Ask\"\n\
-        \  column\n\
-        \    button \"Ask…\"\n\
-        \    label \"load\""
+        "window \"Ask\"\n  column\n    button \"Ask…\"\n    label \"load\""
         (Headless.screen t))
     ()
 
@@ -159,17 +215,21 @@ let a_cancelled_dialog_goes () =
   in
   headless app
     (fun t ->
-      check "asked" "panel \"Add\"\nwindow \"Ask\"\n  column\n    label \"Asking\"" (Headless.screen t);
+      check "asked"
+        "panel \"Add\"\nwindow \"Ask\"\n  column\n    label \"Asking\""
+        (Headless.screen t);
       R.set set_asking false;
       Headless.settle t;
       check "gone" "window \"Ask\"" (Headless.screen t))
     ()
 
-let window ?(title = "Test") children = <Window title on_close=(fun () -> ())>children</Window>
+let window ?(title = "Test") children =
+  <Window title on_close=(fun () -> ())>children</Window>
 
 let shown t expected =
   check "shown"
-    (String.concat "\n" ("window \"Test\"" :: List.map (fun line -> "  " ^ line) expected))
+    (String.concat "\n"
+       ("window \"Test\"" :: List.map (fun line -> "  " ^ line) expected))
     (Headless.screen t)
 
 let controls_call_their_handlers () =
@@ -179,14 +239,21 @@ let controls_call_their_handlers () =
     let count, set_count = R.create_signal 0 in
     window
       <Column>
-        <Text_field label="Name:" text=(R.get name) on_change=(R.set set_name) />
-        <Checkbox checked=(R.get loud) on_toggle=(R.set set_loud)>"Loud"</Checkbox>
-        <Button enabled=(not (String.equal (R.get name) "")) on_click=(fun () -> R.update set_count succ)>
+        <Text_field label="Name:" text=(R.get name) on_change=(R.set set_name)
+        />
+        <Checkbox checked=(R.get loud) on_toggle=(R.set set_loud)>
+          "Loud"
+        </Checkbox>
+        <Button
+          enabled=(not (String.equal (R.get name) ""))
+          on_click=(fun () -> R.update set_count succ)>
           "Greet"
         </Button>
         <Label>
-          (if R.get loud then String.uppercase_ascii (R.get name) else R.get name)
-          " " (Int.to_string (R.get count))
+          (if R.get loud then String.uppercase_ascii (R.get name)
+           else R.get name)
+          " "
+          (Int.to_string (R.get count))
         </Label>
       </Column>
   in
@@ -194,8 +261,11 @@ let controls_call_their_handlers () =
     (fun t ->
       shown t
         [
-          "column"; "  field (Name:) \"\""; "  checkbox \"Loud\" off";
-          "  button \"Greet\" disabled"; "  label \" 0\"";
+          "column";
+          "  field (Name:) \"\"";
+          "  checkbox \"Loud\" off";
+          "  button \"Greet\" disabled";
+          "  label \" 0\"";
         ];
       (match Headless.press t "Greet" with
       | () -> Alcotest.fail "a disabled button was pressed"
@@ -205,7 +275,10 @@ let controls_call_their_handlers () =
       Headless.press t "Loud";
       shown t
         [
-          "column"; "  field (Name:) \"Ada\""; "  checkbox \"Loud\" on"; "  button \"Greet\"";
+          "column";
+          "  field (Name:) \"Ada\"";
+          "  checkbox \"Loud\" on";
+          "  button \"Greet\"";
           "  label \"ADA 1\"";
         ])
     ()
@@ -225,8 +298,15 @@ let media_buttons_are_pressed () =
     in
     window
       <Column>
-        <Media_buttons state=(R.get state) previous=(R.get at > 0) next=(R.get at < 2)
-          on_press=press />
+        <Media_buttons
+          state=(R.get state)
+          buttons=[ Previous; Play_pause; Stop; Next ]
+          enabled=(function
+                    | Media_buttons.Previous -> R.get at > 0
+                    | Next -> R.get at < 2
+                    | Play_pause | Stop -> true)
+          on_press=press
+        />
         <Label>(Int.to_string (R.get at))</Label>
       </Column>
   in
@@ -235,8 +315,13 @@ let media_buttons_are_pressed () =
       let shows playing next at =
         shown t
           [
-            "column"; "  row"; "    button \"Previous\""; "    button \"" ^ playing ^ "\"";
-            "    button \"Stop\""; "    button \"Next\"" ^ next; "  label \"" ^ Int.to_string at ^ "\"";
+            "column";
+            "  row";
+            "    button \"Previous\"";
+            "    button \"" ^ playing ^ "\"";
+            "    button \"Stop\"";
+            "    button \"Next\"" ^ next;
+            "  label \"" ^ Int.to_string at ^ "\"";
           ]
       in
       shows "Play" "" 1;
@@ -252,18 +337,38 @@ let media_buttons_are_pressed () =
       shows "Play" "" 1)
     ()
 
+let media_buttons_are_the_apps () =
+  let app () =
+    window
+      <Media_buttons
+        state=Media_buttons.Playing
+        buttons=[ Play_pause; Stop ]
+        on_press=(fun (_ : Media_buttons.button) -> ())
+      />
+  in
+  headless app
+    (fun t -> shown t [ "row"; "  button \"Pause\""; "  button \"Stop\"" ])
+    ()
+
 let a_frame_sizes_any_view () =
   let wide, set_wide = R.create_signal false in
   let app () =
     window
       <Column spacing=(Ems 1.5) margin=(Ems 2.)>
         <Frame width=(Exactly 12.)>
-          <Choice choices=[ ("One", 1) ] chosen=(Int.equal 1) on_choose=(fun _ -> ()) />
+          <Choice
+            choices=[ ("One", 1) ] chosen=(Int.equal 1) on_choose=(fun _ -> ())
+          />
         </Frame>
-        <Frame width=(if R.get wide then Frame.Fill else Frame.At_most 8.) align=Left>
+        <Frame
+          width=(if R.get wide then Frame.Fill else Frame.At_most 8.) align=Left>
           <Button on_click=(fun () -> R.set set_wide true)>"Widen"</Button>
         </Frame>
-        <Frame width=(Between (2., 4.)) height=(At_least 3.) align=Right valign=Bottom>
+        <Frame
+          width=(Between (2., 4.))
+          height=(At_least 3.)
+          align=Right
+          valign=Bottom>
           <Glue />
         </Frame>
         <Frame height=(Exactly (-1.))>
@@ -273,7 +378,9 @@ let a_frame_sizes_any_view () =
   in
   let expected width label =
     [
-      "column"; "  choice [width 12]"; "    > One";
+      "column";
+      "  choice [width 12]";
+      "    > One";
       "  button \"Widen\" [" ^ width ^ ", left]";
       "  glue [width 2 to 4, height at least 3, right, bottom]";
       "  label \"" ^ label ^ "\" [height 0]";
@@ -286,11 +393,30 @@ let a_frame_sizes_any_view () =
       shown t (expected "width fill" "wide"))
     ()
 
+let a_window_is_no_wider_than_asked () =
+  let app () =
+    <Window max_width=40. title="Test" on_close=(fun () -> ())>
+      <Label>"a"</Label> <Label>"b"</Label>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      shown t
+        [
+          "column [width at most 40]";
+          "  column";
+          "    label \"a\"";
+          "    label \"b\"";
+        ])
+    ()
+
 let a_margin_has_sides () =
   let app () =
     window
       <Column spacing=No_spacing>
-        <Row margin=Small margin_top=(Ems 0.5) margin_bottom=No_spacing><Label>"a"</Label></Row>
+        <Row margin=Small margin_top=(Ems 0.5) margin_bottom=No_spacing>
+          <Label>"a"</Label>
+        </Row>
         <Column margin_left=(Ems 2.)><Label>"b"</Label></Column>
         <Row margin=Small><Label>"c"</Label></Row>
       </Column>
@@ -300,15 +426,20 @@ let a_margin_has_sides () =
       shown t
         [
           "column";
-          "  row [margin left small, top 0.5, right small, bottom 0]"; "    label \"a\"";
-          "  column [margin left 2, top 0, right 0, bottom 0]"; "    label \"b\"";
-          "  row"; "    label \"c\"";
+          "  row [margin left small, top 0.5, right small, bottom 0]";
+          "    label \"a\"";
+          "  column [margin left 2, top 0, right 0, bottom 0]";
+          "    label \"b\"";
+          "  row";
+          "    label \"c\"";
         ])
     ()
 
 let a_frame_sizes_a_computed_view () =
   let loud, set_loud = R.create_signal false in
-  let view loud = if loud then <Label>"LOUD"</Label> else <Label>"quiet"</Label> in
+  let view loud =
+    if loud then <Label>"LOUD"</Label> else <Label>"quiet"</Label>
+  in
   let app () =
     window
       <Column>
@@ -318,8 +449,10 @@ let a_frame_sizes_a_computed_view () =
   in
   let expected label =
     [
-      "column"; "  column [width 12]";
-      Printf.sprintf "    label %S [width 12]" label; "  button \"Shout\"";
+      "column";
+      "  column [width 12]";
+      Printf.sprintf "    label %S [width 12]" label;
+      "  button \"Shout\"";
     ]
   in
   headless app
@@ -333,9 +466,12 @@ let a_backdrop_is_behind_its_children () =
   let clicked, set_clicked = R.create_signal false in
   let app () =
     window
-      <Backdrop draw=(fun (size : Drawing.size) ->
-          [ Drawing.text Panel_text ~size:size.em { x = 0.; y = 0. }
-              (if R.get clicked then "behind, clicked" else "behind") ])>
+      <Backdrop
+        draw=(fun (size : Drawing.size) ->
+               [
+                 Drawing.text Panel_text ~size:size.em { x = 0.; y = 0. }
+                   (if R.get clicked then "behind, clicked" else "behind");
+               ])>
         <Button on_click=(fun () -> R.set set_clicked true)>"Front"</Button>
       </Backdrop>
   in
@@ -353,7 +489,8 @@ let a_backdrop_is_pointed_at () =
     window
       <Backdrop
         draw=(fun (_ : Drawing.size) -> [])
-        on_pointer=(fun _ ({ x; y } : Drawing.point) -> say (Printf.sprintf "%g,%g" x y))
+        on_pointer=(fun _ ({ x; y } : Drawing.point) ->
+                     say (Printf.sprintf "%g,%g" x y))
         on_key=(fun _ -> say "key")>
         <Button on_click=(fun () -> say "button")>"Front"</Button>
       </Backdrop>
@@ -363,18 +500,22 @@ let a_backdrop_is_pointed_at () =
       Headless.point_at t Pressed ~x:3. ~y:4.;
       Headless.key t Up;
       Headless.press t "Front";
-      Alcotest.(check (list string)) "heard" [ "3,4"; "key"; "button" ] (List.rev !said))
+      Alcotest.(check (list string))
+        "heard" [ "3,4"; "key"; "button" ] (List.rev !said))
     ()
 
 let a_search_is_chosen_from () =
   let text, set_text = R.create_signal "" in
   let app () =
     window
-      <Search_field text=(R.get text) on_change=(R.set set_text)
+      <Search_field
+        text=(R.get text)
+        on_change=(R.set set_text)
         on_key=(function
-          | Down -> R.update set_text (fun text -> text ^ " down")
-          | Enter -> R.update set_text (fun text -> text ^ " chosen")
-          | _ -> ()) />
+                 | Down -> R.update set_text (fun text -> text ^ " down")
+                 | Enter -> R.update set_text (fun text -> text ^ " chosen")
+                 | _ -> ())
+      />
   in
   headless app
     (fun t ->
@@ -388,21 +529,38 @@ let tools_are_as_large_as_asked () =
   let used, set_used = R.create_signal "none" in
   let drawn = ref [] in
   let tool value =
-    { Tools.value; tip = value;
-      draw = (fun ({ left; top; right; bottom } : Drawing.rect) ->
-        drawn := (value, (left, top, right, bottom)) :: !drawn;
-        []) }
+    {
+      Tools.value;
+      tip = value;
+      draw =
+        (fun ({ left; top; right; bottom } : Drawing.rect) ->
+          drawn := (value, (left, top, right, bottom)) :: !drawn;
+          []);
+    }
   in
   let tools = [ [ tool "a" ]; [ tool "b" ] ] in
   let app () =
     window
-      <Tools tools size=1.6 picture=1. apart=0.4 lit=(fun _ -> false) on_press=(R.set set_used) />
+      <Tools
+        tools
+        size=1.6
+        picture=1.
+        apart=0.4
+        lit=(fun _ -> false)
+        on_press=(R.set set_used)
+      />
   in
   headless app
     (fun t ->
-      let place = Alcotest.(option (pair (pair (float 0.) (float 0.)) (pair (float 0.) (float 0.)))) in
+      let place =
+        Alcotest.(
+          option
+            (pair (pair (float 0.) (float 0.)) (pair (float 0.) (float 0.))))
+      in
       let of_ value =
-        Option.map (fun (l, t, r, b) -> ((l, t), (r, b))) (List.assoc_opt value !drawn)
+        Option.map
+          (fun (l, t, r, b) -> ((l, t), (r, b)))
+          (List.assoc_opt value !drawn)
       in
       Alcotest.check place "the first" (Some ((3., 3.), (13., 13.))) (of_ "a");
       Alcotest.check place "the second" (Some ((23., 3.), (33., 13.))) (of_ "b");
@@ -417,7 +575,8 @@ let a_palette_is_searched () =
   let shown, show = R.create_signal false in
   let app () =
     <Palette shown=(R.get shown) on_dismiss=(fun () -> R.set show false)>
-      <Search_field hint="Find" text=(R.get query) on_change=(R.set set_query) />
+      <Search_field hint="Find" text=(R.get query) on_change=(R.set set_query)
+      />
       <Label>("Found " ^ R.get query)</Label>
     </Palette>
   in
@@ -439,29 +598,53 @@ let a_choice_gives_its_value () =
     let minutes, set = R.create_signal 15 in
     window
       <Column>
-        <Choice choices=[ ("A quarter", 15); ("An hour", 60) ] chosen=(Int.equal (R.get minutes))
-          on_choose=(R.set set) />
+        <Choice
+          choices=[ ("A quarter", 15); ("An hour", 60) ]
+          chosen=(Int.equal (R.get minutes))
+          on_choose=(R.set set)
+        />
         <Label>(Int.to_string (R.get minutes))</Label>
       </Column>
   in
   headless app
     (fun t ->
-      shown t [ "column"; "  choice"; "    > A quarter"; "    - An hour"; "  label \"15\"" ];
+      shown t
+        [
+          "column";
+          "  choice";
+          "    > A quarter";
+          "    - An hour";
+          "  label \"15\"";
+        ];
       Headless.select t "An hour";
-      shown t [ "column"; "  choice"; "    - A quarter"; "    > An hour"; "  label \"60\"" ])
+      shown t
+        [
+          "column";
+          "  choice";
+          "    - A quarter";
+          "    > An hour";
+          "  label \"60\"";
+        ])
     ()
 
 let a_sidebar_gives_its_value () =
   let app () =
     let place, go = R.create_signal `Discover in
-    let is a = match (a, R.get place) with
+    let is a =
+      match (a, R.get place) with
       | `Discover, `Discover | `Updates, `Updates -> true
       | (`Discover | `Updates), _ -> false
     in
-    let entry text value = Sidebar.Entry { icon = Type "text/plain"; text; value } in
+    let entry text value =
+      Sidebar.Entry { icon = Type "text/plain"; text; value }
+    in
     window
-      <Sidebar lines=(Sidebar.Heading "Software" :: [ entry "Discover" `Discover; entry "Updates" `Updates ])
-        selected=is on_select=(R.set go) />
+      <Sidebar
+        lines=(Sidebar.Heading "Software"
+              :: [ entry "Discover" `Discover; entry "Updates" `Updates ])
+        selected=is
+        on_select=(R.set go)
+      />
   in
   headless app
     (fun t ->
@@ -475,10 +658,15 @@ let a_sidebar_gives_its_value () =
 let a_list_gives_its_value () =
   let chosen, choose = R.create_signal "a" in
   let app () =
-    let line text = Sidebar.Entry { icon = Type "text/plain"; text; value = text } in
+    let line text =
+      Sidebar.Entry { icon = Type "text/plain"; text; value = text }
+    in
     window
-      <List_view lines=(List.map line [ "a"; "b" ])
-        selected=(String.equal (R.get chosen)) on_select=(R.set choose) />
+      <List_view
+        lines=(List.map line [ "a"; "b" ])
+        selected=(String.equal (R.get chosen))
+        on_select=(R.set choose)
+      />
   in
   headless app
     (fun t ->
@@ -491,9 +679,15 @@ let a_table_gives_its_row () =
   let app () =
     let row, set = R.create_signal (Some 1) in
     window
-      <Table columns=[ { Table.title = "Name"; width = 10. } ]
-        rows=[ { Table.cells = [ "One"; "on" ]; value = 1 }; { cells = [ "Two"; "off" ]; value = 2 } ]
-        selected=(fun n -> Option.equal Int.equal (R.get row) (Some n)) on_select=(R.set set) />
+      <Table
+        columns=[ { Table.title = "Name"; width = 10. } ]
+        rows=[
+               { Table.cells = [ "One"; "on" ]; value = 1 };
+               { cells = [ "Two"; "off" ]; value = 2 };
+             ]
+        selected=(fun n -> Option.equal Int.equal (R.get row) (Some n))
+        on_select=(R.set set)
+      />
   in
   headless app
     (fun t ->
@@ -502,9 +696,63 @@ let a_table_gives_its_row () =
       shown t [ "table"; "  - One | on"; "  > Two | off" ])
     ()
 
+let a_hidden_field_shows_bullets () =
+  let typed, set_typed = R.create_signal "" in
+  let app () =
+    window
+      <Column>
+        <Text_field
+          label="Password:"
+          hidden=true
+          text=(R.get typed)
+          on_change=(R.set set_typed)
+        />
+        <Label>(R.get typed)</Label>
+      </Column>
+  in
+  headless app
+    (fun t ->
+      Headless.edit t ~label:"Password:" "abc";
+      shown t
+        [
+          "column";
+          "  field (Password:) \"\u{2022}\u{2022}\u{2022}\"";
+          "  label \"abc\"";
+        ])
+    ()
+
+let a_form_field_is_edited_by_its_row () =
+  let name, set_name = R.create_signal "" in
+  let place, set_place = R.create_signal "" in
+  let app () =
+    window
+      <Column>
+        <Form>
+          <Form.Field label="Name:">
+            <Text_field text=(R.get name) on_change=(R.set set_name) />
+          </Form.Field>
+          <Form.Field label="Place:">
+            <Text_field text=(R.get place) on_change=(R.set set_place) />
+          </Form.Field>
+        </Form>
+        <Label>(R.get name ^ " in " ^ R.get place)</Label>
+      </Column>
+  in
+  headless app
+    (fun t ->
+      Headless.edit t ~label:"Place:" "Kyiv";
+      Headless.edit t ~label:"Name:" "Ada";
+      Alcotest.(check bool)
+        "each in its own" true
+        (String.ends_with ~suffix:"label \"Ada in Kyiv\"" (Headless.screen t)))
+    ()
+
 let counted make =
   let made = ref 0 in
-  ((fun v -> incr made; make v), made)
+  ( (fun v ->
+      incr made;
+      make v),
+    made )
 
 let a_match_is_kept_while_its_value_is () =
   let mode, set_mode = R.create_signal `Form in
@@ -514,8 +762,10 @@ let a_match_is_kept_while_its_value_is () =
     window
       <Match value=(R.get mode)>
         (function
-          | `Form -> ignore (R.get name : string); form ()
-          | `List -> <Label>"list"</Label>)
+        | `Form ->
+            ignore (R.get name : string);
+            form ()
+        | `List -> <Label>"list"</Label>)
       </Match>
   in
   headless app
@@ -532,7 +782,8 @@ let a_match_is_kept_while_its_value_is () =
 let a_row_is_made_once_a_key () =
   let items, set_items = R.create_signal [ ("a", 1); ("b", 2) ] in
   let row, made =
-    counted (fun item -> <Label>(fst (R.get item)) (Int.to_string (snd (R.get item)))</Label>)
+    counted (fun item ->
+        <Label>(fst (R.get item)) (Int.to_string (snd (R.get item)))</Label>)
   in
   let app () = window <For key=fst each=(R.get items)>row</For> in
   headless app
@@ -551,10 +802,13 @@ let a_row_is_made_once_a_key () =
 
 let rows_are_the_list =
   let keys = QCheck.(list_size Gen.(int_bound 6) (int_bound 5)) in
-  QCheck.Test.make ~name:"rows are the list" ~count:100 (QCheck.list_size QCheck.Gen.(int_range 1 6) keys)
+  QCheck.Test.make ~name:"rows are the list" ~count:100
+    (QCheck.list_size QCheck.Gen.(int_range 1 6) keys)
     (fun lists ->
       let lists = List.map (List.sort_uniq Int.compare) lists in
-      let lists = List.mapi (fun i l -> if i mod 2 = 0 then l else List.rev l) lists in
+      let lists =
+        List.mapi (fun i l -> if i mod 2 = 0 then l else List.rev l) lists
+      in
       let items, set = R.create_signal [] in
       let app () =
         window
@@ -568,19 +822,29 @@ let rows_are_the_list =
             (fun list ->
               R.set set list;
               Headless.settle t;
-              let rows = List.map (fun n -> Printf.sprintf "    label \"%d\"" n) list in
-              let rows = if List.is_empty list then [] else "  column" :: rows in
-              String.equal (Headless.screen t) (String.concat "\n" ("window \"Test\"" :: rows)))
+              let rows =
+                List.map (fun n -> Printf.sprintf "    label \"%d\"" n) list
+              in
+              let rows =
+                if List.is_empty list then [] else "  column" :: rows
+              in
+              String.equal (Headless.screen t)
+                (String.concat "\n" ("window \"Test\"" :: rows)))
             lists))
 
 let a_window_opens_and_closes () =
   let app () =
     let shown, show = R.create_signal false in
-    <Window title="Main" on_close=(fun () -> ()) shortcuts=[ (Window.Command (Char 's'), fun () -> R.set show true) ]>
+    <Window
+      title="Main"
+      on_close=(fun () -> ())
+      shortcuts=[ (Key.Command (Char 's'), fun () -> R.set show true) ]>
       <Button on_click=(fun () -> R.set show true)>"Settings…"</Button>
     </Window>;
     Window.while_ shown (fun () ->
-        <Window title="Settings" on_close=(fun () -> R.set show false)><Label>"Here"</Label></Window>)
+        <Window title="Settings" on_close=(fun () -> R.set show false)>
+          <Label>"Here"</Label>
+        </Window>)
   in
   let main = "window \"Main\"\n  button \"Settings…\"" in
   let both = main ^ "\nwindow \"Settings\"\n  label \"Here\"" in
@@ -595,12 +859,42 @@ let a_window_opens_and_closes () =
       check "by its shortcut" both (Headless.screen t))
     ()
 
+let an_open_window_comes_to_the_front () =
+  let app () =
+    let shown, show = R.create_signal false in
+    let open_settings () =
+      R.set show true;
+      Window.to_front shown
+    in
+    <Window title="Main" on_close=(fun () -> ())>
+      <Button on_click=open_settings>"Settings…"</Button>
+    </Window>;
+    Window.while_ shown (fun () ->
+        <Window title="Settings" on_close=(fun () -> R.set show false)>
+          <Label>"Here"</Label>
+        </Window>)
+  in
+  let main = "window \"Main\"\n  button \"Settings…\"" in
+  let settings = "\n  label \"Here\"" in
+  headless app
+    (fun t ->
+      Headless.press t "Settings…";
+      Headless.press t "Settings…";
+      check "in front"
+        (main ^ "\nwindow \"Settings\" in front" ^ settings)
+        (Headless.screen t);
+      Headless.close t "Settings";
+      check "gone" main (Headless.screen t))
+    ()
+
 let pages_and_tabs_show_one () =
   let app () =
     let page, turn = R.create_signal 0 in
     window
       <Column>
-        <Pages shown=(R.get page)><Label>"first"</Label><Label>"second"</Label></Pages>
+        <Pages shown=(R.get page)>
+          <Label>"first"</Label> <Label>"second"</Label>
+        </Pages>
         <Tabs selected=(R.get page) on_select=(R.set turn)>
           <Tabs.Tab title="One"><Label>"1"</Label></Tabs.Tab>
           <Tabs.Tab title="Two"><Label>"2"</Label></Tabs.Tab>
@@ -611,7 +905,15 @@ let pages_and_tabs_show_one () =
     (fun t ->
       Headless.select t "Two";
       shown t
-        [ "column"; "  pages"; "    label \"second\""; "  tabs"; "    - One"; "    > Two"; "    label \"2\"" ])
+        [
+          "column";
+          "  pages";
+          "    label \"second\"";
+          "  tabs";
+          "    - One";
+          "    > Two";
+          "    label \"2\"";
+        ])
     ()
 
 let a_menu_acts () =
@@ -621,18 +923,33 @@ let a_menu_acts () =
       <Menu title="File">
         <Menu.Item on_click=(fun () -> R.set say "added")>"Add…"</Menu.Item>
         <Menu.Separator />
-        <Menu.Item enabled=(String.equal (R.get said) "added") on_click=(fun () -> R.set say "gone")>
+        <Menu.Item
+          enabled=(String.equal (R.get said) "added")
+          on_click=(fun () -> R.set say "gone")>
           "Remove"
         </Menu.Item>
       </Menu>
     in
-    <Window title="Test" on_close=(fun () -> ()) menus=[ menu ]
-      program_menu=[ <Menu.Item on_click=(fun () -> R.set say "listed")>"List…"</Menu.Item> ]><Label>(R.get said)</Label></Window>
+    <Window
+      title="Test"
+      on_close=(fun () -> ())
+      menus=[ menu ]
+      program_menu=[
+                     <Menu.Item on_click=(fun () -> R.set say "listed")>
+                       "List…"
+                     </Menu.Item>;
+                   ]>
+      <Label>(R.get said)</Label>
+    </Window>
   in
   let menu ~removable =
-    [ "menu \"File\""; "  item \"Add…\""; "  separator";
-      "  item \"Remove\"" ^ (if removable then "" else " disabled");
-      "item \"List…\"" ]
+    [
+      "menu \"File\"";
+      "  item \"Add…\"";
+      "  separator";
+      ("  item \"Remove\"" ^ if removable then "" else " disabled");
+      "item \"List…\"";
+    ]
   in
   headless app
     (fun t ->
@@ -642,6 +959,55 @@ let a_menu_acts () =
       shown t ("label \"gone\"" :: menu ~removable:false);
       Headless.press t "List…";
       shown t ("label \"listed\"" :: menu ~removable:false))
+    ()
+
+let a_menu_offers_choices () =
+  let many, set_many = R.create_signal true in
+  let chosen, set_chosen = R.create_signal "en" in
+  let app () =
+    let menu =
+      <Menu title="Playback">
+        <Menu.Choice
+          title="Audio"
+          choices=(if R.get many then [ ("English", "en"); ("Russian", "ru") ]
+                   else [ ("French", "fr") ])
+          chosen=(String.equal (R.get chosen))
+          on_choose=(R.set set_chosen)
+        />
+      </Menu>
+    in
+    <Window title="Test" on_close=(fun () -> ()) menus=[ menu ]>
+      <Label>(R.get chosen)</Label>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      shown t
+        [
+          "label \"en\"";
+          "menu \"Playback\"";
+          "  submenu \"Audio\"";
+          "    > English";
+          "    - Russian";
+        ];
+      Headless.select t "Russian";
+      shown t
+        [
+          "label \"ru\"";
+          "menu \"Playback\"";
+          "  submenu \"Audio\"";
+          "    - English";
+          "    > Russian";
+        ];
+      R.set set_many false;
+      Headless.settle t;
+      shown t
+        [
+          "label \"ru\"";
+          "menu \"Playback\"";
+          "  submenu \"Audio\"";
+          "    - French";
+        ])
     ()
 
 let parts_follow () =
@@ -656,19 +1022,43 @@ let parts_follow () =
         <Progress value=(Float.of_int (R.get n) /. 4.) />
         <Details>
           <Details.Item name="Size:">(text ())</Details.Item>
-          <Details.Control name="Kept:"><Checkbox checked=(R.get n > 1) on_toggle=(fun _ -> ()) /></Details.Control>
+          <Details.Control name="Kept:">
+            <Checkbox checked=(R.get n > 1) on_toggle=(fun _ -> ()) />
+          </Details.Control>
         </Details>
-        <Form><Form.Field label="At:"><Time_field clock=Locale.Twenty_four_hours time={ hour = R.get n; minute = 5 } on_change=(fun _ -> ()) /></Form.Field></Form>
-        <Tile on_click=(fun () -> R.update set succ)><Tile.Name>"Tile"</Tile.Name></Tile>
+        <Form>
+          <Form.Field label="At:">
+            <Time_field
+              clock=Locale.Twenty_four_hours
+              time={ hour = R.get n; minute = 5 }
+              on_change=(fun _ -> ())
+            />
+          </Form.Field>
+        </Form>
+        <Tile on_click=(fun () -> R.update set succ)>
+          <Tile.Name>"Tile"</Tile.Name>
+        </Tile>
       </Column>
   in
   let expected n =
-    [ "column"; "  heading \"H" ^ n ^ "\""; "  title \"T" ^ n ^ "\""; "  paragraph \"P" ^ n ^ "\"";
+    [
+      "column";
+      "  heading \"H" ^ n ^ "\"";
+      "  title \"T" ^ n ^ "\"";
+      "  paragraph \"P" ^ n ^ "\"";
       "  progress \"" ^ (if String.equal n "1" then "0.25" else "0.5") ^ "\"";
-      "  details"; "    label \"Size:\""; "    paragraph \"" ^ n ^ "\"";
-        "    label \"Kept:\""; "    checkbox " ^ (if String.equal n "1" then "off" else "on");
-        "  form"; "    label \"At:\""; "    canvas \"" ^ n ^ ":05\"";
-        "  tile"; "    column"; "      label \"Tile\"" ]
+      "  details";
+      "    label \"Size:\"";
+      "    paragraph \"" ^ n ^ "\"";
+      "    label \"Kept:\"";
+      ("    checkbox " ^ if String.equal n "1" then "off" else "on");
+      "  form";
+      "    label \"At:\"";
+      "    canvas \"" ^ n ^ ":05\"";
+      "  tile";
+      "    column";
+      "      label \"Tile\"";
+    ]
   in
   headless app
     (fun t ->
@@ -681,12 +1071,12 @@ let a_panel_answers () =
   let app () =
     let said, say = R.create_signal "" in
     let folder () =
-      R.set say (Option.value (Dialog.choose_folder ~title:"Choose" ()) ~default:"none")
+      R.set say
+        (Option.value (Dialog.choose_folder ~title:"Choose" ()) ~default:"none")
     in
     window
       <Column>
-        <Button on_click=folder>"Choose…"</Button>
-        <Label>(R.get said)</Label>
+        <Button on_click=folder>"Choose…"</Button> <Label>(R.get said)</Label>
       </Column>
   in
   let shows t said =
@@ -708,7 +1098,9 @@ let a_navigator_navigates () =
     window
       <Column>
         <Navigator>
-          <Navigator.Back enabled=(R.get place > 0) on_click=(fun () -> R.update go pred) />
+          <Navigator.Back
+            enabled=(R.get place > 0) on_click=(fun () -> R.update go pred)
+          />
           <Navigator.Forward on_click=(fun () -> R.update go succ) />
           <Navigator.Place>(Int.to_string (R.get place))</Navigator.Place>
         </Navigator>
@@ -720,10 +1112,18 @@ let a_navigator_navigates () =
       </Column>
   in
   let expected ~back place =
-    [ "column"; "  toolbar";
-      "    button \"Back\"" ^ (if back then "" else " disabled");
-      "    button \"Forward\""; "    label \"" ^ place ^ "\""; "  scroll"; "    column";
-      "      icon \"text/plain\""; "      separator \"Rest\""; "      glue" ]
+    [
+      "column";
+      "  toolbar";
+      ("    button \"Back\"" ^ if back then "" else " disabled");
+      "    button \"Forward\"";
+      "    label \"" ^ place ^ "\"";
+      "  scroll";
+      "    column";
+      "      icon \"text/plain\"";
+      "      separator \"Rest\"";
+      "      glue";
+    ]
   in
   headless app
     (fun t ->
@@ -735,16 +1135,73 @@ let a_navigator_navigates () =
 let a_popover_is_dismissed () =
   let at, set = R.create_signal None in
   let app () =
-    <Popover at=(R.get at) on_dismiss=(fun () -> R.set set None)><Label>"Here"</Label></Popover>
+    <Popover at=(R.get at) on_dismiss=(fun () -> R.set set None)>
+      <Label>"Here"</Label>
+    </Popover>
   in
   headless app
     (fun t ->
       check "hidden" "" (Headless.screen t);
-      R.set set (Some { App.left = 0.; top = 0.; right = 16.; bottom = 16. });
+      R.set set
+        (Some { Drawing.left = 0.; top = 0.; right = 16.; bottom = 16. });
       Headless.settle t;
       check "shown" "popover\n  label \"Here\"" (Headless.screen t);
       Headless.close t "";
       check "dismissed" "" (Headless.screen t))
+    ()
+
+let settings_keep_numbers_as_text () =
+  let seen = ref [] in
+  let see name value = seen := (name ^ " " ^ value) :: !seen in
+  let app () =
+    let kept = function Ok () -> () | Error (`Setting m) -> see "error" m in
+    let _, set_volume = Setting.text "volume" ~default:"" in
+    kept (set_volume "0.8");
+    let volume, set_number = Setting.number "volume" ~default:1. in
+    see "number" (Float.to_string (R.get volume));
+    kept (set_number 0.25);
+    let written, _ = Setting.text "volume" ~default:"" in
+    see "written" (R.get written);
+    let rows, _ = Setting.int "rows" ~default:7 in
+    see "unkept" (Int.to_string (R.get rows));
+    let _, set_rows = Setting.text "rows" ~default:"" in
+    kept (set_rows "many");
+    let rows, set_int = Setting.int "rows" ~default:7 in
+    see "unreadable" (Int.to_string (R.get rows));
+    kept (set_int 12);
+    let rows, _ = Setting.int "rows" ~default:7 in
+    see "int" (Int.to_string (R.get rows));
+    window <Label>"settings"</Label>
+  in
+  headless app
+    (fun _ ->
+      Alcotest.(check (list string))
+        "read and written"
+        [ "number 0.8"; "written 0.25"; "unkept 7"; "unreadable 7"; "int 12" ]
+        (List.rev !seen))
+    ()
+
+let a_canvas_says_its_size () =
+  let wide, set_wide = R.create_signal 4. in
+  let sizes = ref [] in
+  let app () =
+    window
+      <Canvas
+        width=(R.get wide)
+        height=(fun _ -> 2.)
+        draw=(fun _ -> [])
+        on_size=(fun ({ width; height; _ } : Drawing.size) ->
+                  sizes := Printf.sprintf "%gx%g" width height :: !sizes)
+      />
+  in
+  headless app
+    (fun t ->
+      Headless.settle t;
+      Headless.settle t;
+      R.set set_wide 6.;
+      Headless.settle t;
+      Alcotest.(check (list string))
+        "each new size once" [ "40x20"; "60x20" ] (List.rev !sizes))
     ()
 
 let a_canvas_gives_what_was_pressed () =
@@ -753,7 +1210,9 @@ let a_canvas_gives_what_was_pressed () =
   let say what = said := what :: !said in
   let app () =
     let draw ({ width; height; em; _ } : Drawing.size) =
-      let all : Drawing.rect = { left = 0.; top = 0.; right = width; bottom = height } in
+      let all : Drawing.rect =
+        { left = 0.; top = 0.; right = width; bottom = height }
+      in
       [
         Drawing.fill Document (Drawing.rounded ~radius:4. all);
         Drawing.text Document_text ~size:em { x = 5.; y = 5. } (R.get word);
@@ -761,9 +1220,18 @@ let a_canvas_gives_what_was_pressed () =
         Drawing.area { all with right = width /. 2. } (R.get word);
       ]
     in
-    window <Canvas width=4. height=(fun _ -> 2.) draw on_press=say on_key=(function Home -> say "home" | _ -> ()) />
+    window
+      <Canvas
+        width=4.
+        height=(fun _ -> 2.)
+        draw
+        on_press=say
+        on_key=(function Home -> say "home" | _ -> ())
+      />
   in
-  let heard expected = Alcotest.(check (list string)) "heard" expected (List.rev !said) in
+  let heard expected =
+    Alcotest.(check (list string)) "heard" expected (List.rev !said)
+  in
   headless app
     (fun t ->
       shown t [ "canvas \"one\"" ];
@@ -799,8 +1267,15 @@ let a_canvas_says_where () =
       in
       say (Printf.sprintf "%s %g,%g" what x y)
     in
-    window <Canvas width=4. height=(fun _ -> 2.) draw on_press=say on_pointer
-        on_hover=(fun _ -> say "hovered") />
+    window
+      <Canvas
+        width=4.
+        height=(fun _ -> 2.)
+        draw
+        on_press=say
+        on_pointer
+        on_hover=(fun _ -> say "hovered")
+      />
   in
   headless app
     (fun t ->
@@ -822,9 +1297,19 @@ let a_canvas_says_where () =
       Alcotest.(check (list string))
         "heard"
         [
-          "hovered"; "pressed 3,4"; "dragged 5,6"; "dragged -1,60";
-          "released -1,60"; "hovered"; "button"; "hovered"; "pressed twice 2,2";
-          "released 2,2"; "scrolled -1 7,8"; "asked 9,9"; "hovered";
+          "hovered";
+          "pressed 3,4";
+          "dragged 5,6";
+          "dragged -1,60";
+          "released -1,60";
+          "hovered";
+          "button";
+          "hovered";
+          "pressed twice 2,2";
+          "released 2,2";
+          "scrolled -1 7,8";
+          "asked 9,9";
+          "hovered";
         ]
         (List.rev !said))
     ()
@@ -836,7 +1321,9 @@ let a_canvas_keeps_a_picture () =
   let app () =
     let draw ({ width; height; _ } : Drawing.size) =
       let picture, left = R.get placed in
-      let at : Drawing.rect = { left; top = 0.; right = width; bottom = height } in
+      let at : Drawing.rect =
+        { left; top = 0.; right = width; bottom = height }
+      in
       [ Drawing.pixels picture at; Drawing.pixels picture at ]
     in
     window <Canvas width=4. height=(fun _ -> 2.) draw />
@@ -851,83 +1338,76 @@ let a_canvas_keeps_a_picture () =
       shown t [ "canvas" ])
     ()
 
+let a_picture_is_read_at_a_whole_pixel () =
+  let kept = ref None in
+  let app () =
+    let draw (size : Drawing.size) : unit Drawing.t list =
+      (match size.read ~height:296.6 "card.png" with
+      | Some (picture : Drawing.picture) -> kept := Some picture.kept
+      | None -> ());
+      []
+    in
+    window <Canvas width=4. height=(fun _ -> 2.) draw />
+  in
+  headless app
+    (fun _ ->
+      Alcotest.(check (option (float 0.)))
+        "the nearest whole pixel" (Some 297.) !kept)
+    ()
+
 let a_drawing_is_a_picture () =
-  headless (fun () -> window <Label>"Here"</Label>)
+  headless
+    (fun () -> window <Label>"Here"</Label>)
     (fun _ ->
       let drawn =
         Canvas.picture ~width:3. ~height:2.
-          [ Drawing.fill Document (Drawing.circle { x = 1.; y = 1. } ~radius:1.) ]
+          [
+            Drawing.fill Document (Drawing.circle { x = 1.; y = 1. } ~radius:1.);
+          ]
       in
       Alcotest.(check (pair int int))
         "its size" (3, 2)
         (Picture.width drawn, Picture.height drawn);
       Alcotest.check_raises "of no size"
-        (Invalid_argument "Guitype.Canvas.picture: no size")
-        (fun () ->
+        (Invalid_argument "Guitype.Canvas.picture: no size") (fun () ->
           let (_ : Picture.t) = Canvas.picture ~width:0. ~height:2. [] in
           ()))
-    ()
-
-let a_month_turns () =
-  let first = (2026, 12, 9) in
-  let day, select = R.create_signal first in
-  let app () =
-    window
-      <Month today=first selected=(R.get day) first_weekday=`Sun on_select=(R.set select) />
-  in
-  let date = Alcotest.(triple int int int) in
-  let title t =
-    match Headless.screen t |> String.split_on_char '"' with
-    | _ :: _ :: _ :: text :: _ -> String.concat " " (List.filteri (fun i _ -> i < 2) (String.split_on_char ' ' text))
-    | _ -> ""
-  in
-  let is t what expected name =
-    Alcotest.check date what expected (R.get day);
-    check what name (title t)
-  in
-  headless app
-    (fun t ->
-      is t "as given" first "December 2026";
-      Headless.press t "17";
-      is t "a day pressed" (2026, 12, 17) "December 2026";
-      Headless.key t Down;
-      Headless.key t Down;
-      is t "two weeks on" (2026, 12, 31) "December 2026";
-      Headless.key t Right;
-      is t "past the year's end" (2027, 1, 1) "January 2027";
-      Headless.key t Page_up;
-      Headless.key t Up;
-      is t "back" (2026, 11, 24) "November 2026";
-      Headless.key t Home;
-      is t "today" first "December 2026")
     ()
 
 let a_canvas_is_pointed_at () =
   let said = ref [] in
   let say text = said := text :: !said in
   let app () =
-    <Skin_window title="Skin" on_close=(fun () -> say "closed")
-      on_key=(fun c -> say (String.make 1 c))>
-      <Pixel_canvas width=20 height=10 drawing=[]
+    <Skin_window
+      title="Skin"
+      on_close=(fun () -> say "closed")
+      on_key=(fun key -> say (Key.name key))>
+      <Pixel_canvas
+        width=20
+        height=10
+        drawing=[]
         on_drop=(fun files ~x ~y ->
-          say (Printf.sprintf "%s at %d,%d" (String.concat " " files) x y))
+                  say
+                    (Printf.sprintf "%s at %d,%d" (String.concat " " files) x y))
         on_pointer=(fun what ~x ~y ->
-          let what =
-            match what with
-            | Pixel_canvas.Pressed Alone -> "pressed"
-            | Pressed Shift -> "pressed with Shift"
-            | Pressed Command -> "pressed with Command"
-            | Moved -> "moved"
-            | Released -> "released"
-            | Scrolled -> "scrolled"
-            | Double_clicked -> "double-clicked"
-          in
-          say (Printf.sprintf "%s %d,%d" what x y)) />
+                     let what =
+                       match what with
+                       | Pixel_canvas.Pressed Alone -> "pressed"
+                       | Pressed Shift -> "pressed with Shift"
+                       | Pressed Command -> "pressed with Command"
+                       | Moved -> "moved"
+                       | Released -> "released"
+                       | Scrolled -> "scrolled"
+                       | Double_clicked -> "double-clicked"
+                     in
+                     say (Printf.sprintf "%s %d,%d" what x y))
+      />
     </Skin_window>
   in
   headless app
     (fun t ->
-      check "shown" "skin window \"Skin\"\n  pixels (20 by 10)" (Headless.screen t);
+      check "shown" "skin window \"Skin\"\n  pixels (20 by 10)"
+        (Headless.screen t);
       Headless.drag t ~from:(1, 2) ~to_:(30, -4);
       Headless.shift_click t ~x:3 ~y:4;
       Headless.drop t [ "/a"; "/b" ] ~x:5 ~y:6;
@@ -935,7 +1415,16 @@ let a_canvas_is_pointed_at () =
       Headless.close t "Skin";
       Alcotest.(check (list string))
         "heard"
-        [ "pressed 1,2"; "moved 30,-4"; "released 30,-4"; "pressed with Shift 3,4"; "released 3,4"; "/a /b at 5,6"; "x"; "closed" ]
+        [
+          "pressed 1,2";
+          "moved 30,-4";
+          "released 30,-4";
+          "pressed with Shift 3,4";
+          "released 3,4";
+          "/a /b at 5,6";
+          "X";
+          "closed";
+        ]
         (List.rev !said))
     ()
 
@@ -949,7 +1438,11 @@ let a_slider_gives_its_value () =
   let app () =
     <Window title="Slider" on_close=(fun () -> ())>
       <Column>
-        <Slider enabled=false value=1. on_change=(fun _ -> Alcotest.fail "a disabled slider moved") />
+        <Slider
+          enabled=false
+          value=1.
+          on_change=(fun _ -> Alcotest.fail "a disabled slider moved")
+        />
         <Slider value=(R.get value) on_change=(R.set set_value) />
         <Label>(Float.to_string (R.get value))</Label>
       </Column>
@@ -961,7 +1454,8 @@ let a_slider_gives_its_value () =
       Alcotest.(check (float 0.001)) "where it was moved" 0.75 (R.get value);
       R.set set_value 0.5;
       Headless.settle t;
-      Alcotest.(check bool) "it follows its value" true
+      Alcotest.(check bool)
+        "it follows its value" true
         (List.exists
            (fun line -> String.equal (String.trim line) "slider \"0.5\"")
            (String.split_on_char '\n' (Headless.screen t))))
@@ -972,51 +1466,94 @@ let () =
     [
       ( "lists",
         [
-          Alcotest.test_case "a slider gives its value" `Quick a_slider_gives_its_value;
-          Alcotest.test_case "a choice gives its value" `Quick a_choice_gives_its_value;
-          Alcotest.test_case "a sidebar gives its value" `Quick a_sidebar_gives_its_value;
-          Alcotest.test_case "a list gives its value" `Quick a_list_gives_its_value;
-          Alcotest.test_case "a table gives its row" `Quick a_table_gives_its_row;
-          Alcotest.test_case "a row is made once a key" `Quick a_row_is_made_once_a_key;
+          Alcotest.test_case "a slider gives its value" `Quick
+            a_slider_gives_its_value;
+          Alcotest.test_case "a choice gives its value" `Quick
+            a_choice_gives_its_value;
+          Alcotest.test_case "a sidebar gives its value" `Quick
+            a_sidebar_gives_its_value;
+          Alcotest.test_case "a list gives its value" `Quick
+            a_list_gives_its_value;
+          Alcotest.test_case "a table gives its row" `Quick
+            a_table_gives_its_row;
+          Alcotest.test_case "a hidden field shows bullets" `Quick
+            a_hidden_field_shows_bullets;
+          Alcotest.test_case "a form field is edited by its row" `Quick
+            a_form_field_is_edited_by_its_row;
+          Alcotest.test_case "a row is made once a key" `Quick
+            a_row_is_made_once_a_key;
           QCheck_alcotest.to_alcotest rows_are_the_list;
         ] );
       ( "views",
         [
-          Alcotest.test_case "a frame sizes any view" `Quick a_frame_sizes_any_view;
+          Alcotest.test_case "a frame sizes any view" `Quick
+            a_frame_sizes_any_view;
           Alcotest.test_case "a margin has sides" `Quick a_margin_has_sides;
-          Alcotest.test_case "a frame sizes a computed view" `Quick a_frame_sizes_a_computed_view;
-          Alcotest.test_case "a backdrop is behind its children" `Quick a_backdrop_is_behind_its_children;
-          Alcotest.test_case "tools are as large as asked" `Quick tools_are_as_large_as_asked;
-          Alcotest.test_case "a palette is searched" `Quick a_palette_is_searched;
-          Alcotest.test_case "controls call their handlers" `Quick controls_call_their_handlers;
+          Alcotest.test_case "a window is no wider than asked" `Quick
+            a_window_is_no_wider_than_asked;
+          Alcotest.test_case "a frame sizes a computed view" `Quick
+            a_frame_sizes_a_computed_view;
+          Alcotest.test_case "a backdrop is behind its children" `Quick
+            a_backdrop_is_behind_its_children;
+          Alcotest.test_case "tools are as large as asked" `Quick
+            tools_are_as_large_as_asked;
+          Alcotest.test_case "a palette is searched" `Quick
+            a_palette_is_searched;
+          Alcotest.test_case "controls call their handlers" `Quick
+            controls_call_their_handlers;
           Alcotest.test_case "a match is kept while its value is" `Quick
             a_match_is_kept_while_its_value_is;
-          Alcotest.test_case "a window opens and closes" `Quick a_window_opens_and_closes;
-          Alcotest.test_case "pages and tabs show one" `Quick pages_and_tabs_show_one;
+          Alcotest.test_case "a window opens and closes" `Quick
+            a_window_opens_and_closes;
+          Alcotest.test_case "an open window comes to the front" `Quick
+            an_open_window_comes_to_the_front;
+          Alcotest.test_case "pages and tabs show one" `Quick
+            pages_and_tabs_show_one;
           Alcotest.test_case "a menu acts" `Quick a_menu_acts;
+          Alcotest.test_case "a menu offers choices" `Quick
+            a_menu_offers_choices;
           Alcotest.test_case "parts follow" `Quick parts_follow;
           Alcotest.test_case "a panel answers" `Quick a_panel_answers;
-          Alcotest.test_case "a navigator navigates" `Quick a_navigator_navigates;
-          Alcotest.test_case "a popover is dismissed" `Quick a_popover_is_dismissed;
+          Alcotest.test_case "a navigator navigates" `Quick
+            a_navigator_navigates;
+          Alcotest.test_case "a popover is dismissed" `Quick
+            a_popover_is_dismissed;
           Alcotest.test_case "a canvas gives what was pressed" `Quick
             a_canvas_gives_what_was_pressed;
+          Alcotest.test_case "settings keep numbers as text" `Quick
+            settings_keep_numbers_as_text;
+          Alcotest.test_case "a canvas says its size" `Quick
+            a_canvas_says_its_size;
           Alcotest.test_case "a canvas says where" `Quick a_canvas_says_where;
-          Alcotest.test_case "a backdrop is pointed at" `Quick a_backdrop_is_pointed_at;
-          Alcotest.test_case "a search is chosen from" `Quick a_search_is_chosen_from;
-          Alcotest.test_case "a canvas keeps a picture" `Quick a_canvas_keeps_a_picture;
-          Alcotest.test_case "a drawing is a picture" `Quick a_drawing_is_a_picture;
+          Alcotest.test_case "a backdrop is pointed at" `Quick
+            a_backdrop_is_pointed_at;
+          Alcotest.test_case "a search is chosen from" `Quick
+            a_search_is_chosen_from;
+          Alcotest.test_case "a canvas keeps a picture" `Quick
+            a_canvas_keeps_a_picture;
+          Alcotest.test_case "a picture is read at a whole pixel" `Quick
+            a_picture_is_read_at_a_whole_pixel;
+          Alcotest.test_case "a drawing is a picture" `Quick
+            a_drawing_is_a_picture;
           Alcotest.test_case "a text is edited" `Quick a_text_is_edited;
           Alcotest.test_case "a tool is pressed" `Quick a_tool_is_pressed;
-          Alcotest.test_case "media buttons are pressed" `Quick media_buttons_are_pressed;
-          Alcotest.test_case "a month turns" `Quick a_month_turns;
-          Alcotest.test_case "a canvas is pointed at" `Quick a_canvas_is_pointed_at;
-          Alcotest.test_case "pixels are of their size" `Quick pixels_are_of_their_size;
+          Alcotest.test_case "media buttons are pressed" `Quick
+            media_buttons_are_pressed;
+          Alcotest.test_case "media buttons are the app's" `Quick
+            media_buttons_are_the_apps;
+          Alcotest.test_case "a canvas is pointed at" `Quick
+            a_canvas_is_pointed_at;
+          Alcotest.test_case "pixels are of their size" `Quick
+            pixels_are_of_their_size;
         ] );
       ( "program",
         [
-          Alcotest.test_case "a fork is not its effect" `Quick a_fork_is_not_its_effect;
+          Alcotest.test_case "a fork is not its effect" `Quick
+            a_fork_is_not_its_effect;
           Alcotest.test_case "a handler asks" `Quick a_handler_asks;
+          Alcotest.test_case "a handler tells" `Quick a_handler_tells;
           Alcotest.test_case "a menu is asked" `Quick a_menu_is_asked;
-          Alcotest.test_case "a cancelled dialog goes" `Quick a_cancelled_dialog_goes;
+          Alcotest.test_case "a cancelled dialog goes" `Quick
+            a_cancelled_dialog_goes;
         ] );
     ]

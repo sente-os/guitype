@@ -8,11 +8,12 @@ license: "MIT"
 homepage: "https://github.com/sente-os/guitype"
 bug-reports: "https://github.com/sente-os/guitype/issues"
 depends: [
-  "dune" {>= "3.19"}
+  "dune" {>= "3.18"}
   "ocaml" {>= "5.5"}
   "eio" {>= "1.5"}
   "mtime" {>= "2.1.0"}
   "ptime" {>= "1.2.0"}
+  "logs" {>= "0.7.0"}
   "eio_main" {>= "1.5"}
   "mlx" {>= "0.12"}
   "ppx_guitype" {= version}

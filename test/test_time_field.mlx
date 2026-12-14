@@ -3,20 +3,22 @@ module R = Reactive
 
 type clock = Twelve | Twenty_four
 
-let key : char -> Canvas.key = function
+let key : char -> Key.t = function
   | '^' -> Up
   | '_' -> Down
   | '+' -> Page_up
   | '-' -> Page_down
   | '<' -> Left
   | '>' -> Right
-  | c -> Typed c
+  | c -> Char c
 
 let field clock (hour, minute) f =
   Eio_main.run @@ fun _env ->
   let time, set_time = R.create_signal { Time_field.hour; minute } in
   let clock =
-    match clock with Twelve -> Locale.Twelve_hours | Twenty_four -> Twenty_four_hours
+    match clock with
+    | Twelve -> Locale.Twelve_hours
+    | Twenty_four -> Twenty_four_hours
   in
   let app () =
     <Window title="Time" on_close=(fun () -> ())>
@@ -32,14 +34,18 @@ let after clock from keys =
   field clock from (fun t -> String.iter (fun c -> Headless.key t (key c)) keys)
 
 let case clock from keys expected =
-  Alcotest.test_case (Printf.sprintf "%d:%02d %S" (fst from) (snd from) keys) `Quick (fun () ->
+  Alcotest.test_case
+    (Printf.sprintf "%d:%02d %S" (fst from) (snd from) keys)
+    `Quick
+    (fun () ->
       Alcotest.(check (pair int int)) keys expected (after clock from keys))
 
 let always_a_time () =
   let random = Random.State.make [| 2026 |] in
   for _ = 1 to 200 do
     let keys =
-      String.init (Random.State.int random 40) (fun _ -> Char.chr (32 + Random.State.int random 95))
+      String.init (Random.State.int random 40) (fun _ ->
+          Char.chr (32 + Random.State.int random 95))
     in
     let clock = if Random.State.bool random then Twelve else Twenty_four in
     let hour, minute =
@@ -53,7 +59,7 @@ let erased () =
   Alcotest.(check (pair int int))
     "a digit after Backspace starts again" (2, 0)
     (field Twenty_four (9, 0) (fun t ->
-         List.iter (Headless.key t) [ Typed '1'; Backspace; Typed '2' ]))
+         List.iter (Headless.key t) [ Char '1'; Backspace; Char '2' ]))
 
 let a_half_hour_is_picked () =
   Alcotest.(check (pair int int))
@@ -107,7 +113,9 @@ let () =
       ( "by other means",
         [
           Alcotest.test_case "erased" `Quick erased;
-          Alcotest.test_case "a half hour is picked" `Quick a_half_hour_is_picked;
+          Alcotest.test_case "a half hour is picked" `Quick
+            a_half_hour_is_picked;
         ] );
-      ("always a time", [ Alcotest.test_case "whatever is typed" `Quick always_a_time ]);
+      ( "always a time",
+        [ Alcotest.test_case "whatever is typed" `Quick always_a_time ] );
     ]

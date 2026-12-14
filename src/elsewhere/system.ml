@@ -102,79 +102,23 @@ let begin_download () = 0
 let cancel_download (_ : int) = ()
 let download (_ : int) (_ : string) (_ : string) (_ : int) = absent
 
-module Haiku = struct
-  type raw =
-    | Raw_string of string
-    | Raw_int32 of int32
-    | Raw_int64 of int64
-    | Raw_time of int64
+type folder = Settings | Cache | Data | System_data | Home
 
-  type kind = String | Int32 | Int64 | Time
-  type folder = Settings | Cache | Data | System_data
+let find_folder folder =
+  Filename.concat
+    (Filename.get_temp_dir_name ())
+    (match folder with
+    | Settings -> "settings"
+    | Cache -> "cache"
+    | Data -> "data"
+    | System_data -> "system data"
+    | Home -> "home")
 
-  type value =
-    | String of string
-    | Int32 of int32
-    | Int64 of int64
-    | Bool of bool
-    | Float of float
-    | Rect of float * float * float * float
-    | Message of message
-
-  and message = (string * value) list
-
-  let read_attribute _path _name = None
-  let write_attribute _path _name (_ : raw) = absent
-  let copy_attribute _from _into _name = absent
-  let remove_attribute _path _name = absent
-
-  let install_type _name _description _long_description _app _attributes =
-    absent
-
-  let set_rule _name _rule = absent
-  let claim_type _name _app = absent
-  let type_of_file _path = None
-  let set_type _path _name = absent
-
-  let find_folder folder =
-    Filename.concat
-      (Filename.get_temp_dir_name ())
-      (match folder with
-      | Settings -> "settings"
-      | Cache -> "cache"
-      | Data -> "data"
-      | System_data -> "system data")
-
-  let move_to_trash _path = absent
-  let show_in_tracker _path = absent
-  let set_signature _path _signature = absent
-  let is_background _path = false
-  let add_to_deskbar _name _path = absent
-  let remove_from_deskbar _name = absent
-  let deskbar_frame () = (0., 0., 0., 0.)
-  let has_thumbnail _path = false
-  let set_thumbnail _path _picture = absent
-  let notify _id _title _text _opens = absent
-  let read_message _path = absent
-  let write_message _path (_ : message) = absent
-
-  type key_kind = Password_key | Data_key | Certificate_key
-  type purpose = Generic | Keyring | Web | Network | Volume
-  type keystore_failure = Refused | Failed of string
-
-  type key = {
-    kind : key_kind;
-    purpose : purpose;
-    identifier : string;
-    secondary_identifier : string;
-    data : string;
-  }
-
-  let not_here = Error (Failed "only on Haiku")
-  let keyrings () = not_here
-  let keys _keyring = not_here
-  let add_key _keyring (_ : key) = not_here
-  let remove_key _keyring (_ : key) = not_here
-  let key_applications _keyring = not_here
-  let remove_key_application _keyring _signature = not_here
-end
+let move_to_trash _path = absent
+let reveal _path = absent
+let notify _id _title _text _opens = absent
+let add_sound _name _file = Ok ()
+let play_sound _name = Ok ()
+let open_url _url = absent
+let log (_ : Logs.level) (_ : string) = ()
+let start_log () = ()

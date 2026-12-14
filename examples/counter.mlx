@@ -20,18 +20,22 @@ let counter ~mono_clock () =
       <Button on_click=(fun () -> R.update set_count succ)>"+"</Button>
       <Button on_click=increment_later>"+ in a second"</Button>
     </Row>
-    <Show when_=(R.get count >= 3)>(fun () -> <Label>"Three or more."</Label>)</Show>
+    <Show when_=(R.get count >= 3)>
+      (fun () -> <Label>"Three or more."</Label>)
+    </Show>
   </Window>
 
 let () =
+  Log.setup ();
   Eio_main.run @@ fun env ->
   let mono_clock = Eio.Stdenv.mono_clock env in
   App.main ~id:"application/x-vnd.sente-counter"
-    ~about:{
+    ~about:
+      {
         name = "Counter";
         version = "0.1";
         description = "A button that counts its clicks.";
         maker = "Sente";
         since = 2026;
       }
-      (counter ~mono_clock)
+    (counter ~mono_clock)

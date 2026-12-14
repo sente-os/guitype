@@ -16,7 +16,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BView`, pixel drawing | `Pixel_canvas` | partial |
 | `BWindow`, skinned | `Skin_window` | partial |
 | `BScreen` | | not yet |
-| `BAlert` | `Dialog.alert` | done |
+| `BAlert` | `Dialog.alert`, `Dialog.tell` | done |
 | `BToolTip` | `Canvas` (`tip`) | partial |
 | `BCursor` | | not yet |
 | `BDragger`, `BShelf` | | not yet |
@@ -59,7 +59,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 
 | Haiku | guitype | State |
 |---|---|---|
-| `BMenuBar`, `BMenu`, `BMenuItem`, `BSeparatorItem` | `App.run`, `Menu`, `Menu.Item`, `Menu.Separator` | partial |
+| `BMenuBar`, `BMenu`, `BMenuItem`, `BSeparatorItem` | `App.run`, `Menu`, `Menu.Item`, `Menu.Separator`, `Menu.Choice` | partial |
 | `BPopUpMenu` | `Dialog.menu` | done |
 
 ## Layout
@@ -86,13 +86,13 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `B_SILENT_RELAUNCH` | `App.on_reopen` | done |
 | `B_QUIT_REQUESTED`, settings | `App.on_settings`, `App.on_quit` | done |
 | `BDeskbar` | `Haiku.Deskbar.add`, `Haiku.Deskbar.remove`, `Haiku.Deskbar.frame` | partial |
-| Settings files | `Setting.flag`, `Setting.text`, `Setting.error_to_string` | partial |
+| Settings files | `Setting.flag`, `Setting.text`, `Setting.number`, `Setting.int`, `Setting.value`, `Setting.error_to_string` | partial |
 | `BAboutWindow` | `App.run` (`about`) | done |
 | `BLooper`, `BHandler`, `BMessage` | `App.fork` | done |
-| `BRoster` | `Program.start`, `Program.activate`, `Program.error_to_string` | partial |
+| `BRoster` | `Program.start`, `Program.activate`, `Program.open_url`, `Program.error_to_string` | partial |
 | `BClipboard` | `Clipboard.copy` | partial |
 | Dropped files, `RefsReceived`, `ArgvReceived` | `Window`, `App.on_open` | done |
-| `BNotification` | `Haiku.Notification.show` | partial |
+| `BNotification` | `Notification.show`, `Notification.error_to_string` | partial |
 | `BKeyStore`, `BKey`, `BPasswordKey` | `Haiku.Keystore.keyrings`, `Haiku.Keystore.keys`, `Haiku.Keystore.add`, `Haiku.Keystore.remove`, `Haiku.Keystore.applications`, `Haiku.Keystore.remove_application`, `Haiku.Keystore.error_to_string` | partial |
 | `BMessageRunner` | | not planned |
 
@@ -111,9 +111,9 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BVolumeRoster` | | not yet |
 | `BResources` | | not yet |
 | `BEntry`, `BPath`, `BDirectory`, `BFile` | | not planned |
-| `find_directory` | `Haiku.Folder.find` | partial |
-| Trash | `Haiku.Trash.move` | done |
-| Show in Tracker | `Haiku.Tracker.show` | done |
+| `find_directory` | `Files.folder`, `Files.error_to_string` | partial |
+| Trash | `Files.trash` | done |
+| Show in Tracker | `Files.reveal` | done |
 | `BMessage` files | `Haiku.Message.read`, `Haiku.Message.write`, `Haiku.Message.find` | partial |
 
 ## Translation Kit
@@ -135,6 +135,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 
 | Haiku | guitype | State |
 |---|---|---|
+| `system_beep`, `add_system_beep_event`, `BMediaFiles` | `Sound.event`, `Sound.play` | done |
 | `BSoundPlayer`, `BFileGameSound` | | not yet |
 | `BMediaFile`, `BMediaTrack` | | not yet |
 
@@ -162,7 +163,6 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | What | guitype | State |
 |---|---|---|
 | Labelled fields | `Form`, `Form.Field` | done |
-| Month calendar | `Month` | done |
 | Time of day | `Time_field` | done |
 | Clickable card | `Tile`, `Tile.Name`, `Tile.Text` | partial |
 | List or grid | `For` | done |

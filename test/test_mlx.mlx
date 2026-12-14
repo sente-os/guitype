@@ -1,7 +1,6 @@
 module R = Guitype.Reactive
 
 let in_root f = R.create_root (fun dispose -> f dispose)
-
 let made = ref 0
 let shown = ref []
 
@@ -18,6 +17,7 @@ end
 
 module Button = struct
   let pressed = ref (fun () -> ())
+
   let make ~on_click ~children () =
     pressed := on_click;
     Label.make ~children ()
@@ -52,8 +52,7 @@ let an_expression_follows_its_signals () =
   let count, set_count = R.create_signal 0 in
   <Label>"Clicked " (Int.to_string (R.get count)) " times"</Label>;
   R.set set_count 2;
-  Alcotest.check texts "the text follows the count" [ "Clicked 2 times" ]
-    !shown
+  Alcotest.check texts "the text follows the count" [ "Clicked 2 times" ] !shown
 
 let a_property_follows_its_signals () =
   reset ();
@@ -84,11 +83,7 @@ let a_handler_is_passed_as_it_is () =
 let an_element_is_made_once () =
   reset ();
   in_root @@ fun _ ->
-  <Row>
-    <Label>"a"</Label>
-    <Row.Part>"b"</Row.Part>
-    <Glue />
-  </Row>;
+  <Row><Label>"a"</Label> <Row.Part>"b"</Row.Part> <Glue /></Row>;
   R.set set_tick 1;
   R.set set_tick 2;
   Alcotest.(check int) "three made, for all the row's runs" 3 !made;

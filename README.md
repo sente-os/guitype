@@ -51,6 +51,7 @@ let counter () =
   </Window>
 
 let () =
+  Log.setup ();
   Eio_main.run @@ fun _env ->
   App.main ~id:"application/x-vnd.example-counter"
     ~about:{

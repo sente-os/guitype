@@ -19,8 +19,8 @@ build: ## build everything
 test: ## run the tests that need no Haiku
 	$(OPAM) dune test --force
 
-lint: ## check the release build and the rules
-	$(OPAM) dune build @all
+lint: ## check the release build, the layout and the rules
+	$(OPAM) dune build @all @fmt
 	$(OPAM) dune build --profile release @all
 	$(OPAM) litany check
 

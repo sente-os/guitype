@@ -19,9 +19,12 @@ let todos () =
   in
   let complete id completed =
     R.update set_todos
-      (List.map (fun (t : todo) -> if t.id = id then { t with completed } else t))
+      (List.map (fun (t : todo) ->
+           if t.id = id then { t with completed } else t))
   in
-  let remove id = R.update set_todos (List.filter (fun (t : todo) -> t.id <> id)) in
+  let remove id =
+    R.update set_todos (List.filter (fun (t : todo) -> t.id <> id))
+  in
   let left =
     R.create_memo (fun () ->
         List.length (List.filter (fun t -> not t.completed) (R.get todos)))
@@ -29,28 +32,33 @@ let todos () =
   let row todo =
     let id = (R.get todo).id in
     <Row>
-      <Checkbox checked=((R.get todo).completed) on_toggle=(complete id) />
-      <Label>((R.get todo).title)</Label>
+      <Checkbox checked=(R.get todo).completed on_toggle=(complete id) />
+      <Label>(R.get todo).title</Label>
       <Button on_click=(fun () -> remove id)>"Remove"</Button>
     </Row>
   in
-  <Window title=(Printf.sprintf "Todos: %d left" (R.get left)) on_close=App.quit>
+  <Window
+    title=(Printf.sprintf "Todos: %d left" (R.get left)) on_close=App.quit>
     <Row>
       <Text_field label="New:" text=(R.get draft) on_change=(R.set set_draft) />
       <Button enabled=(typed ()) on_click=add>"Add"</Button>
     </Row>
     <For key=(fun t -> Int.to_string t.id) each=(R.get todos)>row</For>
-    <Show when_=(List.is_empty (R.get todos))>(fun () -> <Label>"Nothing to do."</Label>)</Show>
+    <Show when_=(List.is_empty (R.get todos))>
+      (fun () -> <Label>"Nothing to do."</Label>)
+    </Show>
   </Window>
 
 let () =
+  Log.setup ();
   Eio_main.run @@ fun _env ->
   App.main ~id:"application/x-vnd.sente-todos"
-    ~about:{
+    ~about:
+      {
         name = "Todos";
         version = "0.1";
         description = "What there is to do.";
         maker = "Sente";
         since = 2026;
       }
-      todos
+    todos

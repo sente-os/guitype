@@ -19,6 +19,8 @@
 #include <OS.h>
 #include <Node.h>
 #include <Notification.h>
+#include <Beep.h>
+#include <MediaFiles.h>
 #include <NodeInfo.h>
 #include <Path.h>
 #include <Rect.h>
@@ -28,6 +30,8 @@
 #include <Volume.h>
 #include <fs_attr.h>
 #include <fs_index.h>
+#include <string>
+#include <thread>
 #include <fs_info.h>
 
 #include <errno.h>
@@ -216,7 +220,7 @@ value gui_folder_find(value kind) {
   CAMLparam1(kind);
   static const directory_which folders[] = {B_USER_SETTINGS_DIRECTORY, B_USER_CACHE_DIRECTORY,
                                             B_USER_NONPACKAGED_DATA_DIRECTORY,
-                                            B_SYSTEM_DATA_DIRECTORY};
+                                            B_SYSTEM_DATA_DIRECTORY, B_USER_DIRECTORY};
   int which = Int_val(kind);
   BPath path;
   find_directory(folders[which], &path, which < 3);
@@ -399,6 +403,40 @@ value gui_notification_show(value id, value title, value text, value opens) {
     notification.SetOnClickFile(&ref);
   status_t status = notification.Send();
   if (status != B_OK) CAMLreturn(failure(String_val(title), status));
+  CAMLreturn(ok_unit());
+}
+
+value gui_sound_add(value name, value file) {
+  CAMLparam2(name, file);
+  // An event listed already keeps its sound, the person's choice, a file or
+  // none: only a new one is given the program's.
+  BMediaFiles files;
+  status_t status = files.RewindRefs(BMediaFiles::B_SOUNDS);
+  if (status != B_OK) CAMLreturn(failure(String_val(name), status));
+  BString listed;
+  while (files.GetNextRef(&listed) == B_OK)
+    if (listed == String_val(name)) CAMLreturn(ok_unit());
+  // The media server lists the event but never replies, so this says
+  // B_BAD_REPLY when it worked: Mail and the notification server pay it no
+  // heed either.
+  add_system_beep_event(String_val(name));
+  entry_ref ref;
+  status = get_ref_for_path(String_val(file), &ref);
+  if (status == B_OK)
+    status = files.SetRefFor(BMediaFiles::B_SOUNDS, String_val(name), ref);
+  if (status != B_OK) CAMLreturn(failure(String_val(file), status));
+  CAMLreturn(ok_unit());
+}
+
+value gui_sound_play(value name) {
+  CAMLparam1(name);
+  // system_beep waits for the add-on server, which makes a player the first
+  // time an event plays: on a thread of its own it never holds up a window.
+  // Its answer is not worth waiting for either, since the server replies
+  // without the field it looks for, B_BAD_REPLY even when it played.
+  std::thread([event = std::string(String_val(name))] {
+    system_beep(event.c_str());
+  }).detach();
   CAMLreturn(ok_unit());
 }
 

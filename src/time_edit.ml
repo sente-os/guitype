@@ -12,17 +12,19 @@ let written (clock : Locale.clock) minutes =
 let half_day = 12 * 60
 let day = 2 * half_day
 
-type t = {
-  minutes : int;
-  at : int;
-  typed : int option;
-}
+type t = { minutes : int; at : int; typed : int option }
 
-let set t minutes = { t with minutes = ((minutes mod day) + day) mod day; typed = None }
+let set t minutes =
+  { t with minutes = ((minutes mod day) + day) mod day; typed = None }
+
 let make minutes = set { minutes = 0; at = 0; typed = None } minutes
 
 let go ~parts t at =
-  { t with typed = None; at = (if at >= 0 && at < List.length parts then at else t.at) }
+  {
+    t with
+    typed = None;
+    at = (if at >= 0 && at < List.length parts then at else t.at);
+  }
 
 let part ~parts t = Option.value (List.nth_opt parts t.at) ~default:Hour
 
@@ -35,7 +37,9 @@ let step ~parts t by =
   | Half -> set t (t.minutes + half_day)
 
 let page ~parts t by =
-  let size = match part ~parts t with Hour -> 2 * 60 | Minute -> 15 | Half -> half_day in
+  let size =
+    match part ~parts t with Hour -> 2 * 60 | Minute -> 15 | Half -> half_day
+  in
   set t (t.minutes + (by * size))
 
 let is_half = function Half -> true | Hour | Minute -> false
@@ -53,7 +57,10 @@ let digit ~parts t d =
   | Half -> t
   | Minute ->
       let number, second = joined 59 in
-      next (set t (t.minutes - (t.minutes mod 60) + number)) ~number ~whole:(second || d > 5)
+      next
+        (set t (t.minutes - (t.minutes mod 60) + number))
+        ~number
+        ~whole:(second || d > 5)
   | Hour ->
       let number, second = joined 23 in
       let twelve = List.exists is_half parts in

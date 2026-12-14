@@ -29,7 +29,9 @@ let what_is_under_hangs () =
 
 let an_edge_is_met () =
   let check name expected ?(others = [ main ]) held =
-    Alcotest.(check (pair int int)) name expected (nearest [ held ] others screen)
+    Alcotest.(check (pair int int))
+      name expected
+      (nearest [ held ] others screen)
   in
   check "under it, in line" (-4, 5) (104, 195, 203, 294);
   check "far off" (0, 0) (400, 400, 499, 499);
@@ -52,9 +54,11 @@ let () =
     [
       ( "snap",
         [
-          Alcotest.test_case "what touches goes along" `Quick what_touches_goes_along;
+          Alcotest.test_case "what touches goes along" `Quick
+            what_touches_goes_along;
           Alcotest.test_case "what is under hangs" `Quick what_is_under_hangs;
           Alcotest.test_case "an edge is met" `Quick an_edge_is_met;
-          Alcotest.test_case "a dragged corner lines up" `Quick a_dragged_corner_lines_up;
+          Alcotest.test_case "a dragged corner lines up" `Quick
+            a_dragged_corner_lines_up;
         ] );
     ]

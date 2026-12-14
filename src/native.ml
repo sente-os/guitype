@@ -1,7 +1,7 @@
 type id = int
-
 type font = Plain | Bold | Fixed | Heading | Title
 type alignment = Left | Center | Right
+
 type spacing =
   | Default
   | Small
@@ -11,16 +11,14 @@ type spacing =
   | Ems of float
 
 type align = Unaligned | Start | Middle | Finish
-
 type alert = Info | Idea | Warning | Stop
-
-type key = Left_arrow | Right_arrow | Up_arrow | Down_arrow | Char of char
-type shortcut = Escape | Command of key
-
 type icon_kind = Icon_file | Icon_type | Icon_picture
 type arrow = Back | Forward | Up
 type place = Drag | Menu | Minimize | Resize
-type side_line = Side_heading of string | Side_entry of icon_kind * string * string
+
+type side_line =
+  | Side_heading of string
+  | Side_entry of icon_kind * string * string
 
 type canvas_key =
   | Key_left
@@ -34,10 +32,18 @@ type canvas_key =
   | Key_enter
   | Key_backspace
   | Key_delete
+  | Key_escape
   | Key_typed of int
   | Key_command of canvas_key
 
-type canvas = { keys : bool; hovers : bool; scrolls : bool; wider : bool; taller : bool; points : bool }
+type canvas = {
+  keys : bool;
+  hovers : bool;
+  scrolls : bool;
+  wider : bool;
+  taller : bool;
+  points : bool;
+}
 
 type text_size = Body_size | Heading_size | Title_size
 type tone = Text_tone | Muted_tone | Link_tone
@@ -53,7 +59,6 @@ type span = {
 }
 
 type text_command = Cut | Copy | Paste | Select_all
-
 type media_symbol = Skip_back | Play_pause | Stop_symbol | Skip_forward
 type media_state = Media_playing | Media_paused | Media_stopped
 
@@ -76,13 +81,13 @@ type mark =
   | Write of int * int * int * int * bool * string
 
 type op =
-  | Window_create of id * spacing * bool
+  | Window_create of id * spacing * bool * bool
   | Window_set_title of id * string
   | Window_show of id * float * float
   | Window_destroy of id
   | Label_create of id * font * alignment * bool * bool
   | Button_create of id * string
-  | Text_field_create of id * string
+  | Text_field_create of id * string * bool
   | Group_create of id * bool * spacing
   | Set_text of id * string
   | Insert of id * int * id
@@ -106,7 +111,7 @@ type op =
   | Toolbar_create of id
   | Tool_button_create of id * arrow
   | Set_toolbar of id * id
-  | Add_shortcut of id * shortcut * id
+  | Add_shortcut of id * int * bool * bool * id
   | Focus of id
   | List_create of id * bool
   | Set_items of id * side_line list
@@ -167,17 +172,44 @@ type op =
   | Backdrop_create of id * canvas
   | Media_button_create of id * media_symbol * bool * bool
   | Set_media_state of id * media_state
+  | Menu_choice_create of id * string
+  | Window_front of id
+
+let raw_name = function
+  | 0x1c -> "Left"
+  | 0x1d -> "Right"
+  | 0x1e -> "Up"
+  | 0x1f -> "Down"
+  | 0x0b -> "Page up"
+  | 0x0c -> "Page down"
+  | 0x01 -> "Home"
+  | 0x04 -> "End"
+  | 0x0a -> "Enter"
+  | 0x1b -> "Escape"
+  | 0x08 -> "Backspace"
+  | 0x7f -> "Delete"
+  | 0x20 -> "Space"
+  | code when code > 0x20 && code < 0x7f ->
+      String.make 1 (Char.uppercase_ascii (Char.chr code))
+  | code -> Printf.sprintf "key %d" code
+
+let shortcut_name raw ~command ~shift =
+  let name = raw_name raw in
+  let name = if shift then "Shift+" ^ name else name in
+  if command then Wording.command name else name
 
 let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 
 let describe = function
-  | Window_create (id, _, _) -> Some (Printf.sprintf "%d window" id)
+  | Window_create (id, _, _, _) -> Some (Printf.sprintf "%d window" id)
   | Window_set_title (id, title) -> Some (Printf.sprintf "%d title %S" id title)
   | Label_create (id, _, _, _, _) -> Some (Printf.sprintf "%d label" id)
   | Button_create (id, _) -> Some (Printf.sprintf "%d button" id)
-  | Text_field_create (id, label) -> Some (Printf.sprintf "%d text field %S" id label)
+  | Text_field_create (id, label, _) ->
+      Some (Printf.sprintf "%d text field %S" id label)
   | Group_create (id, _, _) -> Some (Printf.sprintf "%d group" id)
-  | Checkbox_create (id, label) -> Some (Printf.sprintf "%d checkbox %S" id label)
+  | Checkbox_create (id, label) ->
+      Some (Printf.sprintf "%d checkbox %S" id label)
   | Scroll_create (id, _, _, _, _) -> Some (Printf.sprintf "%d scroll" id)
   | Item_create (id, _) -> Some (Printf.sprintf "%d item" id)
   | Pages_create id -> Some (Printf.sprintf "%d pages" id)
@@ -189,50 +221,59 @@ let describe = function
   | Icon_create (id, _) -> Some (Printf.sprintf "%d icon" id)
   | Set_icon (id, _, source) -> Some (Printf.sprintf "%d icon %S" id source)
   | Tabs_create id -> Some (Printf.sprintf "%d tabs" id)
-  | Add_tab (id, label, child, _) -> Some (Printf.sprintf "%d tab %S %d" id label child)
+  | Add_tab (id, label, child, _) ->
+      Some (Printf.sprintf "%d tab %S %d" id label child)
   | Toolbar_create id -> Some (Printf.sprintf "%d toolbar" id)
-  | Tool_button_create (id, arrow) -> Some (Printf.sprintf "%d tool button %s" id (arrow_name arrow))
-  | Add_shortcut (_, shortcut, id) ->
-      let key = function
-        | Left_arrow -> "Left"
-        | Right_arrow -> "Right"
-        | Up_arrow -> "Up"
-        | Down_arrow -> "Down"
-        | Char c -> String.make 1 (Char.uppercase_ascii c)
-      in
-      let name = match shortcut with Escape -> "Escape" | Command k -> Wording.command (key k) in
-      Some (Printf.sprintf "%d shortcut %s" id name)
+  | Tool_button_create (id, arrow) ->
+      Some (Printf.sprintf "%d tool button %s" id (arrow_name arrow))
+  | Add_shortcut (_, raw, command, shift, id) ->
+      Some
+        (Printf.sprintf "%d shortcut %s" id (shortcut_name raw ~command ~shift))
   | List_create (id, _) -> Some (Printf.sprintf "%d list" id)
   | Set_items (id, items) ->
       Some
         (Printf.sprintf "%d items %s" id
            (String.concat ", "
               (List.map
-                 (function Side_heading text -> "[" ^ text ^ "]" | Side_entry (_, _, text) -> text)
+                 (function
+                   | Side_heading text -> "[" ^ text ^ "]"
+                   | Side_entry (_, _, text) -> text)
                  items)))
-  | Separator_create (id, label) -> Some (Printf.sprintf "%d separator %S" id label)
+  | Separator_create (id, label) ->
+      Some (Printf.sprintf "%d separator %S" id label)
   | Table_create (id, _) -> Some (Printf.sprintf "%d table" id)
   | Set_rows (id, rows) ->
       Some
         (Printf.sprintf "%d rows %s" id
-           (String.concat ", " (List.map (fun cells -> "[" ^ String.concat " | " cells ^ "]") rows)))
+           (String.concat ", "
+              (List.map
+                 (fun cells -> "[" ^ String.concat " | " cells ^ "]")
+                 rows)))
   | Menu_create (id, title) -> Some (Printf.sprintf "%d menu %S" id title)
   | Menu_item_create (id, _, _) -> Some (Printf.sprintf "%d menu item" id)
   | Menu_separator_create id -> Some (Printf.sprintf "%d menu separator" id)
   | Add_settings (_, id) -> Some (Printf.sprintf "%d settings" id)
   | Details_create id -> Some (Printf.sprintf "%d details" id)
   | Details_add _ -> None
-  | Set_pictures (id, files) -> Some (Printf.sprintf "%d pictures %d" id (List.length files))
+  | Set_pictures (id, files) ->
+      Some (Printf.sprintf "%d pictures %d" id (List.length files))
   | Alert_show (id, _, text, buttons) ->
-      Some (Printf.sprintf "%d alert %S %s" id text (String.concat ", " buttons))
+      Some
+        (Printf.sprintf "%d alert %S %s" id text (String.concat ", " buttons))
   | Panel_show (id, _, title, _) -> Some (Printf.sprintf "%d panel %S" id title)
-  | Save_panel_show (id, title, _, _) -> Some (Printf.sprintf "%d save panel %S" id title)
-  | Menu_ask (id, items) -> Some (Printf.sprintf "%d menu %s" id (String.concat ", " items))
+  | Save_panel_show (id, title, _, _) ->
+      Some (Printf.sprintf "%d save panel %S" id title)
+  | Menu_ask (id, items) ->
+      Some (Printf.sprintf "%d menu %s" id (String.concat ", " items))
   | Accept_drops (_, id) -> Some (Printf.sprintf "%d drops" id)
   | Palette_create (id, _, _) -> Some (Printf.sprintf "%d palette" id)
   | Search_field_create (id, _, _, _, _) -> Some (Printf.sprintf "%d query" id)
-  | Palette_show (id, shown) -> Some (Printf.sprintf "%d palette %s" id (if shown then "shown" else "dismissed"))
-  | Query_open (id, _, predicate, _) -> Some (Printf.sprintf "%d query %S" id predicate)
+  | Palette_show (id, shown) ->
+      Some
+        (Printf.sprintf "%d palette %s" id
+           (if shown then "shown" else "dismissed"))
+  | Query_open (id, _, predicate, _) ->
+      Some (Printf.sprintf "%d query %S" id predicate)
   | Query_close id -> Some (Printf.sprintf "%d query closed" id)
   | Popover_create (id, _) -> Some (Printf.sprintf "%d popover" id)
   | Popover_show (id, left, top, _, _) ->
@@ -241,36 +282,53 @@ let describe = function
   | Form_create id -> Some (Printf.sprintf "%d form" id)
   | Form_add _ -> None
   | Choice_create id -> Some (Printf.sprintf "%d choice" id)
-  | Set_choices (id, texts) -> Some (Printf.sprintf "%d choices %s" id (String.concat ", " texts))
+  | Set_choices (id, texts) ->
+      Some (Printf.sprintf "%d choices %s" id (String.concat ", " texts))
   | Canvas_create (id, _) -> Some (Printf.sprintf "%d canvas" id)
   | Backdrop_create (id, _) -> Some (Printf.sprintf "%d backdrop" id)
-  | Media_button_create (id, _, _, _) -> Some (Printf.sprintf "%d media button" id)
+  | Media_button_create (id, _, _, _) ->
+      Some (Printf.sprintf "%d media button" id)
   | Set_media_state _ -> None
+  | Menu_choice_create (id, title) ->
+      Some (Printf.sprintf "%d menu choice %S" id title)
   | Set_canvas_size (id, width, height) ->
       Some (Printf.sprintf "%d canvas %g by %g ems" id width height)
   | Canvas_scroll (id, top, bottom) ->
       Some (Printf.sprintf "%d canvas shows %g to %g" id top bottom)
-  | Menu_show (id, answer, _, _, _) -> Some (Printf.sprintf "%d menu, %d picked" id answer)
+  | Menu_show (id, answer, _, _, _) ->
+      Some (Printf.sprintf "%d menu, %d picked" id answer)
   | Set_drawing (id, shapes) ->
       let text : Drawing.shape -> string option = function
         | Text { text; _ } -> Some text
-        | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _ | Gradient _ | Pixels _ -> None
+        | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _ | Gradient _
+        | Pixels _ ->
+            None
       in
       let moves : Drawing.shape -> bool = function
         | Pixels _ -> true
-        | Text _ | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _ | Gradient _ -> false
+        | Text _ | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _
+        | Gradient _ ->
+            false
       in
       if List.exists moves shapes then None
-      else Some (Printf.sprintf "%d drawing %S" id (String.concat " " (List.filter_map text shapes)))
-  | Skin_window_create (id, keys) -> Some (Printf.sprintf "%d skin window, %d keys" id keys)
+      else
+        Some
+          (Printf.sprintf "%d drawing %S" id
+             (String.concat " " (List.filter_map text shapes)))
+  | Skin_window_create (id, keys) ->
+      Some (Printf.sprintf "%d skin window, %d keys" id keys)
   | Pixel_canvas_create id -> Some (Printf.sprintf "%d pixels" id)
-  | Set_pixel_canvas _ | Set_place _ | Add_picture _ | Drop_picture _ | Set_pixels _ -> None
+  | Set_pixel_canvas _ | Set_place _ | Add_picture _ | Drop_picture _
+  | Set_pixels _ ->
+      None
   | Add_menu_item _ | Add_menu _ | Add_program_item _ | Dialog_dismiss _ -> None
   | Text_area_create (id, _) -> Some (Printf.sprintf "%d text area" id)
   | Set_text_area (id, _, _, from, upto) ->
       Some (Printf.sprintf "%d text set, %d to %d selected" id from upto)
   | Set_spans _ | Text_command _ | Set_tips _ -> None
-  | Window_full_screen _ | Set_toolbar _ | Focus _ | Make_default _ | Set_selected _ | Set_margin _ | Set_frame _ -> None
+  | Window_full_screen _ | Window_front _ | Set_toolbar _ | Focus _
+  | Make_default _ | Set_selected _ | Set_margin _ | Set_frame _ ->
+      None
   | Set_text (id, text) -> Some (Printf.sprintf "%d text %S" id text)
   | Set_page (id, page) -> Some (Printf.sprintf "%d page %d" id page)
   | Set_value (id, value) -> Some (Printf.sprintf "%d value %.2f" id value)
@@ -278,12 +336,11 @@ let describe = function
   | Set_enabled _ ->
       None
 
+let slider_steps = 1000.
 let opened : id = 0
-
 let reopened : id = -1
 let settings_asked : id = -2
 let quit_asked : id = -3
-
 let tray_clicked : id = -4
 
 type pointer =

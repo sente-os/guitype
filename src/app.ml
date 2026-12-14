@@ -5,8 +5,8 @@ type about = Native.about = {
   maker : string;
   since : int;
 }
+
 type error = [ `Toolkit of [ `Unavailable | `Unsupported ] ]
-type frame = { left : float; top : float; right : float; bottom : float }
 
 let error_to_string = function
   | `Toolkit `Unavailable ->
@@ -45,7 +45,8 @@ let on_quit f = hear Native.quit_asked (On_click f)
 let on_tray f =
   hear Native.tray_clicked
     (On_placed
-       (fun (left, top, right, bottom) -> f { left; top; right; bottom }))
+       (fun (left, top, right, bottom) ->
+         f ({ left; top; right; bottom } : Drawing.rect)))
 
 let quit () = (Ui.current ()).quit ()
 
@@ -86,6 +87,7 @@ let main ~id ~about app =
   match run ~id ~about app with
   | Ok () -> ()
   | Error e ->
+      Logs.err ~src:Source.src (fun m -> m "%s" (error_to_string e));
       (prerr_endline
       [@litany.allow
         "restricted-dependency: main is a whole program's, as its .mli says"])

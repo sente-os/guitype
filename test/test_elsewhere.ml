@@ -1,6 +1,7 @@
 module App = Guitype.App
 module Clipboard = Guitype.Clipboard
 module Download = Guitype.Download
+module Files = Guitype.Files
 module Haiku = Guitype.Haiku
 module Headless = Guitype.Headless
 module Locale = Guitype.Locale
@@ -52,10 +53,10 @@ let what_needs_haiku_fails () =
         (Option.is_none (Haiku.Attribute.read ~name:"none" "/none"));
       Alcotest.(check bool)
         "no Trash" true
-        (Result.is_error (Haiku.Trash.move "/none"));
+        (Result.is_error (Files.trash "/none"));
       Alcotest.(check bool)
         "a folder" false
-        (String.equal "" (Haiku.Folder.find Settings)))
+        (String.equal "" (Files.folder Settings)))
 
 let no_download () =
   Eio_main.run @@ fun _env ->
@@ -84,7 +85,8 @@ let no_key_store () =
   not_here "removed" (Haiku.Keystore.remove ~keyring:"Master" key);
   not_here "programs" (Haiku.Keystore.applications "Master");
   not_here "a program removed"
-    (Haiku.Keystore.remove_application ~keyring:"Master" "application/x-vnd.none")
+    (Haiku.Keystore.remove_application ~keyring:"Master"
+       "application/x-vnd.none")
 
 let no_program_runs () =
   Eio_main.run @@ fun _env ->

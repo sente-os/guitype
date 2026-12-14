@@ -30,5 +30,18 @@ examples/  never released
 - guitype takes capabilities, native defaults and fixes. A measurement or a
   design stays in its app.
 - Every default size yields to the app's `Frame`.
+- A window is no larger than its content: `size` is only where it opens,
+  and `max_width` and `max_height` the most it grows.
 - Use the system's controls; draw what it lacks with `Canvas`, in OCaml.
-- No comments; prose short.
+- No comments in an `.ml`; an `.mli` says each value's contract in odoc,
+  and its `@raise`. Prose short.
+
+## Refused names allowed
+
+- `src/ui.ml`: `GUI_TRACE` is read, and the trace written to stderr, because
+  a script that drives any of our programs sets it, and no program passes it
+  on.
+- `src/app.ml`: `App.main` prints the error and exits, because it is a whole
+  program's, as its `.mli` says.
+- `src/log.ml`: `Log.setup` sets the log's reporter and level, because it is
+  what a program calls to configure its log, as Spindle's `Log.setup` is.

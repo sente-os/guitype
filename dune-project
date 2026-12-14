@@ -1,4 +1,4 @@
-(lang dune 3.19)
+(lang dune 3.18)
 (name guitype)
 
 (implicit_transitive_deps false)
@@ -38,6 +38,8 @@
    (>= 2.1.0))
   (ptime
    (>= 1.2.0))
+  (logs
+   (>= 0.7.0))
   (eio_main
    (>= 1.5))
   (mlx
