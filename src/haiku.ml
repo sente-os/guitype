@@ -1,13 +1,16 @@
-module S = System.Haiku
+module S = Haiku_system
 
 type error = [ `Storage of string ]
 
 let error_to_string (`Storage message) = "the file system: " ^ message
-
 let storage result = Result.map_error (fun message -> `Storage message) result
 
 module Attribute = struct
-  type value = String of string | Int32 of int32 | Int64 of int64 | Time of Ptime.t
+  type value =
+    | String of string
+    | Int32 of int32
+    | Int64 of int64
+    | Time of Ptime.t
 
   let read ~name path =
     match S.read_attribute path name with
@@ -16,7 +19,9 @@ module Attribute = struct
     | Some (Raw_int32 n) -> Some (Int32 n)
     | Some (Raw_int64 n) -> Some (Int64 n)
     | Some (Raw_time seconds) ->
-        Option.map (fun t -> Time t) (Ptime.of_span (Ptime.Span.of_int_s (Int64.to_int seconds)))
+        Option.map
+          (fun t -> Time t)
+          (Ptime.of_span (Ptime.Span.of_int_s (Int64.to_int seconds)))
 
   let write ~name path value =
     let raw =
@@ -29,7 +34,6 @@ module Attribute = struct
     storage (S.write_attribute path name raw)
 
   let copy ~from ~into name = storage (S.copy_attribute from into name)
-
   let remove ~name path = storage (S.remove_attribute path name)
 end
 
@@ -45,7 +49,8 @@ module File_type = struct
     indexed : bool;
   }
 
-  let install name ~description ?(long_description = "") ~app ?rule ~attributes () =
+  let install name ~description ?(long_description = "") ~app ?rule ~attributes
+      () =
     ignore (Ui.current () : Ui.t);
     let ( let* ) = Result.bind in
     let* () =
@@ -53,28 +58,17 @@ module File_type = struct
         (S.install_type name description long_description app
            (Array.of_list
               (List.map
-                 (fun a -> (a.name, a.label, a.kind, a.shown, a.width, a.indexed))
+                 (fun a ->
+                   (a.name, a.label, a.kind, a.shown, a.width, a.indexed))
                  attributes)))
     in
-    match rule with None -> Ok () | Some rule -> storage (S.set_rule name rule)
+    match rule with
+    | None -> Ok ()
+    | Some rule -> storage (S.set_rule name rule)
 
   let claim name ~app = storage (S.claim_type name app)
   let of_file = S.type_of_file
   let set ~type_ path = storage (S.set_type path type_)
-end
-
-module Folder = struct
-  type t = S.folder = Settings | Cache | Data | System_data
-
-  let find = S.find_folder
-end
-
-module Trash = struct
-  let move path = storage (S.move_to_trash path)
-end
-
-module Tracker = struct
-  let show path = storage (S.show_in_tracker path)
 end
 
 module App_file = struct
@@ -83,7 +77,7 @@ module App_file = struct
 end
 
 module Deskbar = struct
-  let frame () : App.frame =
+  let frame () : Drawing.rect =
     let left, top, right, bottom = S.deskbar_frame () in
     { left; top; right; bottom }
 
@@ -96,10 +90,6 @@ module Thumbnail = struct
 
   let set path ~picture =
     storage (Eio_unix.run_in_systhread (fun () -> S.set_thumbnail path picture))
-end
-
-module Notification = struct
-  let show ?(id = "") ~title ?(opens = "") text = storage (S.notify id title text opens)
 end
 
 module Message = struct
@@ -117,7 +107,10 @@ module Message = struct
   let read path = storage (S.read_message path)
   let write path t = storage (S.write_message path t)
 
-  let find name (t : t) = List.filter_map (fun (n, v) -> if String.equal n name then Some v else None) t
+  let find name (t : t) =
+    List.filter_map
+      (fun (n, v) -> if String.equal n name then Some v else None)
+      t
 end
 
 module Query = struct
@@ -181,7 +174,8 @@ module Keystore = struct
 
   let of_raw (k : S.key) =
     let secondary_identifier =
-      if String.equal k.secondary_identifier "" then None else Some k.secondary_identifier
+      if String.equal k.secondary_identifier "" then None
+      else Some k.secondary_identifier
     in
     let secret =
       match k.kind with
@@ -189,7 +183,12 @@ module Keystore = struct
       | Data_key -> Data k.data
       | Certificate_key -> Certificate k.data
     in
-    { purpose = k.purpose; identifier = k.identifier; secondary_identifier; secret }
+    {
+      purpose = k.purpose;
+      identifier = k.identifier;
+      secondary_identifier;
+      secret;
+    }
 
   let to_raw key : S.key =
     let kind, data =
@@ -207,9 +206,14 @@ module Keystore = struct
     }
 
   let keyrings () = call S.keyrings
-  let keys keyring = Result.map (List.map of_raw) (call (fun () -> S.keys keyring))
+
+  let keys keyring =
+    Result.map (List.map of_raw) (call (fun () -> S.keys keyring))
+
   let add ~keyring key = call (fun () -> S.add_key keyring (to_raw key))
   let remove ~keyring key = call (fun () -> S.remove_key keyring (to_raw key))
   let applications keyring = call (fun () -> S.key_applications keyring)
-  let remove_application ~keyring signature = call (fun () -> S.remove_key_application keyring signature)
+
+  let remove_application ~keyring signature =
+    call (fun () -> S.remove_key_application keyring signature)
 end

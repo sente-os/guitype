@@ -207,6 +207,8 @@ enum Op_tag {
   kBackdropCreate,
   kMediaButtonCreate,
   kSetMediaState,
+  kMenuChoiceCreate,
+  kWindowFront,
 };
 
 enum Canvas_event { kSized, kPressed, kMoved, kKey, kFocused, kScrolled, kRead, kSeen, kPressedSecondary, kLeftIt, kLetGo };
@@ -683,6 +685,7 @@ class App : public BApplication {
 struct Declared_key {
   int32 raw_char;
   bool command;
+  bool shift;
   int32 id;
 };
 
@@ -760,7 +763,6 @@ class Window : public BWindow {
     }
     content_ = new BGroupView(B_VERTICAL);
     content_->GroupLayout()->SetInsets(margin);
-    content_->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
     layout->AddView(content_);
   }
 
@@ -849,11 +851,13 @@ class Window : public BWindow {
   static filter_result FilterKey(BMessage* message, BHandler**, BMessageFilter* filter) {
     Window* window = static_cast<Window*>(filter->Looper());
     int32 modifiers = message->GetInt32("modifiers", 0);
-    if (modifiers & (B_SHIFT_KEY | B_CONTROL_KEY | B_OPTION_KEY)) return B_DISPATCH_MESSAGE;
+    if (modifiers & (B_CONTROL_KEY | B_OPTION_KEY)) return B_DISPATCH_MESSAGE;
     bool command = (modifiers & B_COMMAND_KEY) != 0;
+    bool shift = (modifiers & B_SHIFT_KEY) != 0;
     int32 raw_char = tolower(message->GetInt32("raw_char", 0));
     for (const Declared_key& shortcut : window->keys_) {
-      if (shortcut.raw_char == raw_char && shortcut.command == command) {
+      if (shortcut.raw_char == raw_char && shortcut.command == command &&
+          shortcut.shift == shift) {
         push({kClick, shortcut.id, {}, false});
         return B_SKIP_MESSAGE;
       }
@@ -1637,6 +1641,47 @@ class Scrolled {
   virtual float HeightFor(float width) = 0;
 };
 
+bool at_window_right(BView* view) {
+  BWindow* window = view->Window();
+  if (window == nullptr) return false;
+  return view->ConvertToScreen(view->Bounds()).right >= window->Frame().right - 1;
+}
+
+float knob_room(BView* view) {
+  BWindow* window = view->Window();
+  if (window == nullptr || window->Look() != B_DOCUMENT_WINDOW_LOOK) return 0;
+  BRect bounds = view->ConvertToScreen(view->Bounds());
+  if (!at_window_right(view) || bounds.bottom < window->Frame().bottom - 1) return 0;
+  return BControlLook::ComposeSpacing(B_USE_CORNER_SPACING);
+}
+
+// A bar on the window's right edge sits one pixel past it, as Tracker's
+// does, so that its own outer line is not drawn beside the window's border
+// and it lines up with the resize knob;
+// and a bar without a frame around it reaches one pixel above its view, so
+// that its top line is not drawn under the line of what is above it.
+float past_edge(BView* view) { return at_window_right(view) ? 1 : 0; }
+
+class KnobScrollView : public BScrollView {
+ public:
+  using BScrollView::BScrollView;
+
+  void DoLayout() override {
+    BScrollView::DoLayout();
+    BScrollBar* bar = ScrollBar(B_VERTICAL);
+    if (bar == nullptr) return;
+    float room = knob_room(this);
+    if (ScrollBar(B_HORIZONTAL) == nullptr && room > 0) bar->ResizeBy(0, -room);
+    if (Border() == B_NO_BORDER) {
+      bar->MoveBy(0, -1);
+      bar->ResizeBy(0, 1);
+    }
+    float past = past_edge(this);
+    bar->MoveBy(past, 0);
+    if (BView* target = Target()) target->ResizeBy(past, 0);
+  }
+};
+
 class ScrollPane : public BView {
  public:
   template <typename V>
@@ -1672,9 +1717,10 @@ class ScrollPane : public BView {
     if (!over && !bar_->IsHidden(bar_)) bar_->Hide();
     float bar = bar_->PreferredSize().width;
     target_->MoveTo(0, 0);
-    target_->ResizeTo(over ? room.Width() - bar - 1 : room.Width(), room.Height());
-    bar_->MoveTo(room.Width() - bar, 0);
-    bar_->ResizeTo(bar, room.Height());
+    float past = past_edge(this);
+    target_->ResizeTo(over ? room.Width() - bar - 1 + past : room.Width(), room.Height());
+    bar_->MoveTo(room.Width() - bar + past, -1);
+    bar_->ResizeTo(bar, room.Height() + 1 - knob_room(this));
   }
 
  private:
@@ -2523,6 +2569,13 @@ class Query : public BTextView {
     PopState();
   }
 
+  // Laid out, it is first given no width, and BTextView scrolls the empty
+  // text aside for its caret, never back: the hint was drawn cut.
+  void FrameResized(float width, float height) override {
+    BTextView::FrameResized(width, height);
+    if (TextRect().right <= width) ScrollTo(0, Bounds().top);
+  }
+
   void MakeFocus(bool focus) override {
     BTextView::MakeFocus(focus);
     if (Parent() != nullptr) Parent()->Invalidate();
@@ -2704,10 +2757,17 @@ BBitmap* scaled(BBitmap* bitmap, float height) {
   BRect bounds = bitmap->Bounds();
   float width = roundf(height * (bounds.Width() + 1) / (bounds.Height() + 1));
   BRect frame(0, 0, width - 1, height - 1);
-  BBitmap* copy = new BBitmap(frame, B_BITMAP_ACCEPTS_VIEWS, B_RGB32);
+  bool alpha = has_alpha(bitmap);
+  BBitmap* copy =
+      new BBitmap(frame, B_BITMAP_ACCEPTS_VIEWS, alpha ? B_RGBA32 : B_RGB32);
+  if (alpha) memset(copy->Bits(), 0, copy->BitsLength());
   BView* view = new BView(frame, "scale", 0, 0);
   copy->AddChild(view);
   if (copy->Lock()) {
+    if (alpha) {
+      view->SetDrawingMode(B_OP_ALPHA);
+      view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+    }
     view->DrawBitmap(bitmap, bounds, frame, B_FILTER_BITMAP_BILINEAR);
     view->Sync();
     copy->RemoveChild(view);
@@ -3400,10 +3460,31 @@ class Offscreen : public Canvas {
   void FrameResized(float, float) override {}
 };
 
+// What a backdrop holds is laid out at its own size, but content a frame
+// places in it, by an alignment, has room around it only if the backdrop
+// grows that way, as a map grows behind the panel placed at its corner.
+class BackdropLayout : public BGroupLayout {
+ public:
+  BackdropLayout() : BGroupLayout(B_VERTICAL, 0) {}
+
+  BSize BaseMaxSize() override {
+    BSize most = BGroupLayout::BaseMaxSize();
+    for (int32 i = 0; i < CountItems(); i++) {
+      BAlignment placed = ItemAt(i)->Alignment();
+      if (placed.horizontal != B_ALIGN_HORIZONTAL_UNSET &&
+          placed.horizontal != B_ALIGN_USE_FULL_WIDTH)
+        most.width = B_SIZE_UNLIMITED;
+      if (placed.vertical != B_ALIGN_VERTICAL_UNSET && placed.vertical != B_ALIGN_USE_FULL_HEIGHT)
+        most.height = B_SIZE_UNLIMITED;
+    }
+    return most;
+  }
+};
+
 class Backdrop : public Canvas {
  public:
   Backdrop(int32 id, const bool (&traits)[6]) : Canvas(id, traits), points_(traits[5]) {
-    SetLayout(layout_ = new BGroupLayout(B_VERTICAL, 0));
+    SetLayout(layout_ = new BackdropLayout());
   }
 
   BGroupLayout* Content() const { return layout_; }
@@ -4150,6 +4231,7 @@ Op decode(value v) {
       break;
     case kTextFieldCreate:
       op.text = String_val(Field(v, 1));
+      op.flag = Bool_val(Field(v, 2));
       break;
     case kSearchFieldCreate:
       op.text = String_val(Field(v, 1));
@@ -4204,6 +4286,7 @@ Op decode(value v) {
     case kWindowCreate:
       op.spacing = spacing_of(Field(v, 1));
       op.index = Bool_val(Field(v, 2));
+      op.flag = Bool_val(Field(v, 3));
       break;
     case kScrollCreate:
       op.flag = Bool_val(Field(v, 1));
@@ -4438,21 +4521,15 @@ Op decode(value v) {
       op.label = String_val(Field(v, 3));
       break;
     case kMenuCreate:
+    case kMenuChoiceCreate:
       op.text = String_val(Field(v, 1));
       break;
-    case kAddShortcut: {
-      value shortcut = Field(v, 1);
-      op.child = Int_val(Field(v, 2));
-      if (Is_long(shortcut)) {
-        op.index = B_ESCAPE;
-        break;
-      }
-      op.flag = true;
-      value key = Field(shortcut, 0);
-      static const int32 arrows[] = {B_LEFT_ARROW, B_RIGHT_ARROW, B_UP_ARROW, B_DOWN_ARROW};
-      op.index = Is_long(key) ? arrows[Int_val(key)] : Int_val(Field(key, 0));
+    case kAddShortcut:
+      op.index = Int_val(Field(v, 1));
+      op.flag = Bool_val(Field(v, 2));
+      op.from = Bool_val(Field(v, 3));
+      op.child = Int_val(Field(v, 4));
       break;
-    }
     case kSetValue:
       op.width = Double_val(Field(v, 1));
       break;
@@ -4499,7 +4576,8 @@ void open_beside(BWindow* window, BRect shown) {
 void apply(Op& op, std::vector<BWindow*>& locked) {
   switch (op.tag) {
     case kWindowCreate: {
-      Window* window = new Window(op.id, main_window < 0, op.spacing, op.index);
+      Window* window = new Window(op.id, main_window < 0, op.spacing, op.index,
+                                  op.flag ? B_DOCUMENT_WINDOW_LOOK : B_TITLED_WINDOW_LOOK);
       window->Lock();
       locked.push_back(window);
       {
@@ -4621,6 +4699,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       break;
     case kTextFieldCreate: {
       TextField* field = new TextField(op.text.empty() ? nullptr : op.text.c_str());
+      if (op.flag) field->TextView()->HideTyping(true);
       field->SetModificationMessage(event_message(op.id, kChange));
       keep(op.id, field);
       break;
@@ -4697,7 +4776,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       }
       ScrollableGroup* group = new ScrollableGroup(op.flag, op.spacing);
       if (op.flag || op.index)
-        keep(op.id, new BScrollView(nullptr, group, 0, false, true,
+        keep(op.id, new KnobScrollView(nullptr, group, 0, false, true,
                                     op.index ? B_FANCY_BORDER : B_NO_BORDER));
       else
         keep(op.id, new ScrollPane(group));
@@ -4805,7 +4884,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
     case kAddShortcut: {
       BWindow* window = window_of(op.id);
       if (auto ours = dynamic_cast<Window*>(window))
-        ours->Declare({op.index, op.flag, op.child});
+        ours->Declare({op.index, op.flag, op.from != 0, op.child});
       break;
     }
     case kFocus:
@@ -4822,7 +4901,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       break;
     case kListCreate:
       if (op.flag)
-        keep(op.id, new BScrollView(nullptr, new SideList(op.id, true), 0, false, true,
+        keep(op.id, new KnobScrollView(nullptr, new SideList(op.id, true), 0, false, true,
                                     B_FANCY_BORDER));
       else
         keep(op.id, new ScrollPane(new SideList(op.id, false)));
@@ -4837,6 +4916,9 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
         table->SelectQuietly(op.index);
       else if (auto field = dynamic_cast<BMenuField*>(view_of(op.id))) {
         if (BMenuItem* item = field->Menu()->ItemAt(op.index)) item->SetMarked(true);
+      } else if (auto menu = menus.find(op.id); menu != menus.end()) {
+        for (int32 i = 0; i < menu->second->CountItems(); i++)
+          menu->second->ItemAt(i)->SetMarked(i == op.index);
       }
       break;
     case kSeparatorCreate:
@@ -4866,6 +4948,12 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
     case kMenuSeparatorCreate:
       menu_items[op.id] = new BSeparatorItem();
       break;
+    case kMenuChoiceCreate: {
+      BMenu* submenu = new BMenu(op.text.c_str());
+      menus[op.id] = submenu;
+      menu_items[op.id] = new BMenuItem(submenu);
+      break;
+    }
     case kAddMenuItem: {
       auto menu = menus.find(op.id);
       auto item = menu_items.find(op.child);
@@ -4908,6 +4996,9 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
     }
     case kWindowFullScreen:
       if (auto window = dynamic_cast<Window*>(window_of(op.id))) window->SetFullScreen(op.flag);
+      break;
+    case kWindowFront:
+      if (BWindow* window = window_of(op.id)) window->Activate(true);
       break;
     case kMenuAsk:
       ask_menu(op.id, op.files);
@@ -5018,6 +5109,17 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
           menu->AddItem(new BMenuItem(op.files[i].c_str(), message));
         }
         if (BWindow* window = field->Window()) menu->SetTargetForItems(window);
+      } else if (auto found = menus.find(op.id); found != menus.end()) {
+        BMenu* menu = found->second;
+        menu->RemoveItems(0, menu->CountItems(), true);
+        for (size_t i = 0; i < op.files.size(); i++) {
+          BMessage* message = event_message(op.id, kSelect);
+          message->AddInt32("gui:index", i);
+          menu->AddItem(new BMenuItem(op.files[i].c_str(), message));
+        }
+        BMenu* root = menu;
+        while (root->Supermenu() != nullptr) root = root->Supermenu();
+        if (BWindow* window = root->Window()) menu->SetTargetForItems(window);
       }
       break;
     case kFormCreate:
@@ -5037,7 +5139,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       if (auto canvas = dynamic_cast<Canvas*>(view_of(op.id))) canvas->Set(op.shapes);
       break;
     case kTextAreaCreate:
-      keep(op.id, new BScrollView(nullptr, new TextArea(op.id, op.flag), 0, false, true,
+      keep(op.id, new KnobScrollView(nullptr, new TextArea(op.id, op.flag), 0, false, true,
                                   op.flag ? B_FANCY_BORDER : B_NO_BORDER));
       break;
     case kSetTextArea:
@@ -5083,9 +5185,11 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
     }
     case kRemove:
       if (auto item = menu_items.find(op.id); item != menu_items.end()) {
-        if (BMenu* menu = item->second->Menu()) menu->RemoveItem(item->second);
-        delete item->second;
+        BMenuItem* gone = item->second;
         menu_items.erase(item);
+        if (BMenu* submenu = gone->Submenu()) forget_menu(submenu);
+        if (BMenu* menu = gone->Menu()) menu->RemoveItem(gone);
+        delete gone;
         break;
       }
       if (auto menu = menus.find(op.id); menu != menus.end()) {

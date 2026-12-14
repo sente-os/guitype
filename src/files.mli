@@ -1,0 +1,19 @@
+(** The person's folders, and what a file manager does with a file. *)
+
+type error = [ `Storage of string ]
+
+val error_to_string : error -> string
+(** The error, in a sentence. *)
+
+(** A folder the system keeps for every program: its settings, its cache, its
+    data, the system's shared data, and the person's home. *)
+type folder = Settings | Cache | Data | System_data | Home
+
+val folder : folder -> string
+(** The folder's path. Settings, Cache and Data are made if they are missing. *)
+
+val trash : string -> (unit, [> error ]) result
+(** Moves the file or folder to the Trash. *)
+
+val reveal : string -> (unit, [> error ]) result
+(** Shows the file in the file manager, selected. *)

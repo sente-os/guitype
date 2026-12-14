@@ -13,6 +13,8 @@
   ../COVERAGE.md
   ../src/components.mli
   ../src/setting.mli
+  ../src/files.mli
+  ../src/notification.mli
   ../src/dialog.mli
   ../src/program.mli
   ../src/haiku.mli
@@ -35,13 +37,7 @@
  (enabled_if
   (= %{system} beos))
  (modules test_haiku)
- (libraries guitype alcotest eio eio_main mtime ptime))
-
-(test
- (package guitype)
- (name test_month)
- (modules test_month)
- (libraries guitype alcotest))
+ (libraries guitype alcotest eio eio_main logs mtime ptime unix))
 
 (test
  (package guitype)
@@ -59,7 +55,8 @@
  (foreign_stubs
   (language cxx)
   (names snap_stubs)
-  (flags (:standard -std=c++17 -Wall))
+  (flags
+   (:standard -std=c++17 -Wall))
   (extra_deps ../src/snap.h))
  (link_flags
   (:include link_flags.sexp)))
@@ -72,7 +69,8 @@
  (foreign_stubs
   (language cxx)
   (names columns_stubs)
-  (flags (:standard -std=c++17 -Wall))
+  (flags
+   (:standard -std=c++17 -Wall))
   (extra_deps ../src/columns.h))
  (link_flags
   (:include link_flags.sexp)))
@@ -132,3 +130,9 @@
   (<> %{system} beos))
  (modules test_elsewhere)
  (libraries guitype alcotest eio_main ptime))
+
+(test
+ (package guitype)
+ (name test_log)
+ (modules test_log)
+ (libraries guitype alcotest logs))

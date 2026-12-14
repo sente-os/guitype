@@ -36,8 +36,8 @@ let rec items (e : Ppxlib.expression) =
   match e.pexp_desc with
   | Pexp_construct ({ txt = Lident "[]"; _ }, None) -> Some []
   | Pexp_construct
-      ({ txt = Lident "::"; _ }, Some { pexp_desc = Pexp_tuple [ item; rest ]; _ })
-    ->
+      ( { txt = Lident "::"; _ },
+        Some { pexp_desc = Pexp_tuple [ item; rest ]; _ } ) ->
       Option.map (List.cons item) (items rest)
   | _ -> None
 
@@ -78,7 +78,8 @@ let rewrite =
                       if is_fixed c then (
                         let name = Printf.sprintf "guitype__child_%d" (i + 1) in
                         bindings :=
-                          B.value_binding ~loc ~pat:(B.pvar ~loc name) ~expr:made
+                          B.value_binding ~loc ~pat:(B.pvar ~loc name)
+                            ~expr:made
                           :: !bindings;
                         const (B.evar ~loc name))
                       else derived made
@@ -99,7 +100,8 @@ let rewrite =
                       (B.evar ~loc "Stdlib.Option.map")
                       [
                         (let v = B.evar ~loc "v" in
-                         B.eabstract ~loc [ B.pvar ~loc "v" ]
+                         B.eabstract ~loc
+                           [ B.pvar ~loc "v" ]
                            (accessor ~original:v v));
                         self#expression value;
                       ] );
@@ -115,5 +117,4 @@ let rewrite =
       | _ -> super#expression e
   end
 
-let () =
-  Ppxlib.Driver.register_transformation "guitype" ~impl:rewrite#structure
+let () = Ppxlib.Driver.register_transformation "guitype" ~impl:rewrite#structure

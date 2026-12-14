@@ -67,20 +67,23 @@ let is_idle t = Queue.is_empty t.pending && Queue.is_empty t.showing
 let tracing =
   Option.is_some
     (Sys.getenv_opt "GUI_TRACE"
-    [@litany.allow
-      "restricted-dependency: a script that drives any program of ours sets \
-       it, so no program passes it on"])
+     [@litany.allow
+       "restricted-dependency: a script that drives any program of ours sets \
+        it, so no program passes it on"])
 
 let flush t =
   if not (is_idle t) then (
     let ops = List.of_seq (Queue.to_seq t.pending) in
     Queue.clear t.pending;
     if tracing then
-      List.iter (fun op -> Option.iter
+      List.iter
+        (fun op ->
+          Option.iter
             (prerr_endline
             [@litany.allow
               "restricted-dependency: the trace is what GUI_TRACE asks for"])
-            (Native.describe op)) ops;
+            (Native.describe op))
+        ops;
     Queue.push (List.of_seq (Queue.to_seq t.showing)) t.applied;
     Queue.clear t.showing;
     t.apply ops)
@@ -91,8 +94,16 @@ let handle t id handler =
 
 let id_of : Native.event -> Native.id = function
   | Applied -> -1
-  | Click id | Change (id, _) | Close id | Toggle (id, _) | Select (id, _) | Answer (id, _)
-  | Chosen (id, _) | Placed (id, _, _, _, _) | Canvas (id, _) | Pointer (id, _, _, _)
+  | Click id
+  | Change (id, _)
+  | Close id
+  | Toggle (id, _)
+  | Select (id, _)
+  | Answer (id, _)
+  | Chosen (id, _)
+  | Placed (id, _, _, _, _)
+  | Canvas (id, _)
+  | Pointer (id, _, _, _)
   | Edited (id, _, _, _, _) ->
       id
 
@@ -106,21 +117,25 @@ let dispatch t (event : Native.event) =
   | Applied, _ ->
       Option.iter (List.iter (fun f -> f ())) (Queue.take_opt t.applied)
   | Click _, Some (On_click f) | Close _, Some (On_close f) -> run f
-  | Change (_, text), Some (On_change f | On_query (f, _)) -> run (fun () -> f text)
+  | Change (_, text), Some (On_change f | On_query (f, _)) ->
+      run (fun () -> f text)
   | Toggle (_, checked), Some (On_toggle f) -> run (fun () -> f checked)
-  | Select (_, index), Some (On_select f) | Answer (_, index), Some (On_answer f) ->
+  | Select (_, index), Some (On_select f)
+  | Answer (_, index), Some (On_answer f) ->
       run (fun () -> f index)
   | Chosen (_, files), Some (On_chosen f) -> run (fun () -> f files)
   | Placed (_, left, top, right, bottom), Some (On_placed f) ->
       run (fun () -> f (left, top, right, bottom))
-  | Canvas (_, event), Some (On_canvas f | On_query (_, f)) -> run (fun () -> f event)
+  | Canvas (_, event), Some (On_canvas f | On_query (_, f)) ->
+      run (fun () -> f event)
   | Pointer (_, what, x, y), Some (On_pointer f) -> run (fun () -> f what x y)
   | Edited (_, revision, text, from, upto), Some (On_edited f) ->
       run (fun () -> f revision text from upto)
-  | ( (Click _ | Change _ | Close _ | Toggle _ | Select _ | Answer _ | Chosen _ | Placed _
-      | Canvas _ | Pointer _ | Edited _ ),
+  | ( ( Click _ | Change _ | Close _ | Toggle _ | Select _ | Answer _ | Chosen _
+      | Placed _ | Canvas _ | Pointer _ | Edited _ ),
       ( Some
-          ( On_click _ | On_change _ | On_close _ | On_toggle _ | On_select _ | On_answer _
-          | On_chosen _ | On_placed _ | On_canvas _ | On_query _ | On_pointer _ | On_edited _ )
+          ( On_click _ | On_change _ | On_close _ | On_toggle _ | On_select _
+          | On_answer _ | On_chosen _ | On_placed _ | On_canvas _ | On_query _
+          | On_pointer _ | On_edited _ )
       | None ) ) ->
       ()

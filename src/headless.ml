@@ -17,6 +17,7 @@ type node = {
   mutable size : float * float;
   mutable frame : string;
   mutable margin : string;
+  mutable hidden : bool;
   keys : Native.id;
 }
 
@@ -26,6 +27,8 @@ type t = {
   mutable shortcuts : (string * Native.id) list;
   mutable unread : (Native.id * (string * float)) list;
   mutable unsized : (Native.id * float * float) list;
+  mutable form_rows : (Native.id * Native.id) list;
+  mutable front : Native.id option;
 }
 
 let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1) kind =
@@ -45,6 +48,7 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1) kind =
     size = (0., 0.);
     frame = "";
     margin = "";
+    hidden = false;
     read = [];
     keys;
   }
@@ -53,22 +57,9 @@ let group_kinds = [ "column"; "row" ]
 let is_group n = List.exists (String.equal n.kind) group_kinds
 let at index list = if index < 0 then None else List.nth_opt list index
 
-let key_name : Native.key -> string = function
-  | Left_arrow -> "Left"
-  | Right_arrow -> "Right"
-  | Up_arrow -> "Up"
-  | Down_arrow -> "Down"
-  | Char c -> String.make 1 (Char.uppercase_ascii c)
-
-let shortcut_name : Native.shortcut -> string = function
-  | Escape -> "Escape"
-  | Command key -> Wording.command (key_name key)
-
 let side_line : Native.side_line -> string = function
   | Side_heading text -> "[" ^ text ^ "]"
   | Side_entry (_, _, text) -> text
-
-
 
 let length name least most =
   let ems = Printf.sprintf "%s %s%g" name in
@@ -93,7 +84,8 @@ let margin left top right bottom =
   match List.map spacing [ left; top; right; bottom ] with
   | [ left; top; right; bottom ] as sides
     when not (List.for_all (String.equal left) sides) ->
-      Printf.sprintf "margin left %s, top %s, right %s, bottom %s" left top right bottom
+      Printf.sprintf "margin left %s, top %s, right %s, bottom %s" left top
+        right bottom
   | _ -> ""
 
 let aligned names (align : Native.align) =
@@ -126,7 +118,7 @@ let apply t (op : Native.op) =
     t.nodes <- Ids.remove id t.nodes
   in
   match op with
-  | Window_create (id, _, _) -> add id (node ~shown:false "window")
+  | Window_create (id, _, _, _) -> add id (node ~shown:false "window")
   | Window_set_title (id, text) | Set_text (id, text) ->
       on id (fun n -> n.text <- text)
   | Window_show (id, _, _) -> on id (fun n -> n.shown <- true)
@@ -143,14 +135,24 @@ let apply t (op : Native.op) =
   | Media_button_create (id, symbol, _, _) ->
       add id
         (node
-           ~text:(match symbol with Skip_back -> "Previous" | Play_pause -> "Play" | Stop_symbol -> "Stop" | Skip_forward -> "Next")
+           ~text:
+             (match symbol with
+             | Skip_back -> "Previous"
+             | Play_pause -> "Play"
+             | Stop_symbol -> "Stop"
+             | Skip_forward -> "Next")
            "button")
   | Set_media_state (id, state) ->
       on id (fun n ->
-          n.text <- (match state with Media_playing -> "Pause" | Media_paused | Media_stopped -> "Play"))
-  | Text_field_create (id, label) ->
+          n.text <-
+            (match state with
+            | Media_playing -> "Pause"
+            | Media_paused | Media_stopped -> "Play"))
+  | Text_field_create (id, label, hidden) ->
       add id (node "field");
-      on id (fun n -> n.note <- label)
+      on id (fun n ->
+          n.note <- label;
+          n.hidden <- hidden)
   | Group_create (id, vertical, _) ->
       add id (node (if vertical then "column" else "row"))
   | Insert (holder, index, child) -> put holder index child
@@ -177,13 +179,11 @@ let apply t (op : Native.op) =
       append id child
   | Toolbar_create id -> add id (node "toolbar")
   | Tool_button_create (id, arrow) ->
-      add id
-        (node
-           ~text:(Native.arrow_name arrow)
-           "button")
+      add id (node ~text:(Native.arrow_name arrow) "button")
   | Set_toolbar (id, bar) -> put id 0 bar
-  | Add_shortcut (_, shortcut, id) ->
-      t.shortcuts <- (shortcut_name shortcut, id) :: t.shortcuts
+  | Add_shortcut (_, raw, command, shift, id) ->
+      t.shortcuts <-
+        (Native.shortcut_name raw ~command ~shift, id) :: t.shortcuts
   | Accept_drops (id, drops) -> on id (fun n -> n.drops <- drops)
   | Focus _ | Make_default _ | Query_open _ -> ()
   | Set_margin (id, left, top, right, bottom) ->
@@ -196,6 +196,7 @@ let apply t (op : Native.op) =
   | Menu_create (id, text) -> add id (node ~text "menu")
   | Menu_item_create (id, _, _) -> add id (node "item")
   | Menu_separator_create id -> add id (node "separator")
+  | Menu_choice_create (id, text) -> add id (node ~text "submenu")
   | Add_menu_item (menu, item) -> append menu item
   | Add_menu (window, menu) -> append window menu
   | Add_program_item (window, item) -> append window item
@@ -215,8 +216,7 @@ let apply t (op : Native.op) =
                 let same (file', kept') =
                   String.equal file file' && Float.equal kept kept'
                 in
-                if List.exists same n.read then None
-                else Some (id, (file, kept)))
+                if List.exists same n.read then None else Some (id, (file, kept)))
               pictures
             @ t.unread;
           n.read <- pictures)
@@ -231,6 +231,7 @@ let apply t (op : Native.op) =
   | Popover_show (id, _, _, _, _) -> on id (fun n -> n.shown <- true)
   | Popover_dismiss id -> on id (fun n -> n.shown <- false)
   | Canvas_scroll _ | Window_full_screen _ -> ()
+  | Window_front id -> t.front <- Some id
   | Canvas_create (id, _) -> add id (node "canvas")
   | Backdrop_create (id, _) ->
       add id (node "backdrop");
@@ -251,7 +252,8 @@ let apply t (op : Native.op) =
               (fun (shape : Drawing.shape) ->
                 match shape with
                 | Text text -> Some text
-                | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _ | Gradient _ | Pixels _ ->
+                | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _
+                | Gradient _ | Pixels _ ->
                     None)
               shapes;
           n.lines <-
@@ -259,7 +261,8 @@ let apply t (op : Native.op) =
               (fun (shape : Drawing.shape) ->
                 match shape with
                 | Image (picture, _, _) -> Some picture.file
-                | Text _ | Fill _ | Stroke _ | Field _ | Button _ | Icon _ | Gradient _ | Pixels _ ->
+                | Text _ | Fill _ | Stroke _ | Field _ | Button _ | Icon _
+                | Gradient _ | Pixels _ ->
                     None)
               shapes;
           n.text <-
@@ -267,6 +270,7 @@ let apply t (op : Native.op) =
               (List.map (fun (text : Drawing.text) -> text.text) n.drawn))
   | Form_create id -> add id (node "form")
   | Form_add (id, label, field, _) ->
+      t.form_rows <- (field, label) :: t.form_rows;
       append id label;
       append id field
   | Choice_create id -> add id (node "choice")
@@ -281,8 +285,8 @@ let apply t (op : Native.op) =
   | Set_tips (id, tips) ->
       on id (fun n ->
           n.note <- (match tips with [ (_, tip) ] -> tip | [] | _ :: _ -> ""))
-  | Set_frame (id, least_width, most_width, least_height, most_height, across, down)
-    ->
+  | Set_frame
+      (id, least_width, most_width, least_height, most_height, across, down) ->
       on id (fun n ->
           n.frame <-
             String.concat ", "
@@ -313,7 +317,15 @@ let roots t =
     t.nodes
   |> Ids.filter (fun _id n ->
       List.exists (String.equal n.kind)
-        [ "window"; "skin window"; "palette"; "popover"; "alert"; "panel"; "asked menu" ])
+        [
+          "window";
+          "skin window";
+          "palette";
+          "popover";
+          "alert";
+          "panel";
+          "asked menu";
+        ])
 
 let visible_children n =
   if String.equal n.kind "pages" || String.equal n.kind "tabs" then
@@ -339,12 +351,28 @@ let rec lines_of t ~indent id =
           @ (if String.equal n.note "" || not (List.is_empty n.lines) then []
              else [ "(" ^ n.note ^ ")" ])
           @ (if String.equal n.text "" && not (is "field" || is "query") then []
-             else [ "\"" ^ n.text ^ "\"" ])
+             else
+               let text =
+                 if n.hidden then
+                   let letters =
+                     String.fold_left
+                       (fun count c ->
+                         if Char.code c land 0xC0 = 0x80 then count
+                         else count + 1)
+                       0 n.text
+                   in
+                   String.concat "" (List.init letters (fun _ -> "\u{2022}"))
+                 else n.text
+               in
+               [ "\"" ^ text ^ "\"" ])
           @ (if is "checkbox" then [ (if n.checked then "on" else "off") ]
              else [])
           @ (if n.enabled then [] else [ "disabled" ])
+          @ (if Option.equal Int.equal t.front (Some id) then [ "in front" ]
+             else [])
           @ List.filter_map
-              (fun said -> if String.equal said "" then None else Some ("[" ^ said ^ "]"))
+              (fun said ->
+                if String.equal said "" then None else Some ("[" ^ said ^ "]"))
               [ n.margin; n.frame ]
         in
         ((indent ^ String.concat " " parts) :: List.mapi list_line n.lines)
@@ -365,7 +393,6 @@ let on_screen t =
   List.concat_map (fun (id, _) -> all id) (Ids.bindings (roots t))
 
 let turns = 8
-
 let em = 10.
 
 let rec settle t =
@@ -446,7 +473,7 @@ let shortcut t name =
   | Some id -> send t (Click id)
   | None -> absent t ("shortcut " ^ name)
 
-let rec native_key : Components.Canvas.key -> Native.canvas_key = function
+let rec native_key : Key.t -> Native.canvas_key = function
   | Left -> Key_left
   | Right -> Key_right
   | Up -> Key_up
@@ -458,7 +485,8 @@ let rec native_key : Components.Canvas.key -> Native.canvas_key = function
   | Enter -> Key_enter
   | Backspace -> Key_backspace
   | Delete -> Key_delete
-  | Typed c -> Key_typed (Char.code c)
+  | Escape -> Key_escape
+  | Char c -> Key_typed (Char.code c)
   | Command key -> Key_command (native_key key)
 
 let key t key =
@@ -467,7 +495,9 @@ let key t key =
       Some (Native.Canvas (id, Key (native_key key)))
     else None
   in
-  let takers = List.find_map (fun kind -> List.find_map (takes kind) (on_screen t)) in
+  let takers =
+    List.find_map (fun kind -> List.find_map (takes kind) (on_screen t))
+  in
   match takers [ "canvas"; "query"; "backdrop" ] with
   | Some event -> send t event
   | None -> absent t "canvas"
@@ -484,8 +514,10 @@ let point_at t (what : Components.Canvas.pointer) ~x ~y =
   in
   send t
     (find t "canvas" (fun (id, n) ->
-         if (String.equal n.kind "canvas" || String.equal n.kind "backdrop") && n.enabled then
-           Some (Native.Canvas (id, event))
+         if
+           (String.equal n.kind "canvas" || String.equal n.kind "backdrop")
+           && n.enabled
+         then Some (Native.Canvas (id, event))
          else None))
 
 let press_at t ~x ~y =
@@ -511,15 +543,31 @@ let slide t value =
          if String.equal n.kind "slider" && n.enabled then
            Some
              (Native.Select
-                ( id,
-                  Float.to_int
-                    (Float.round (value *. Components.Slider.steps)) ))
+                (id, Float.to_int (Float.round (value *. Native.slider_steps))))
          else None))
 
 let edit t ?(label = "") text =
+  let rec holds row id =
+    Int.equal row id
+    || List.exists
+         (fun (parent, n) ->
+           List.exists (Int.equal id) n.children && holds row parent)
+         (Ids.bindings t.nodes)
+  in
+  let in_row id =
+    List.exists
+      (fun (field, row_label) ->
+        Option.fold (Ids.find_opt row_label t.nodes) ~none:false ~some:(fun l ->
+            String.equal l.text label)
+        && holds field id)
+      t.form_rows
+  in
   let edited (id, n) =
     if
-      (String.equal n.kind "field" && n.enabled && String.equal n.note label)
+      String.equal n.kind "field"
+      && n.enabled
+      && (String.equal n.note label
+         || ((not (String.equal label "")) && in_row id))
       || (String.equal n.kind "query" && String.equal label "")
     then Some (id, n)
     else None
@@ -568,7 +616,8 @@ let close t title =
   send t
     (find t (Printf.sprintf "window %S" title) (fun (id, n) ->
          match n.kind with
-         | ("window" | "skin window" | "palette" | "popover") when String.equal n.text title ->
+         | ("window" | "skin window" | "palette" | "popover")
+           when String.equal n.text title ->
              Some (Native.Close id)
          | _ -> None))
 
@@ -581,13 +630,15 @@ let point t events =
 
 let click t ~x ~y = point t [ (Native.Pressed, x, y); (Released, x, y) ]
 
-let shift_click t ~x ~y = point t [ (Native.Pressed_with_shift, x, y); (Released, x, y) ]
+let shift_click t ~x ~y =
+  point t [ (Native.Pressed_with_shift, x, y); (Released, x, y) ]
 
 let drop t files ~x ~y =
   point t [ (Native.Dropped, x, y) ];
   let id =
     find t "pixels" (fun (_id, n) ->
-        if String.equal n.kind "pixels" && n.drops >= 0 then Some n.drops else None)
+        if String.equal n.kind "pixels" && n.drops >= 0 then Some n.drops
+        else None)
   in
   send t (Chosen (id, files))
 
@@ -609,7 +660,9 @@ let choose_files t files =
 
 let kept () : System.settings =
   let flags = Hashtbl.create 8 and texts = Hashtbl.create 8 in
-  let read kept name default = Option.value (Hashtbl.find_opt kept name) ~default in
+  let read kept name default =
+    Option.value (Hashtbl.find_opt kept name) ~default
+  in
   let write kept name value = Ok (Hashtbl.replace kept name value) in
   {
     flag = read flags;
@@ -621,8 +674,19 @@ let kept () : System.settings =
 let run app f =
   Eio.Switch.run @@ fun sw ->
   let applied = ref (fun (_ : Native.op) -> ()) in
-  Ui.within ~sw ~apply:(List.iter (fun op -> !applied op)) ~settings:(kept ()) @@ fun ui ->
-  let t = { ui; nodes = Ids.empty; shortcuts = []; unsized = []; unread = [] } in
+  Ui.within ~sw ~apply:(List.iter (fun op -> !applied op)) ~settings:(kept ())
+  @@ fun ui ->
+  let t =
+    {
+      ui;
+      nodes = Ids.empty;
+      shortcuts = [];
+      unsized = [];
+      unread = [];
+      form_rows = [];
+      front = None;
+    }
+  in
   applied := apply t;
   let dispose =
     Reactive.create_root (fun dispose ->

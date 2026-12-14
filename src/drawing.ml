@@ -114,7 +114,9 @@ let circle { x; y } ~radius =
     }
 
 let fill color path = Shape (Fill (color, path))
-let stroke ?(ends = Flat) color ~width path = Shape (Stroke (color, width, ends, path))
+
+let stroke ?(ends = Flat) color ~width path =
+  Shape (Stroke (color, width, ends, path))
 
 let field ?(focused = false) ?(enabled = true) fill frame =
   Shape (Field { fill; frame; focused; enabled })
@@ -131,8 +133,8 @@ let button ?(pressed = false) ?(joined = Apart) frame =
   in
   Shape (Button { frame; pressed; left; right })
 
-let text ?(align : align = Left) ?(bold = false) ?(face = Regular) ?within ?(cut = End) ?(angle = 0.) color ~size
-    at text =
+let text ?(align : align = Left) ?(bold = false) ?(face = Regular) ?within
+    ?(cut = End) ?(angle = 0.) color ~size at text =
   Shape (Text { text; at; align; color; size; bold; within; cut; face; angle })
 
 let font_size = System.font_size
@@ -146,7 +148,8 @@ let centered { left; top; right; bottom } ~width ~height =
   { left; top; right = left +. width; bottom = top +. height }
 
 let picture (picture : picture) frame =
-  let width = frame.right -. frame.left and height = frame.bottom -. frame.top in
+  let width = frame.right -. frame.left
+  and height = frame.bottom -. frame.top in
   let scale = Float.max (width /. picture.width) (height /. picture.height) in
   let whole =
     { left = 0.; top = 0.; right = picture.width; bottom = picture.height }
@@ -166,14 +169,13 @@ let fitted (picture : picture) frame =
 
 let icon icon frame = Shape (Icon (icon, frame))
 let gradient frame from to_ = Shape (Gradient (frame, from, to_))
-
 let pixels picture frame = Shape (Pixels (picture, frame))
-
 let area rect value = Area (rect, value)
 
 let contains { left; top; right; bottom } { x; y } =
   x >= left && x <= right && y >= top && y <= bottom
 
 let same_rect a b =
-  Float.equal a.left b.left && Float.equal a.top b.top && Float.equal a.right b.right
+  Float.equal a.left b.left && Float.equal a.top b.top
+  && Float.equal a.right b.right
   && Float.equal a.bottom b.bottom

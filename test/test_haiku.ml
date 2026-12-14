@@ -1,5 +1,7 @@
 module App = Guitype.App
+module Files = Guitype.Files
 module Haiku = Guitype.Haiku
+module Log = Guitype.Log
 module Program = Guitype.Program
 module Reactive = Guitype.Reactive
 module Setting = Guitype.Setting
@@ -40,8 +42,11 @@ let round_trip () =
   in
   List.iter
     (fun (name, v) ->
-      Alcotest.check ok ("write " ^ name) (Ok ()) (Haiku.Attribute.write ~name path v);
-      Alcotest.(check (option value)) ("read " ^ name) (Some v) (Haiku.Attribute.read ~name path))
+      Alcotest.check ok ("write " ^ name) (Ok ())
+        (Haiku.Attribute.write ~name path v);
+      Alcotest.(check (option value))
+        ("read " ^ name) (Some v)
+        (Haiku.Attribute.read ~name path))
     [
       ("Test:Title", Haiku.Attribute.String "Caesar III");
       ("Test:Minutes", Int32 95l);
@@ -51,13 +56,16 @@ let round_trip () =
 
 let missing () =
   with_file @@ fun path ->
-  Alcotest.(check (option value)) "no attribute" None (Haiku.Attribute.read ~name:"Test:None" path);
+  Alcotest.(check (option value))
+    "no attribute" None
+    (Haiku.Attribute.read ~name:"Test:None" path);
   Alcotest.(check (option value))
     "no file" None
     (Haiku.Attribute.read ~name:"Test:Title" (path ^ ".gone"));
   Alcotest.(check bool)
     "writing to no file fails" true
-    (Result.is_error (Haiku.Attribute.write ~name:"Test:Title" (path ^ ".gone") (String "x")))
+    (Result.is_error
+       (Haiku.Attribute.write ~name:"Test:Title" (path ^ ".gone") (String "x")))
 
 let file_type () =
   with_file @@ fun path ->
@@ -102,16 +110,21 @@ let rec equal_message (a : Haiku.Message.t) (b : Haiku.Message.t) =
       | Bool a, Bool b -> Bool.equal a b
       | Float a, Float b -> Float.equal a b
       | Rect (a1, a2, a3, a4), Rect (b1, b2, b3, b4) ->
-          Float.equal a1 b1 && Float.equal a2 b2 && Float.equal a3 b3 && Float.equal a4 b4
+          Float.equal a1 b1 && Float.equal a2 b2 && Float.equal a3 b3
+          && Float.equal a4 b4
       | Message a, Message b -> equal_message a b
-      | (String _ | Int32 _ | Int64 _ | Bool _ | Float _ | Rect _ | Message _), _ -> false)
+      | ( (String _ | Int32 _ | Int64 _ | Bool _ | Float _ | Rect _ | Message _),
+          _ ) ->
+          false)
     a b
 
 let message = Alcotest.testable pp_message equal_message
 
 let message_round_trip () =
   with_file @@ fun path ->
-  let game title : Haiku.Message.value = Message [ ("title", String title); ("crc", String "0") ] in
+  let game title : Haiku.Message.value =
+    Message [ ("title", String title); ("crc", String "0") ]
+  in
   let t : Haiku.Message.t =
     [
       ("game", game "Earthworm Jim");
@@ -124,32 +137,38 @@ let message_round_trip () =
     ]
   in
   Alcotest.check ok "written" (Ok ()) (Haiku.Message.write path t);
-  Alcotest.(check (result message reject)) "read back" (Ok t)
+  Alcotest.(check (result message reject))
+    "read back" (Ok t)
     (Result.map_error (fun (`Storage _) -> ()) (Haiku.Message.read path));
-  Alcotest.(check int) "both games found" 2 (List.length (Haiku.Message.find "game" t))
+  Alcotest.(check int)
+    "both games found" 2
+    (List.length (Haiku.Message.find "game" t))
 
 let message_missing () =
   with_file @@ fun path ->
   Alcotest.(check bool)
     "no file" true
     (Result.is_error (Haiku.Message.read (path ^ ".gone")));
-  Alcotest.(check bool) "an empty file is no message" true (Result.is_error (Haiku.Message.read path))
+  Alcotest.(check bool)
+    "an empty file is no message" true
+    (Result.is_error (Haiku.Message.read path))
 
 let folders () =
   List.iter
     (fun (folder, expected) ->
-      Alcotest.(check string) expected expected (Haiku.Folder.find folder))
+      Alcotest.(check string) expected expected (Files.folder folder))
     [
-      (Haiku.Folder.Settings, "/boot/home/config/settings");
+      (Files.Settings, "/boot/home/config/settings");
       (Cache, "/boot/home/config/cache");
       (Data, "/boot/home/config/non-packaged/data");
       (System_data, "/boot/system/data");
+      (Home, "/boot/home");
     ]
 
 let trash () =
-  let path = Filename.concat (Haiku.Folder.find Cache) "guitype-trash-test" in
+  let path = Filename.concat (Files.folder Cache) "guitype-trash-test" in
   Out_channel.with_open_bin path (fun out -> output_string out "x");
-  Alcotest.check ok "moved" (Ok ()) (Haiku.Trash.move path);
+  Alcotest.check ok "moved" (Ok ()) (Files.trash path);
   Alcotest.(check bool) "gone from its folder" false (Sys.file_exists path);
   let trashed = Filename.concat "/boot/trash" "guitype-trash-test" in
   Alcotest.(check bool) "in the Trash" true (Sys.file_exists trashed);
@@ -157,7 +176,9 @@ let trash () =
     "where it was, for Restore" (Some (String path))
     (Haiku.Attribute.read ~name:"_trk/original_path" trashed);
   Sys.remove trashed;
-  Alcotest.(check bool) "nothing to move" true (Result.is_error (Haiku.Trash.move path))
+  Alcotest.(check bool)
+    "nothing to move" true
+    (Result.is_error (Files.trash path))
 
 let contains ~sub s =
   let n = String.length sub in
@@ -170,7 +191,8 @@ let date () =
   | None -> Alcotest.fail "no such date"
   | Some t ->
       let written = Guitype.Locale.date t in
-      Alcotest.(check bool) ("the year in " ^ written) true
+      Alcotest.(check bool)
+        ("the year in " ^ written) true
         (contains ~sub:"2026" written)
 
 let downloads () =
@@ -180,12 +202,18 @@ let downloads () =
   let target = source ^ ".copy" in
   let download = Guitype.Download.file ~url:("file://" ^ source) target in
   Alcotest.(check bool) "fetched" true (Result.is_ok download);
-  Alcotest.(check string) "whole" "picture" (In_channel.with_open_bin target In_channel.input_all);
+  Alcotest.(check string)
+    "whole" "picture"
+    (In_channel.with_open_bin target In_channel.input_all);
   Sys.remove target;
-  let failed = Guitype.Download.file ~url:("file://" ^ source ^ ".gone") target in
+  let failed =
+    Guitype.Download.file ~url:("file://" ^ source ^ ".gone") target
+  in
   Alcotest.(check bool) "an error" true (Result.is_error failed);
   Alcotest.(check bool) "nothing written" false (Sys.file_exists target);
-  Alcotest.(check bool) "no partial file" false (Sys.file_exists (target ^ ".part"))
+  Alcotest.(check bool)
+    "no partial file" false
+    (Sys.file_exists (target ^ ".part"))
 
 let a_download_is_cancelled () =
   Eio_main.run @@ fun env ->
@@ -195,67 +223,86 @@ let a_download_is_cancelled () =
     Eio.Net.listen ~sw ~backlog:1 net (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0))
   in
   let port =
-    match Eio.Net.listening_addr server with `Tcp (_, port) -> port | `Unix _ -> 0
+    match Eio.Net.listening_addr server with
+    | `Tcp (_, port) -> port
+    | `Unix _ -> 0
   in
   let target = Filename.temp_file "guitype" "download" in
   let before = Eio.Time.Mono.now clock in
   Eio.Fiber.first
     (fun () ->
       match
-        Guitype.Download.file ~url:(Printf.sprintf "http://127.0.0.1:%d/" port) target
+        Guitype.Download.file
+          ~url:(Printf.sprintf "http://127.0.0.1:%d/" port)
+          target
       with
       | Ok _ | Error _ -> Alcotest.fail "it ended")
     (fun () -> Eio.Time.Mono.sleep_span clock Mtime.Span.(200 * ms));
   let waited = Mtime.span before (Eio.Time.Mono.now clock) in
   Sys.remove target;
-  Alcotest.(check bool) "at once" true (Mtime.Span.is_shorter waited ~than:Mtime.Span.(5 * s))
+  Alcotest.(check bool)
+    "at once" true
+    (Mtime.Span.is_shorter waited ~than:Mtime.Span.(5 * s))
 
 let copy () =
   with_file @@ fun from ->
   with_file @@ fun into ->
-  Alcotest.check ok "written" (Ok ()) (Haiku.Attribute.write ~name:"Test:N" from (Int32 7l));
+  Alcotest.check ok "written" (Ok ())
+    (Haiku.Attribute.write ~name:"Test:N" from (Int32 7l));
   Alcotest.check ok "copied" (Ok ()) (Haiku.Attribute.copy ~from ~into "Test:N");
-  Alcotest.(check (option value)) "the same" (Some (Int32 7l)) (Haiku.Attribute.read ~name:"Test:N" into);
-  Alcotest.(check bool) "none to copy" true
+  Alcotest.(check (option value))
+    "the same" (Some (Int32 7l))
+    (Haiku.Attribute.read ~name:"Test:N" into);
+  Alcotest.(check bool)
+    "none to copy" true
     (Result.is_error (Haiku.Attribute.copy ~from ~into "Test:None"))
 
 let no_thumbnail_of_no_picture () =
   Eio_main.run @@ fun _env ->
   with_file @@ fun path ->
   with_file @@ fun picture ->
-  Alcotest.(check bool) "of what is no picture, none" true
+  Alcotest.(check bool)
+    "of what is no picture, none" true
     (Result.is_error (Haiku.Thumbnail.set path ~picture))
 
 let thumbnail_and_flags () =
   with_file @@ fun path ->
   Alcotest.(check bool) "no thumbnail" false (Haiku.Thumbnail.valid path);
   Alcotest.(check bool) "a document" false (Haiku.App_file.is_background path);
-  Alcotest.(check bool) "StyledEdit" false (Haiku.App_file.is_background "/boot/system/apps/StyledEdit")
+  Alcotest.(check bool)
+    "StyledEdit" false
+    (Haiku.App_file.is_background "/boot/system/apps/StyledEdit")
 
 let name_holds () =
   let check name expected text =
-    Alcotest.(check string) name expected (Haiku.Query.holds ~attribute:"name" text)
+    Alcotest.(check string)
+      name expected
+      (Haiku.Query.holds ~attribute:"name" text)
   in
   check "any case" {|name=="*[sS][cC][rR]*"|} "sCr";
   check "digits and spaces as they are" {|name=="*[aA] 2*"|} "a 2";
   check "wildcards escaped" {|name=="*\*\?\[\]*"|} "*?[]";
   check "quotes and backslashes escaped" {|name=="*\"\\*"|} {|"\|};
   check "empty, every name" {|name=="**"|} "";
-  Alcotest.(check string) "any attribute" {|Game:Title=="*[sS]*"|} (Haiku.Query.holds ~attribute:"Game:Title" "s")
+  Alcotest.(check string)
+    "any attribute" {|Game:Title=="*[sS]*"|}
+    (Haiku.Query.holds ~attribute:"Game:Title" "s")
 
 let settings_name = "guitype-test"
 
 let settings_path =
-  Filename.concat (Haiku.Folder.find Settings) (settings_name ^ " settings")
+  Filename.concat (Files.folder Settings) (settings_name ^ " settings")
 
 let with_app f =
-  let about = {
+  let about =
+    {
       App.name = settings_name;
       version = "0";
       description = "A test.";
       maker = "Guitype";
       since = 2026;
-    } in
+    }
+  in
   Eio_main.run @@ fun _env ->
   match
     App.run ~id:"application/x-vnd.guitype-test" ~about (fun () ->
@@ -289,22 +336,34 @@ let frame : Haiku.Message.value = Rect (10., 20., 810., 620.)
 let settings_kept () =
   with_settings @@ fun () ->
   Alcotest.check ok "an earlier version's" (Ok ())
-    (Haiku.Message.write settings_path [ ("dark", Bool true); ("main window frame", frame) ]);
+    (Haiku.Message.write settings_path
+       [ ("dark", Bool true); ("main window frame", frame) ]);
   with_app (fun () ->
       let dark, _ = Setting.flag "dark" ~default:false in
       Alcotest.(check bool) "read" true (Reactive.get dark);
       Alcotest.check saved "one more" (Ok ()) (set "name" "Ada"));
   Alcotest.(check (result message reject))
     "all of them"
-    (Ok [ ("dark", Haiku.Message.Bool true); ("main window frame", frame); ("name", String "Ada") ])
-    (Result.map_error (fun (`Storage _) -> ()) (Haiku.Message.read settings_path));
-  Alcotest.(check bool) "nothing beside them" false (Sys.file_exists (settings_path ^ ".new"))
+    (Ok
+       [
+         ("dark", Haiku.Message.Bool true);
+         ("main window frame", frame);
+         ("name", String "Ada");
+       ])
+    (Result.map_error
+       (fun (`Storage _) -> ())
+       (Haiku.Message.read settings_path));
+  Alcotest.(check bool)
+    "nothing beside them" false
+    (Sys.file_exists (settings_path ^ ".new"))
 
 let settings_first () =
   with_settings @@ fun () ->
-  with_app (fun () -> Alcotest.check saved "with no file" (Ok ()) (set "name" "Ada"));
+  with_app (fun () ->
+      Alcotest.check saved "with no file" (Ok ()) (set "name" "Ada"));
   holding "";
-  with_app (fun () -> Alcotest.check saved "with an empty one" (Ok ()) (set "name" "Ada"))
+  with_app (fun () ->
+      Alcotest.check saved "with an empty one" (Ok ()) (set "name" "Ada"))
 
 let settings_unreadable () =
   with_settings @@ fun () ->
@@ -322,8 +381,38 @@ let settings_unwritable () =
       Sys.mkdir blocked 0o755;
       Fun.protect
         ~finally:(fun () -> Sys.rmdir blocked)
-        (fun () -> Alcotest.check saved "refused" (Error ()) (set "name" "Grace"));
+        (fun () ->
+          Alcotest.check saved "refused" (Error ()) (set "name" "Grace"));
       Alcotest.(check string) "as they were" before (contents ()))
+
+let syslog_has text =
+  match In_channel.with_open_text "/var/log/syslog" In_channel.input_all with
+  | contents ->
+      let n = String.length text in
+      let rec from i =
+        i + n <= String.length contents
+        && (String.equal (String.sub contents i n) text || from (i + 1))
+      in
+      from 0
+  | exception Sys_error _ -> false
+
+let a_line_reaches_the_system_log () =
+  let src = Logs.Src.create "guitype-test" in
+  let line =
+    Printf.sprintf "info guitype-test: written by test %d" (Unix.getpid ())
+  in
+  Log.setup ();
+  Logs.info ~src (fun m -> m "written by test %d" (Unix.getpid ()));
+  Eio_main.run @@ fun env ->
+  let clock = Eio.Stdenv.mono_clock env in
+  let rec wait tries =
+    syslog_has line
+    || tries > 0
+       &&
+       (Eio.Time.Mono.sleep_span clock Mtime.Span.(100 * ms);
+        wait (tries - 1))
+  in
+  Alcotest.(check bool) "in /var/log/syslog" true (wait 30)
 
 let () =
   Alcotest.run "haiku"
@@ -341,13 +430,17 @@ let () =
           Alcotest.test_case "none where there is none" `Quick missing;
           Alcotest.test_case "a file's type" `Quick file_type;
           Alcotest.test_case "copied whatever its type" `Quick copy;
-          Alcotest.test_case "no thumbnail, no background" `Quick thumbnail_and_flags;
-          Alcotest.test_case "no thumbnail of no picture" `Quick no_thumbnail_of_no_picture;
+          Alcotest.test_case "no thumbnail, no background" `Quick
+            thumbnail_and_flags;
+          Alcotest.test_case "no thumbnail of no picture" `Quick
+            no_thumbnail_of_no_picture;
         ] );
-      ("programs", [ Alcotest.test_case "none found, none started" `Quick programs ]);
+      ( "programs",
+        [ Alcotest.test_case "none found, none started" `Quick programs ] );
       ( "messages",
         [
-          Alcotest.test_case "each kind comes back as written" `Quick message_round_trip;
+          Alcotest.test_case "each kind comes back as written" `Quick
+            message_round_trip;
           Alcotest.test_case "none from no file" `Quick message_missing;
         ] );
       ( "places",
@@ -355,11 +448,18 @@ let () =
           Alcotest.test_case "the system's folders" `Quick folders;
           Alcotest.test_case "the Trash, restorable" `Quick trash;
         ] );
-      ("locale", [ Alcotest.test_case "a date as the locale writes it" `Quick date ]);
+      ( "locale",
+        [ Alcotest.test_case "a date as the locale writes it" `Quick date ] );
       ( "downloads",
         [
           Alcotest.test_case "whole or not at all" `Quick downloads;
           Alcotest.test_case "cancelled" `Quick a_download_is_cancelled;
         ] );
-      ("queries", [ Alcotest.test_case "a string held, in any case" `Quick name_holds ]);
+      ( "queries",
+        [ Alcotest.test_case "a string held, in any case" `Quick name_holds ] );
+      ( "log",
+        [
+          Alcotest.test_case "a line reaches the system log" `Quick
+            a_line_reaches_the_system_log;
+        ] );
     ]

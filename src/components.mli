@@ -1,13 +1,27 @@
+(** The views a program is made of, and its windows. Each [make] makes its view
+    at once, inside {!App.run} or {!Headless.run}: elsewhere it raises
+    [Invalid_argument]. A view lasts until its owner, as {!Reactive} says, is
+    disposed. A [Derived] accessor is followed, so the view changes with it; a
+    fixed value is read once. Sizes are in ems unless said otherwise. *)
+
+(** A view. *)
 module View : sig
   type t
 
   val focus : t -> unit
+  (** Gives the view the keyboard.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 type text = string Reactive.accessor list
+(** A text, in pieces written one after another. *)
 
 type children = View.t Reactive.accessor list
+(** Views; where one view is wanted, several are stacked in a column. *)
 
+(** Room between views or around them: the system's default, small or half an
+    item's spacing, none, a window's margin, or so many ems. *)
 type spacing =
   | Default
   | Small
@@ -16,7 +30,10 @@ type spacing =
   | Window_spacing
   | Ems of float
 
+(** How big a view may be, and where it sits in the room it is given. *)
 module Frame : sig
+  (** A length in ems: exactly, at least, at most, between, or all the room
+      there is. *)
   type length =
     | Exactly of float
     | At_least of float
@@ -24,7 +41,7 @@ module Frame : sig
     | Between of float * float
     | Fill
 
-  type align = Left | Center | Right
+  type align = Drawing.align = Left | Center | Right
   type valign = Top | Middle | Bottom
 
   val make :
@@ -35,48 +52,82 @@ module Frame : sig
     children:children ->
     unit ->
     View.t
+  (** The children, held to [width] and [height] and placed by [align] and
+      [valign] in what room is left; what is not given is the view's own.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A menu of a window's menu bar. *)
 module Menu : sig
   type t
 
   type entry
+  (** An item of a menu. *)
 
-  type shortcut = Command of char | Shift_command of char
+  val make :
+    title:string Reactive.fixed ->
+    children:entry Reactive.fixed list ->
+    unit ->
+    t
+  (** A menu of that title holding the entries.
 
-  val make : title:string Reactive.fixed -> children:entry Reactive.fixed list -> unit -> t
+      @raise Invalid_argument outside {!App.run}. *)
 
   module Item : sig
     val make :
-      ?shortcut:shortcut Reactive.fixed ->
+      ?shortcut:Key.shortcut Reactive.fixed ->
       ?enabled:bool Reactive.accessor ->
       ?checked:bool Reactive.accessor ->
       on_click:(unit -> unit) ->
       children:text ->
       unit ->
       entry
+    (** An item saying the text, which calls [on_click] when chosen or its
+        shortcut is pressed. It is marked while [checked].
+
+        @raise Invalid_argument
+          if the shortcut is [Escape], which is a window's, or outside
+          {!App.run}. *)
   end
 
   module Separator : sig
     val make : unit -> entry
+    (** A line between items.
+
+        @raise Invalid_argument outside {!App.run}. *)
+  end
+
+  module Choice : sig
+    val make :
+      ?enabled:bool Reactive.accessor ->
+      title:string Reactive.fixed ->
+      choices:(string * 'a) list Reactive.accessor ->
+      chosen:('a -> bool) Reactive.accessor ->
+      on_choose:('a -> unit) ->
+      unit ->
+      entry
+    (** A submenu of that title, its items the choices' texts, as they change,
+        the first that is [chosen] marked. [on_choose] is given the choice
+        chosen. It is enabled while [enabled], always unless given.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 end
 
+(** A window. *)
 module Window : sig
-  type key = Left_arrow | Right_arrow | Up_arrow | Down_arrow | Char of char
-
-  type shortcut =
-    | Escape
-    | Command of key
-
   val make :
     ?size:(float * float) Reactive.fixed ->
     ?margin:spacing Reactive.fixed ->
     ?toolbar:View.t Reactive.fixed ->
-    ?shortcuts:(shortcut * (unit -> unit)) list Reactive.fixed ->
+    ?shortcuts:(Key.shortcut * (unit -> unit)) list Reactive.fixed ->
     ?menus:Menu.t list Reactive.fixed ->
     ?program_menu:Menu.entry list Reactive.fixed ->
     ?resizable:bool Reactive.fixed ->
+    ?document:bool Reactive.fixed ->
+    ?max_width:float Reactive.fixed ->
+    ?max_height:float Reactive.fixed ->
     ?full_screen:bool Reactive.accessor ->
     ?on_settings:(unit -> unit) ->
     ?on_drop:(string list -> unit) ->
@@ -85,10 +136,37 @@ module Window : sig
     children:children ->
     unit ->
     unit
+  (** A window, shown at [size] in ems. It is no larger than its content allows,
+      and its content no wider than [max_width] and no taller than [max_height]
+      ems, its margin aside: the window grows no further.
+
+      The first window of a run is the main one: it has the menu bar, with the
+      program menu (About, Quit) and [menus], and its place is kept between
+      runs. [program_menu]'s items go in the program menu, and [on_settings]
+      adds its Settings… item, Alt+comma. A [shortcuts] key calls its function.
+      [toolbar] sits under the menu bar, and [on_drop] is given the files
+      dropped on the window. It has a window's margin, is resizable, and fills
+      the screen while [full_screen], unless told otherwise. A [document]
+      window, for what is browsed or edited in it, has a resize knob at its
+      bottom right corner, and a scroll bar that reaches the corner stops short
+      of it. [on_close] is called when the person closes it, or the program is
+      asked to quit; the window stays until it is disposed.
+
+      @raise Invalid_argument outside {!App.run}. *)
 
   val while_ : bool Reactive.accessor -> (unit -> unit) -> unit
+  (** Calls [make] whenever [shown] turns true, to make windows, and disposes
+      them when it turns false. *)
+
+  val to_front : bool Reactive.accessor -> unit
+  (** Brings the windows {!while_} made for [shown] to the front and makes them
+      active, as a menu item that opens a window does when it is open already:
+      setting [shown] to true again changes nothing.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A line of text. *)
 module Label : sig
   val make :
     ?truncate:bool Reactive.fixed ->
@@ -96,18 +174,33 @@ module Label : sig
     children:text ->
     unit ->
     View.t
+  (** The text in the plain font. If [truncate], it may be narrower than its
+      text, which is then cut with an ellipsis. Unless [fill] is false, it takes
+      the width it is given.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Heading : sig
   val make : children:text -> unit -> View.t
+  (** The text in the system's heading font.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Title : sig
   val make : children:text -> unit -> View.t
+  (** The text in the system's title font, cut with an ellipsis if it is too
+      long.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Paragraph : sig
   val make : children:text -> unit -> View.t
+  (** The text, wrapped to the width it is given.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Icon : sig
@@ -117,20 +210,47 @@ module Icon : sig
     | Picture of string
 
   val make :
-    size:float Reactive.fixed -> source:source Reactive.accessor -> unit -> View.t
+    size:float Reactive.fixed ->
+    source:source Reactive.accessor ->
+    unit ->
+    View.t
+  (** The icon, [size] pixels square at a 12-pixel font, scaled with the
+      system's.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A view drawn pixel by pixel, each shown as a square of the screen's, as a
+    skinned program draws. *)
 module Pixel_canvas : sig
   type box = { x : int; y : int; width : int; height : int }
+  (** A rectangle of the canvas, in its pixels. *)
 
+  (** A mark on the canvas, in its pixels: the [from] part of a picture with its
+      top left at [x], [y]; a box filled; or a text, its baseline left at [x],
+      [y] or ending there if [right], cut to [width]. *)
   type mark =
     | Piece of { picture : Picture.t; from : box; x : int; y : int }
     | Fill of Color.t * box
-    | Write of { text : string; color : Color.t; x : int; y : int; width : int; right : bool }
+    | Write of {
+        text : string;
+        color : Color.t;
+        x : int;
+        y : int;
+        width : int;
+        right : bool;
+      }
 
+  (** What was held while the pointer was pressed. *)
   type held = Alone | Shift | Command
 
-  type pointer = Pressed of held | Moved | Released | Scrolled | Double_clicked
+  (** What the pointer did. [Scrolled]'s [y] is how far, and which way. *)
+  type pointer =
+    | Pressed of held
+    | Moved
+    | Released
+    | Scrolled
+    | Double_clicked
 
   val make :
     width:int Reactive.accessor ->
@@ -146,39 +266,74 @@ module Pixel_canvas : sig
     on_pointer:(pointer -> x:int -> y:int -> unit) ->
     unit ->
     View.t
+  (** A canvas [width] by [height] pixels, each [scale] of the screen's square,
+      1 unless given, showing the marks in order on black. [on_pointer] hears
+      the pointer, at a pixel of the canvas; moves are heard while it is
+      pressed, from pixel to pixel. In a {!Skin_window}, pressing [drag] moves
+      the window, and the windows held to the main one with it, and pressing it
+      twice is [Double_clicked]; pressing [menu], or the secondary button
+      anywhere, opens the window's menu; [minimize] minimises every skin window;
+      and dragging [resize] calls [on_resize] with the size asked for, in
+      pixels. [on_drop] is given the files dropped, and where.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A window with no border, drawn by the program, as Winamp's are. *)
 module Skin_window : sig
   val make :
     ?menus:Menu.t list Reactive.fixed ->
-    ?shortcuts:(Window.shortcut * (unit -> unit)) list Reactive.fixed ->
+    ?shortcuts:(Key.shortcut * (unit -> unit)) list Reactive.fixed ->
     ?on_drop:(string list -> unit) ->
-    ?on_key:(char -> unit) ->
+    ?on_key:(Key.t -> unit) ->
     title:string Reactive.accessor ->
     on_close:(unit -> unit) ->
     children:children ->
     unit ->
     unit
+  (** A window as large as its content, which moves the skin windows hanging
+      below it as it grows taller. Its menu, opened from a {!Pixel_canvas},
+      holds [menus] above About and Quit. [on_key] hears each key pressed with
+      no modifier. Each skin window but the main one is put back where it was,
+      by its title. [shortcuts], [on_drop], [title] and [on_close] are as
+      {!Window.make} says.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** Names beside their values, a row each. *)
 module Details : sig
   type item
 
   val make : children:item Reactive.fixed list -> unit -> View.t
+  (** The items, their names in a column and their values beside them.
+
+      @raise Invalid_argument outside {!App.run}. *)
 
   module Item : sig
     val make : name:string Reactive.accessor -> children:text -> unit -> item
+    (** A name and its value, a text that wraps.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 
   module Control : sig
-    val make : name:string Reactive.accessor -> children:children -> unit -> item
+    val make :
+      name:string Reactive.accessor -> children:children -> unit -> item
+    (** A name and a view beside it.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 end
 
+(** Fields, each with its label on its left. *)
 module Form : sig
   type field
 
   val make : children:field Reactive.fixed list -> unit -> View.t
+  (** The fields, their labels right-aligned in a column.
+
+      @raise Invalid_argument outside {!App.run}. *)
 
   module Field : sig
     val make :
@@ -187,6 +342,10 @@ module Form : sig
       children:children ->
       unit ->
       field
+    (** The view with its label, level with its middle, or with its top if
+        [top].
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 end
 
@@ -198,6 +357,10 @@ module Button : sig
     children:text ->
     unit ->
     View.t
+  (** A button saying the text, which calls [on_click] when pressed. The
+      [default] button is pressed by Enter, too.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Checkbox : sig
@@ -208,20 +371,33 @@ module Checkbox : sig
     ?children:text ->
     unit ->
     View.t
+  (** A checkbox showing [checked], labelled by the text. [on_toggle] is given
+      the state the person sets it to.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Text_field : sig
   val make :
     ?label:string Reactive.fixed ->
+    ?hidden:bool Reactive.fixed ->
     ?enabled:bool Reactive.accessor ->
     text:string Reactive.accessor ->
     on_change:(string -> unit) ->
     unit ->
     View.t
+  (** A one-line field showing [text], with [label] on its left. [on_change] is
+      given the text after each edit. If [hidden], what is typed is shown as
+      dots, as a password is.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** Text to read and edit, styled in parts. Places in it are bytes. *)
 module Text_area : sig
   type size = Body | Heading | Title
+
+  (** The text's own colour, a fainter one, or a link's. *)
   type tone = Text | Muted | Link
 
   type span = {
@@ -233,12 +409,11 @@ module Text_area : sig
     fixed : bool;
     tone : tone;
   }
+  (** How the bytes [from] to [upto] are written. *)
 
-  type value = {
-    text : string;
-    from : int;
-    upto : int;
-  }
+  type value = { text : string; from : int; upto : int }
+  (** A text, and the bytes [from] to [upto] selected; the cursor is where they
+      meet. *)
 
   val make :
     value:value Reactive.accessor ->
@@ -247,12 +422,33 @@ module Text_area : sig
     on_change:(value -> unit) ->
     unit ->
     View.t
+  (** An editable text showing [value], styled by [spans], which follow each
+      other from its start, styling all of it. [on_change] is given the value
+      whenever the text or the selection changes; a value given while the
+      person's edit is unheard is passed over. It is a page with the text in a
+      column in its middle, or, if [field], a framed field four lines tall.
+
+      @raise Invalid_argument outside {!App.run}. *)
 
   val cut : View.t -> unit
+  (** Cuts the selection to the clipboard.
+
+      @raise Invalid_argument outside {!App.run}. *)
 
   val copy : View.t -> unit
+  (** Copies the selection to the clipboard.
+
+      @raise Invalid_argument outside {!App.run}. *)
+
   val paste : View.t -> unit
+  (** Puts the clipboard's text in place of the selection.
+
+      @raise Invalid_argument outside {!App.run}. *)
+
   val select_all : View.t -> unit
+  (** Selects the whole text.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Time_field : sig
@@ -265,6 +461,12 @@ module Time_field : sig
     on_change:(time -> unit) ->
     unit ->
     View.t
+  (** A field showing [time] as [clock] writes it, [System] unless given. The
+      person types each part, steps it with the arrow keys or the wheel, or
+      picks a half hour from its menu; [on_change] is given each time that
+      differs.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Choice : sig
@@ -274,16 +476,21 @@ module Choice : sig
     on_choose:('a -> unit) ->
     unit ->
     View.t
+  (** A pop-up menu of the choices' texts, showing the first that is [chosen].
+      [on_choose] is given the value of the one the person picks.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Progress : sig
   val make : value:float Reactive.accessor -> unit -> View.t
+  (** A bar filled to the value, 0 to 1.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Slider : sig
   type thumb = Block | Triangle
-
-  val steps : float
 
   val make :
     ?thumb:thumb Reactive.fixed ->
@@ -294,21 +501,35 @@ module Slider : sig
     on_change:(float -> unit) ->
     unit ->
     View.t
+  (** A slider at the value, 0 to 1, unless the person is dragging it. Its bar
+      is [thickness] ems, 0.65 unless given, filled with [color] up to its
+      [thumb], a [Block] unless given. [on_change] is given each value as it is
+      dragged, in thousandths.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** Previous, play or pause, stop and next, joined, as MediaPlayer's. *)
 module Media_buttons : sig
   type state = Playing | Paused | Stopped
   type button = Previous | Play_pause | Stop | Next
 
   val make :
     state:state Reactive.accessor ->
-    ?previous:bool Reactive.accessor ->
-    ?next:bool Reactive.accessor ->
+    buttons:button list Reactive.fixed ->
+    ?enabled:(button -> bool) Reactive.accessor ->
     on_press:(button -> unit) ->
     unit ->
     View.t
+  (** The [buttons], in their order, joined, as MediaPlayer's are: play shows
+      pause while [Playing] and play otherwise. A button is enabled while
+      [enabled] says so, every one unless given. [on_press] is given the button
+      pressed.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A window above all others, as a launcher's, centred across the screen. *)
 module Palette : sig
   val make :
     ?margin:spacing Reactive.fixed ->
@@ -318,37 +539,48 @@ module Palette : sig
     children:children ->
     unit ->
     unit
+  (** The children, shown while [shown], [top] of the way down the screen, 0.2
+      unless given. Its search field has the keyboard, its text selected; the up
+      and down arrows, Enter, and Alt with Enter or 1 to 9, go to its canvas
+      that takes keys. [on_dismiss] is called when it loses the focus, or on
+      Escape once its search field is empty; Escape empties it first.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A window above all others, under a place on the screen, as a Deskbar item's.
+*)
 module Popover : sig
   val make :
     ?margin:spacing Reactive.fixed ->
-    at:App.frame option Reactive.accessor ->
+    at:Drawing.rect option Reactive.accessor ->
     on_dismiss:(unit -> unit) ->
     children:children ->
     unit ->
     unit
+  (** The children, shown while [at] is a frame on the screen: centred under it,
+      or above it if there is no room below. [on_dismiss] is called on Escape,
+      or when it loses the focus other than to a press on [at]. Alt+comma asks
+      for the settings, as {!App.on_settings} hears.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A view the program draws. *)
 module Canvas : sig
+  (** Whether it is its width, or may grow wider, or wider and taller. *)
   type growth = Fixed | Wide | Both
 
-  type key =
-    | Left
-    | Right
-    | Up
-    | Down
-    | Page_up
-    | Page_down
-    | Home
-    | End
-    | Enter
-    | Backspace
-    | Delete
-    | Typed of char
-    | Command of key
-
-  type pointer = Pressed | Double_pressed | Secondary_pressed | Dragged | Released | Scrolled of float
+  (** What the pointer did where no area is: pressed, pressed twice, pressed
+      with the secondary button, moved while pressed, let go, or the wheel
+      turned so far. *)
+  type pointer =
+    | Pressed
+    | Double_pressed
+    | Secondary_pressed
+    | Dragged
+    | Released
+    | Scrolled of float
 
   val make :
     width:float Reactive.accessor ->
@@ -362,16 +594,38 @@ module Canvas : sig
     ?on_double_press:('a -> unit) ->
     ?on_hover:('a option -> unit) ->
     ?on_pointer:(pointer -> Drawing.point -> unit) ->
-    ?on_key:(key -> unit) ->
+    ?on_key:(Key.t -> unit) ->
     ?on_focus:(bool -> unit) ->
     ?on_scroll:(float -> unit) ->
+    ?on_size:(Drawing.size -> unit) ->
     ?tip:('a -> string) ->
     unit ->
     View.t
+  (** A canvas [width] ems wide and [height] of its size ems tall, growing as
+      [grows] says, [Wide] unless given. It shows what [draw] gives for its
+      size, drawn again when that size or what [draw] read changes.
+
+      Pressing an area calls [on_press] with its value, or [on_double_press] if
+      it is pressed twice and given; elsewhere the pointer goes to [on_pointer].
+      [on_release] hears the pointer let go, [on_hover] the area it is over, and
+      [tip] gives an area's tool tip. Given [on_key], the canvas takes the
+      keyboard when pressed; [on_focus] hears it come and go. [on_scroll] hears
+      the wheel while it has the keyboard, or always given [on_pointer].
+      [on_size] hears each size it is laid out at. [visible] gives the part to
+      scroll into view. While it is not [enabled], it is not pressed and takes
+      no keys.
+
+      @raise Invalid_argument outside {!App.run}. *)
 
   val picture : width:float -> height:float -> 'a Drawing.t list -> Picture.t
+  (** The shapes drawn on the panel's colour in a picture [width] by [height]
+      pixels, at the screen's density. It draws on a thread of its own, so it is
+      called in a fiber.
+
+      @raise Invalid_argument if [width] or [height] is not positive. *)
 end
 
+(** A field to type a search in. *)
 module Search_field : sig
   val make :
     ?hint:string Reactive.fixed ->
@@ -379,14 +633,27 @@ module Search_field : sig
     ?border:bool Reactive.fixed ->
     text:string Reactive.accessor ->
     on_change:(string -> unit) ->
-    ?on_key:(Canvas.key -> unit) ->
+    ?on_key:(Key.t -> unit) ->
     ?on_press:(unit -> unit) ->
     unit ->
     View.t
+  (** A one-line field showing [text], or [hint] while it is empty, its font
+      [size] times the plain one, 1 unless given, framed unless [border] is
+      false. [on_change] is given the text after each edit. Given [on_key], the
+      up and down arrows and Enter go to it rather than the field. [on_press] is
+      called when it is pressed.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A row of tool buttons the program draws, in groups. *)
 module Tools : sig
-  type 'a tool = { value : 'a; tip : string; draw : 'area. Drawing.rect -> 'area Drawing.t list }
+  type 'a tool = {
+    value : 'a;
+    tip : string;
+    draw : 'area. Drawing.rect -> 'area Drawing.t list;
+  }
+  (** A tool: its value, its tip, and how its picture is drawn in a frame. *)
 
   val make :
     tools:'a tool list list Reactive.fixed ->
@@ -398,27 +665,20 @@ module Tools : sig
     on_press:('a -> unit) ->
     unit ->
     View.t
-end
+  (** The tools, each [size] ems square, 2.1 unless given, its picture [picture]
+      ems, at most [size], the groups [apart] ems apart with a line between, 0.9
+      unless given. A tool that is [lit] looks pressed. If [labelled], each tip
+      is written beside its tool rather than shown as a tool tip. [on_press] is
+      given the value of the tool pressed.
 
-module Month : sig
-  val make :
-    today:Ptime.date Reactive.accessor ->
-    selected:Ptime.date Reactive.accessor ->
-    ?marks:(Ptime.date -> Color.t list) Reactive.accessor ->
-    ?first_weekday:Ptime.weekday Reactive.accessor ->
-    on_select:(Ptime.date -> unit) ->
-    unit ->
-    View.t
-
-  val shift : Ptime.date -> int -> Ptime.date
-
-  val same : Ptime.date -> Ptime.date -> bool
-
-  val days : first_weekday:Ptime.weekday -> Ptime.date -> Ptime.date list
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Pages : sig
   val make : shown:int Reactive.accessor -> children:children -> unit -> View.t
+  (** The child at [shown], counting from 0, alone; the others are kept.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Tabs : sig
@@ -431,6 +691,10 @@ module Tabs : sig
       children:children ->
       unit ->
       tab
+    (** A tab of that title, holding the children within [margin], [Default]
+        unless given.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 
   val make :
@@ -439,6 +703,10 @@ module Tabs : sig
     children:tab Reactive.fixed list ->
     unit ->
     View.t
+  (** The tabs, showing the one at [selected], counting from 0. [on_select] is
+      given the tab the person picks.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Scroll : sig
@@ -450,8 +718,18 @@ module Scroll : sig
     children:children ->
     unit ->
     View.t
+  (** The children, scrolled up and down, within [margin]. A [document], the
+      default, has a document's colours and no margin unless given; otherwise it
+      has the panel's and a window's margin. It is framed unless [border] is
+      false; one neither framed nor a document shows its scroll bar only when
+      the children are taller than it. If [fitted], it is as tall as its
+      children, up to the most its {!Frame} allows or 55 hundredths of the
+      screen's height.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A list on a window's side, of places with their icons, under headings. *)
 module Sidebar : sig
   type 'a line =
     | Heading of string
@@ -463,6 +741,10 @@ module Sidebar : sig
     on_select:('a -> unit) ->
     unit ->
     View.t
+  (** The lines, with no frame, the first entry that is [selected] selected.
+      [on_select] is given the value of the entry the person selects.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module List_view : sig
@@ -472,19 +754,26 @@ module List_view : sig
     on_select:('a -> unit) ->
     unit ->
     View.t
+  (** A {!Sidebar}, framed and with a scroll bar, as a list in a window's body.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Separator : sig
   val make : ?label:string Reactive.fixed -> unit -> View.t
+  (** A line across a column, or down a row, with the label if given.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** Rows of text in columns, sorted by the first until the person sorts them by
+    another. *)
 module Table : sig
   type column = { title : string; width : float }
+  (** A column: its title, and its width in ems, which the person may change. *)
 
-  type 'a row = {
-    cells : string list;
-    value : 'a;
-  }
+  type 'a row = { cells : string list; value : 'a }
+  (** A row: its cells' texts, a column each, and its value. *)
 
   val make :
     columns:column list Reactive.fixed ->
@@ -493,10 +782,17 @@ module Table : sig
     on_select:('a option -> unit) ->
     unit ->
     View.t
+  (** The rows, the first that is [selected] selected. [on_select] is given the
+      value of the row the person selects, or [None] when they select none.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Glue : sig
   val make : unit -> View.t
+  (** Room that takes what space its row or column has left.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Row : sig
@@ -510,6 +806,11 @@ module Row : sig
     children:children ->
     unit ->
     View.t
+  (** The children side by side, [spacing] apart, [Default] unless given, within
+      [margin], none unless given; [margin_left] and the others, if given, are
+      their side's instead.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Column : sig
@@ -523,17 +824,29 @@ module Column : sig
     children:children ->
     unit ->
     View.t
+  (** The children one under another, as {!Row.make} spaces them.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A drawing behind views. *)
 module Backdrop : sig
   val make :
     draw:(Drawing.size -> 'a Drawing.t list) Reactive.accessor ->
     ?on_press:('a -> unit) ->
     ?on_pointer:(Canvas.pointer -> Drawing.point -> unit) ->
-    ?on_key:(Canvas.key -> unit) ->
+    ?on_key:(Key.t -> unit) ->
+    ?on_size:(Drawing.size -> unit) ->
     children:children ->
     unit ->
     View.t
+  (** The children over what [draw] gives, which is as large as they are, and
+      grows only around what is placed in it by a {!Frame}'s [align] or
+      [valign]. It hears the pointer, the keyboard and its size as
+      {!Canvas.make} says; pressed without [on_press] or [on_pointer], it passes
+      the press on.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Show : sig
@@ -542,6 +855,10 @@ module Show : sig
     children:(unit -> View.t) Reactive.fixed list ->
     unit ->
     View.t
+  (** Makes the children whenever [when_] turns true, and disposes them when it
+      turns false.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Match : sig
@@ -550,13 +867,17 @@ module Match : sig
     children:('a -> View.t) Reactive.fixed list ->
     unit ->
     View.t
+  (** Makes the children for the value, anew whenever it changes, disposing the
+      last ones.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A view for each item of a list, kept by its key. *)
 module For : sig
-  type layout =
-    | Vertical
-    | Horizontal
-    | Grid of float
+  (** The items one under another, side by side, or in a grid whose columns are
+      at least so many ems wide, as many to a row as fit. *)
+  type layout = Vertical | Horizontal | Grid of float
 
   val make :
     ?layout:layout Reactive.fixed ->
@@ -566,8 +887,17 @@ module For : sig
     children:('a Reactive.accessor -> View.t) Reactive.fixed list ->
     unit ->
     View.t
+  (** The children of each item in [each], laid out by [layout], [Vertical]
+      unless given, [spacing] apart. An item whose key was there before keeps
+      its views, given the new item, and moves with it; a key gone is disposed.
+
+      @raise Invalid_argument
+        if two items have the same key: here, or later where [each] is set so.
+        It is raised outside {!App.run} too. *)
 end
 
+(** An item to click, as a card: its text, under one another, beside its icon.
+*)
 module Tile : sig
   val make :
     ?icon:Icon.source Reactive.accessor ->
@@ -575,32 +905,70 @@ module Tile : sig
     children:children ->
     unit ->
     View.t
+  (** The children, beside the icon, 48 pixels, if given. [on_click] is called
+      when it is clicked.
+
+      @raise Invalid_argument outside {!App.run}. *)
 
   module Name : sig
     val make : children:text -> unit -> View.t
+    (** The tile's name, bold, cut with an ellipsis if it is too long.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 
   module Text : sig
     val make : children:text -> unit -> View.t
+    (** A line of the tile's text, cut with an ellipsis if it is too long.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 end
 
+(** A bar to go back, forward and up through places, as Tracker's. *)
 module Navigator : sig
   val make : children:children -> unit -> View.t
+  (** The bar, holding the children in a row.
+
+      @raise Invalid_argument outside {!App.run}. *)
 
   module Back : sig
-    val make : ?enabled:bool Reactive.accessor -> on_click:(unit -> unit) -> unit -> View.t
+    val make :
+      ?enabled:bool Reactive.accessor ->
+      on_click:(unit -> unit) ->
+      unit ->
+      View.t
+    (** The back button.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 
   module Forward : sig
-    val make : ?enabled:bool Reactive.accessor -> on_click:(unit -> unit) -> unit -> View.t
+    val make :
+      ?enabled:bool Reactive.accessor ->
+      on_click:(unit -> unit) ->
+      unit ->
+      View.t
+    (** The forward button.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 
   module Up : sig
-    val make : ?enabled:bool Reactive.accessor -> on_click:(unit -> unit) -> unit -> View.t
+    val make :
+      ?enabled:bool Reactive.accessor ->
+      on_click:(unit -> unit) ->
+      unit ->
+      View.t
+    (** The button up to the place holding this one.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 
   module Place : sig
     val make : children:text -> unit -> View.t
+    (** The place's name, bold, cut with an ellipsis if it is too long.
+
+        @raise Invalid_argument outside {!App.run}. *)
   end
 end

@@ -25,7 +25,9 @@ let files () =
     then "Removed."
     else "Kept."
   in
-  <Window title="Files" on_drop=(fun files -> R.set say ("Dropped " ^ named files ^ "."))
+  <Window
+    title="Files"
+    on_drop=(fun files -> R.set say ("Dropped " ^ named files ^ "."))
     on_close=App.quit>
     <Label>(R.get said)</Label>
     <Row>
@@ -36,13 +38,15 @@ let files () =
   </Window>
 
 let () =
+  Log.setup ();
   Eio_main.run @@ fun _env ->
   App.main ~id:"application/x-vnd.sente-files"
-    ~about:{
+    ~about:
+      {
         name = "Files";
         version = "0.1";
         description = "Ways to choose files.";
         maker = "Sente";
         since = 2026;
       }
-      files
+    files

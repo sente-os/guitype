@@ -13,6 +13,7 @@ depends: [
   "eio" {>= "1.5"}
   "mtime" {>= "2.1.0"}
   "ptime" {>= "1.2.0"}
+  "logs" {>= "0.7.0"}
   "eio_main" {>= "1.5"}
   "mlx" {>= "0.12"}
   "ppx_guitype" {= version}

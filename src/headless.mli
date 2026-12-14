@@ -1,43 +1,120 @@
+(** A program run without a screen, for tests: its windows are kept as text, and
+    a test acts as the person would. After each act the program is settled, as
+    {!settle} says. Each act raises [Invalid_argument] if what it acts on is not
+    on the screen, with the screen in its message. *)
+
 type t
 
 val run : (unit -> unit) -> (t -> 'a) -> 'a
+(** [run app f] makes the program's windows with [app], settles them, and gives
+    [f] the screen; then every view is disposed. Settings are kept in memory for
+    the run. Call it inside Eio's event loop. *)
 
 val screen : t -> string
+(** What is shown, a line a view, indented as they hold each other: each window,
+    palette, popover, alert, file panel and asked menu that is open, in the
+    order they were made; the window last brought to the front says so. *)
 
 val settle : t -> unit
+(** Lets every fiber run, and applies what changed, until nothing more does.
+    Each canvas is then laid out at the size it asks for, 10 pixels to an em, a
+    backdrop at 40 by 20 ems; each picture asked for is read as a square of its
+    height, or 100 pixels. *)
 
 val press : t -> string -> unit
+(** Presses what says the text: an enabled button, menu item or checkbox, a
+    tile, a text drawn on an enabled canvas, an alert's button, or an item of an
+    asked menu. An enabled canvas whose only tip it is comes first.
+
+    @raise Invalid_argument if none is on the screen. *)
 
 val shortcut : t -> string -> unit
+(** Presses the window's shortcut of that name, as {!Key.name} writes it:
+    [Alt+W] or [Escape].
 
-val key : t -> Components.Canvas.key -> unit
+    @raise Invalid_argument if no window has one. *)
+
+val key : t -> Key.t -> unit
+(** Types the key into the first enabled canvas, or else the first search field,
+    or else the first enabled backdrop.
+
+    @raise Invalid_argument if there is none. *)
 
 val double_press : t -> string -> unit
+(** Presses twice the text drawn on an enabled canvas.
+
+    @raise Invalid_argument if none has it. *)
 
 val point_at : t -> Components.Canvas.pointer -> x:float -> y:float -> unit
+(** Points at the first enabled canvas or backdrop at [x], [y] pixels.
+
+    @raise Invalid_argument if there is none. *)
 
 val press_at : t -> x:float -> y:float -> unit
+(** Presses the first enabled canvas at [x] and [y] of the way across and down
+    it, each 0 to 1.
+
+    @raise Invalid_argument if there is none. *)
 
 val scroll : t -> top:float -> bottom:float -> unit
+(** Scrolls the first canvas so that its pixels from [top] to [bottom] are seen.
+
+    @raise Invalid_argument if there is none. *)
 
 val slide : t -> float -> unit
+(** Moves the first enabled slider to the value, 0 to 1.
+
+    @raise Invalid_argument if there is none. *)
 
 val edit : t -> ?label:string -> string -> unit
+(** Puts the text in the enabled text field with that label, or in a form's row
+    of that label; with no label, in an unlabelled field or the search field.
+
+    @raise Invalid_argument if there is none. *)
 
 val write : t -> ?from:int -> ?upto:int -> string -> unit
+(** Puts the text in the text area, the bytes [from] to [upto] selected; given
+    one, the cursor there, and given neither, at the end.
+
+    @raise Invalid_argument if there is none. *)
 
 val select : t -> string -> unit
+(** Selects the line of that text in a list, table, choice, tabs or menu.
+
+    @raise Invalid_argument if none has it. *)
 
 val close : t -> string -> unit
+(** Closes the window, palette or popover of that title, as its close button
+    would.
+
+    @raise Invalid_argument if there is none. *)
 
 val click : t -> x:int -> y:int -> unit
+(** Presses and lets go of the pixel canvas at its pixel [x], [y].
+
+    @raise Invalid_argument if there is none. *)
 
 val shift_click : t -> x:int -> y:int -> unit
+(** {!click}, with Shift held.
+
+    @raise Invalid_argument if there is no pixel canvas. *)
 
 val drop : t -> string list -> x:int -> y:int -> unit
+(** Drops the files on the pixel canvas at its pixel [x], [y].
+
+    @raise Invalid_argument if none takes them. *)
 
 val drag : t -> from:int * int -> to_:int * int -> unit
+(** Presses the pixel canvas at one pixel, moves to the other and lets go.
+
+    @raise Invalid_argument if there is none. *)
 
 val type_key : t -> char -> unit
+(** Types the character into the skin window.
+
+    @raise Invalid_argument if there is none. *)
 
 val choose_files : t -> string list -> unit
+(** Answers the file panel that is open with the files.
+
+    @raise Invalid_argument if there is none. *)
