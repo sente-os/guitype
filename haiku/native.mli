@@ -1,7 +1,7 @@
-(** What {!Haiku} asks of the system: attributes, file types, the Deskbar,
-    thumbnails, message files and the key store. Each [Error] says what failed
-    and why. [elsewhere/] stands in where there is no Haiku: each fails, or
-    finds nothing. *)
+(** What {!Guitype_haiku} asks of the system: attributes, file types, the
+    Deskbar, thumbnails, message files, live queries and the key store. Each
+    [Error] says what failed and why. [elsewhere/] stands in where there is no
+    Haiku: each fails, or finds nothing. *)
 
 (** An attribute's value as it is kept; a [Raw_time] is seconds after 1970 UTC.
 *)
@@ -13,19 +13,6 @@ type raw =
 
 (** An attribute's type. *)
 type kind = String | Int32 | Int64 | Time
-
-(** A message field's value. *)
-type value =
-  | String of string
-  | Int32 of int32
-  | Int64 of int64
-  | Bool of bool
-  | Float of float
-  | Rect of float * float * float * float
-  | Message of message
-
-and message = (string * value) list
-(** A message's fields, in order. *)
 
 val read_attribute : string -> string -> raw option
 (** [read_attribute path name] is the file's attribute [name], if it has one of
@@ -48,15 +35,16 @@ val install_type :
   (string * string * kind * bool * float * bool) array ->
   (unit, string) result
 (** [install_type name description long_description app attributes] installs the
-    file type or updates it, as {!Haiku.File_type.install} says; an empty
-    [long_description] leaves it as it is. Each attribute is its name, label,
-    kind, whether it is shown, its width in ems and whether it is indexed. *)
+    file type or updates it, as {!Guitype_haiku.File_type.install} says; an
+    empty [long_description] leaves it as it is. Each attribute is its name,
+    label, kind, whether it is shown, its width in ems and whether it is
+    indexed. *)
 
 val set_rule : string -> string -> (unit, string) result
 (** [set_rule name rule] sets the file type's sniffer rule. *)
 
 val claim_type : string -> string -> (unit, string) result
-(** [claim_type name app] does what {!Haiku.File_type.claim} says. *)
+(** [claim_type name app] does what {!Guitype_haiku.File_type.claim} says. *)
 
 val type_of_file : string -> string option
 (** The file's type, set or guessed. *)
@@ -71,7 +59,7 @@ val is_background : string -> bool
 (** Whether the program at the path runs in the background. *)
 
 val add_to_deskbar : string -> string -> (unit, string) result
-(** [add_to_deskbar name path] does what {!Haiku.Deskbar.add} says. *)
+(** [add_to_deskbar name path] does what {!Guitype_haiku.Deskbar.add} says. *)
 
 val remove_from_deskbar : string -> (unit, string) result
 (** Takes the item of that name out of the tray; [Ok] if it is not there. *)
@@ -83,13 +71,21 @@ val has_thumbnail : string -> bool
 (** Whether the file has a thumbnail made since it last changed. *)
 
 val set_thumbnail : string -> string -> (unit, string) result
-(** [set_thumbnail path picture] does what {!Haiku.Thumbnail.set} says. It
-    blocks, and is called on a thread of its own. *)
+(** [set_thumbnail path picture] does what {!Guitype_haiku.Thumbnail.set} says.
+    It blocks, and is called on a thread of its own. *)
 
-val read_message : string -> (message, string) result
+val open_query : int -> string list -> string -> int -> unit
+(** [open_query id volumes predicate limit] follows the files that match the
+    predicate, as {!Guitype_haiku.Query.live} says: each time they change, a
+    [Chosen] of [id] gives their paths. Nothing unless the toolkit runs. *)
+
+val close_query : int -> unit
+(** Stops following the query of that [id]; nothing if there is none. *)
+
+val read_message : string -> (Guitype.Message.t, string) result
 (** The message in the file, without the fields of other types. *)
 
-val write_message : string -> message -> (unit, string) result
+val write_message : string -> Guitype.Message.t -> (unit, string) result
 (** Writes the message into the file, in place of what it held. *)
 
 (** What a key's secret is. *)

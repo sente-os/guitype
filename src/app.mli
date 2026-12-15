@@ -23,12 +23,12 @@ val main : id:string -> about:about -> (unit -> unit) -> unit
 
 val run :
   id:string -> about:about -> (unit -> unit) -> (unit, [> error ]) result
-(** [run ~id ~about app] starts the toolkit for the program whose signature is
-    [id], calls [app] to make its windows, and returns once {!quit} is called,
-    every view disposed. If a copy of the program runs already and takes one
-    alone, that copy is given this one's arguments and [run] returns [Ok] at
-    once. It is [Error] if the toolkit cannot start, or there is none on this
-    system. Call it inside Eio's event loop.
+(** [run ~id ~about app] starts the toolkit for the program [id] names to the
+    system, a signature on Haiku, calls [app] to make its windows, and returns
+    once {!quit} is called, every view disposed. If a copy of the program runs
+    already and takes one alone, that copy is given this one's arguments and
+    [run] returns [Ok] at once. It is [Error] if the toolkit cannot start, or
+    there is none on this system. Call it inside Eio's event loop.
 
     @raise Invalid_argument if a program runs already in this process. *)
 
@@ -46,28 +46,29 @@ val on_open : (string list -> unit) -> unit
 
 val on_reopen : (unit -> unit) -> unit
 (** Calls [f] when the program is launched again while it runs; its windows are
-    brought back from the Deskbar first. One handler is heard, as {!on_open}
+    brought back first if they were hidden. One handler is heard, as {!on_open}
     says.
 
     @raise Invalid_argument outside {!run}. *)
 
 val on_settings : (unit -> unit) -> unit
 (** Calls [f] when the program's settings are asked for outside a window's
-    Settings… item: by Alt+comma in a popover, or by its Deskbar item. One
+    Settings… item: by Command+comma in a popover, or by its tray item. One
     handler is heard, as {!on_open} says.
 
     @raise Invalid_argument outside {!run}. *)
 
 val on_quit : (unit -> unit) -> unit
-(** Calls [f] when the program is asked to quit, by its Quit item, Alt+Q or the
-    system shutting down; every window also hears that it is closed. The program
-    goes on until {!quit} is called. One handler is heard, as {!on_open} says.
+(** Calls [f] when the program is asked to quit, by its Quit item, Command+Q or
+    the system shutting down; every window also hears that it is closed. The
+    program goes on until {!quit} is called. One handler is heard, as {!on_open}
+    says.
 
     @raise Invalid_argument outside {!run}. *)
 
 val on_tray : (Drawing.rect -> unit) -> unit
-(** Calls [f] with the frame, on the screen, of the program's Deskbar item when
-    it is clicked. One handler is heard, as {!on_open} says.
+(** Calls [f] with the frame, on the screen, of the program's tray item when it
+    is clicked. One handler is heard, as {!on_open} says.
 
     @raise Invalid_argument outside {!run}. *)
 

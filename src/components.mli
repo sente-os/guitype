@@ -138,19 +138,22 @@ module Window : sig
     unit
   (** A window, shown at [size] in ems. It is no larger than its content allows,
       and its content no wider than [max_width] and no taller than [max_height]
-      ems, its margin aside: the window grows no further.
+      ems, its margin aside: the window grows no further. One the person cannot
+      resize is as large as its content, and follows it as it changes.
 
       The first window of a run is the main one: it has the menu bar, with the
-      program menu (About, Quit) and [menus], and its place is kept between
-      runs. [program_menu]'s items go in the program menu, and [on_settings]
-      adds its Settings… item, Alt+comma. A [shortcuts] key calls its function.
-      [toolbar] sits under the menu bar, and [on_drop] is given the files
-      dropped on the window. It has a window's margin, is resizable, and fills
-      the screen while [full_screen], unless told otherwise. A [document]
-      window, for what is browsed or edited in it, has a resize knob at its
-      bottom right corner, and a scroll bar that reaches the corner stops short
-      of it. [on_close] is called when the person closes it, or the program is
-      asked to quit; the window stays until it is disposed.
+      program menu (About, Quit) and [menus]. Every window's place, and its size
+      if the person can change it, is kept between runs: another's than the main
+      one's under the title it first shows with. [program_menu]'s items go in
+      the program menu, and [on_settings] adds its Settings… item,
+      Command+comma. A [shortcuts] key calls its function. [toolbar] sits under
+      the menu bar, and [on_drop] is given the files dropped on the window. It
+      has a window's margin, is resizable, and fills the screen while
+      [full_screen], unless told otherwise. A [document] window, for what is
+      browsed or edited in it, has a resize knob at its bottom right corner, and
+      a scroll bar that reaches the corner stops short of it. [on_close] is
+      called when the person closes it, or the program is asked to quit; the
+      window stays until it is disposed.
 
       @raise Invalid_argument outside {!App.run}. *)
 
@@ -171,34 +174,63 @@ module Label : sig
   val make :
     ?truncate:bool Reactive.fixed ->
     ?fill:bool Reactive.fixed ->
+    ?align:Drawing.align Reactive.fixed ->
     children:text ->
     unit ->
     View.t
   (** The text in the plain font. If [truncate], it may be narrower than its
       text, which is then cut with an ellipsis. Unless [fill] is false, it takes
-      the width it is given.
+      the width it is given, in which the text keeps to [align], left unless
+      given.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Heading : sig
-  val make : children:text -> unit -> View.t
-  (** The text in the system's heading font.
+  val make :
+    ?align:Drawing.align Reactive.fixed -> children:text -> unit -> View.t
+  (** The text in the system's heading font, kept to [align] in the width it is
+      given, left unless given.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Title : sig
-  val make : children:text -> unit -> View.t
+  val make :
+    ?align:Drawing.align Reactive.fixed -> children:text -> unit -> View.t
   (** The text in the system's title font, cut with an ellipsis if it is too
-      long.
+      long, kept to [align] in the width it is given, left unless given.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Paragraph : sig
-  val make : children:text -> unit -> View.t
-  (** The text, wrapped to the width it is given.
+  type size = Body | Heading | Title
+
+  (** The text's own colour, a fainter one, or a link's. *)
+  type tone = Text | Muted | Link
+
+  type span = {
+    from : int;
+    upto : int;
+    size : size;
+    bold : bool;
+    italic : bool;
+    fixed : bool;
+    tone : tone;
+  }
+  (** How the bytes [from] to [upto] are written. *)
+
+  val make :
+    ?spans:span list Reactive.accessor ->
+    ?selectable:bool Reactive.fixed ->
+    children:text ->
+    unit ->
+    View.t
+  (** The text, wrapped to the width it is given, styled by [spans], which
+      follow each other from its start, styling all of it. [selectable] is
+      whether it can be selected and copied: unless given, it can, except on a
+      {!Backdrop}.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -395,12 +427,10 @@ end
 
 (** Text to read and edit, styled in parts. Places in it are bytes. *)
 module Text_area : sig
-  type size = Body | Heading | Title
+  type size = Paragraph.size = Body | Heading | Title
+  type tone = Paragraph.tone = Text | Muted | Link
 
-  (** The text's own colour, a fainter one, or a link's. *)
-  type tone = Text | Muted | Link
-
-  type span = {
+  type span = Paragraph.span = {
     from : int;
     upto : int;
     size : size;
@@ -409,7 +439,6 @@ module Text_area : sig
     fixed : bool;
     tone : tone;
   }
-  (** How the bytes [from] to [upto] are written. *)
 
   type value = { text : string; from : int; upto : int }
   (** A text, and the bytes [from] to [upto] selected; the cursor is where they
@@ -420,13 +449,21 @@ module Text_area : sig
     ?spans:span list Reactive.accessor ->
     ?field:bool Reactive.fixed ->
     on_change:(value -> unit) ->
+    ?on_submit:(unit -> unit) ->
+    ?border:bool Reactive.fixed ->
+    ?placeholder:string Reactive.fixed ->
+    ?lines:int Reactive.fixed ->
     unit ->
     View.t
   (** An editable text showing [value], styled by [spans], which follow each
       other from its start, styling all of it. [on_change] is given the value
       whenever the text or the selection changes; a value given while the
       person's edit is unheard is passed over. It is a page with the text in a
-      column in its middle, or, if [field], a framed field four lines tall.
+      column in its middle, or, if [field], a framed field [lines] tall, 4
+      unless given, as wide as it is let be, with no scroll bar, scrolled to the
+      cursor. Given [on_submit], Enter calls it, after [on_change] has the text,
+      in place of a new line, which Shift+Enter makes. A field is framed unless
+      [border] is false. [placeholder] is written, faint, while it is empty.
 
       @raise Invalid_argument outside {!App.run}. *)
 
@@ -541,15 +578,14 @@ module Palette : sig
     unit
   (** The children, shown while [shown], [top] of the way down the screen, 0.2
       unless given. Its search field has the keyboard, its text selected; the up
-      and down arrows, Enter, and Alt with Enter or 1 to 9, go to its canvas
+      and down arrows, Enter, and Command with Enter or 1 to 9, go to its canvas
       that takes keys. [on_dismiss] is called when it loses the focus, or on
       Escape once its search field is empty; Escape empties it first.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
 
-(** A window above all others, under a place on the screen, as a Deskbar item's.
-*)
+(** A window above all others, under a place on the screen, as a tray item's. *)
 module Popover : sig
   val make :
     ?margin:spacing Reactive.fixed ->
@@ -560,8 +596,8 @@ module Popover : sig
     unit
   (** The children, shown while [at] is a frame on the screen: centred under it,
       or above it if there is no room below. [on_dismiss] is called on Escape,
-      or when it loses the focus other than to a press on [at]. Alt+comma asks
-      for the settings, as {!App.on_settings} hears.
+      or when it loses the focus other than to a press on [at]. Command+comma
+      asks for the settings, as {!App.on_settings} hears.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -623,6 +659,21 @@ module Canvas : sig
       called in a fiber.
 
       @raise Invalid_argument if [width] or [height] is not positive. *)
+end
+
+module Empty : sig
+  val make :
+    ?document:bool Reactive.fixed ->
+    title:string Reactive.accessor ->
+    hint:string Reactive.accessor ->
+    unit ->
+    View.t
+  (** What a page shows when it has nothing to: [title] in bold and [hint] under
+      it, each wrapped and centred in all the room it is given, in a muted text
+      colour, on the document's colour if [document], else the panel's, as a
+      search that found nothing.
+
+      @raise Invalid_argument outside {!App.run}. *)
 end
 
 (** A field to type a search in. *)
@@ -715,16 +766,18 @@ module Scroll : sig
     ?margin:spacing Reactive.fixed ->
     ?border:bool Reactive.fixed ->
     ?fitted:bool Reactive.fixed ->
+    ?follow:bool Reactive.fixed ->
     children:children ->
     unit ->
     View.t
-  (** The children, scrolled up and down, within [margin]. A [document], the
-      default, has a document's colours and no margin unless given; otherwise it
-      has the panel's and a window's margin. It is framed unless [border] is
-      false; one neither framed nor a document shows its scroll bar only when
-      the children are taller than it. If [fitted], it is as tall as its
-      children, up to the most its {!Frame} allows or 55 hundredths of the
-      screen's height.
+  (** The children, scrolled up and down, within [margin]. If [follow], it keeps
+      their end in view as they grow, while it was scrolled to the end. A
+      [document], the default, has a document's colours and no margin unless
+      given; otherwise it has the panel's and a window's margin. It is framed
+      unless [border] is false; one neither framed nor a document shows its
+      scroll bar only when the children are taller than it. If [fitted], it is
+      as tall as its children, up to the most its {!Frame} allows or 55
+      hundredths of the screen's height.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -734,15 +787,20 @@ module Sidebar : sig
   type 'a line =
     | Heading of string
     | Entry of { icon : Icon.source; text : string; value : 'a }
+    | Text of { text : string; value : 'a }  (** An entry with no icon. *)
 
   val make :
     lines:'a line list Reactive.accessor ->
     selected:('a -> bool) Reactive.accessor ->
     on_select:('a -> unit) ->
+    ?on_menu:('a -> unit) ->
     unit ->
     View.t
-  (** The lines, with no frame, the first entry that is [selected] selected.
-      [on_select] is given the value of the entry the person selects.
+  (** The lines, with no frame, the first entry that is [selected] selected. An
+      entry's text too long for the room ends in an ellipsis. [on_select] is
+      given the value of the entry the person selects, and [on_menu] that of an
+      entry pressed with the secondary button, which leaves the selection as it
+      is: for a menu of what can be done to it, as {!Dialog.menu} shows.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -752,9 +810,26 @@ module List_view : sig
     lines:'a Sidebar.line list Reactive.accessor ->
     selected:('a -> bool) Reactive.accessor ->
     on_select:('a -> unit) ->
+    ?on_menu:('a -> unit) ->
     unit ->
     View.t
   (** A {!Sidebar}, framed and with a scroll bar, as a list in a window's body.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
+module Split : sig
+  val make :
+    ?vertical:bool Reactive.fixed ->
+    ?weights:float list Reactive.fixed ->
+    children:children ->
+    unit ->
+    View.t
+  (** The children side by side, or one above another if [vertical], with a line
+      between each two that the person drags to share the room. When the split
+      grows or shrinks, each child takes the share of the change its weight
+      gives it, 1 unless [weights] says otherwise; a child of weight 0 keeps its
+      size.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -829,6 +904,27 @@ module Column : sig
       @raise Invalid_argument outside {!App.run}. *)
 end
 
+module Wrap : sig
+  val make :
+    ?spacing:spacing Reactive.fixed ->
+    ?margin:spacing Reactive.fixed ->
+    ?margin_left:spacing Reactive.fixed ->
+    ?margin_top:spacing Reactive.fixed ->
+    ?margin_right:spacing Reactive.fixed ->
+    ?margin_bottom:spacing Reactive.fixed ->
+    children:children ->
+    unit ->
+    View.t
+  (** The children side by side while they fit in its width, and on as many
+      lines as they need once they do not, each line from the left: a page's
+      heading and its buttons, which a narrow window puts under it. A line's
+      room goes first to whichever child needs least to show whole, so the
+      buttons stay on one line and the heading is cut short. It is as narrow as
+      its widest child, and spaced as {!Row.make} is, between lines too.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
 (** A drawing behind views. *)
 module Backdrop : sig
   val make :
@@ -876,8 +972,15 @@ end
 (** A view for each item of a list, kept by its key. *)
 module For : sig
   (** The items one under another, side by side, or in a grid whose columns are
-      at least so many ems wide, as many to a row as fit. *)
-  type layout = Vertical | Horizontal | Grid of float
+      at least so many ems wide, as many to a row as fit. A [Bounded_grid] has
+      [most_columns] at most, and is no wider than they get, a point short of
+      room for one more, and no narrower than one column as wide as each is
+      then, and so neither is the window it is in. *)
+  type layout =
+    | Vertical
+    | Horizontal
+    | Grid of float
+    | Bounded_grid of { width : float; most_columns : int }
 
   val make :
     ?layout:layout Reactive.fixed ->
@@ -971,4 +1074,26 @@ module Navigator : sig
 
         @raise Invalid_argument outside {!App.run}. *)
   end
+end
+
+(** A small round button of a sign the program draws, which shows how far its
+    work is. *)
+module Icon_button : sig
+  (** How far its work is: none, under way for a time unknown, its ring turning,
+      or so far done, 0 to 1. *)
+  type progress = Ready | Turning of float | Filled of float
+
+  val make :
+    sign:(hovered:bool -> Drawing.size -> unit Drawing.t list) Reactive.accessor ->
+    tip:string Reactive.accessor ->
+    ?progress:progress Reactive.accessor ->
+    on_click:(unit -> unit) ->
+    unit ->
+    View.t
+  (** The [sign], on a faint disc while the pointer is over it, [hovered]; or,
+      while its work goes on, a ring that fills. What [sign] reads is followed.
+      [on_click] is called when it is pressed and let go over it while it is
+      [Ready].
+
+      @raise Invalid_argument outside {!App.run}. *)
 end

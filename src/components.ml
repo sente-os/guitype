@@ -26,39 +26,6 @@ let native_spacing : spacing -> Native.spacing = function
   | Ems ems -> Ems (Float.max 0. ems)
 
 let component f = R.untrack f
-
-let rec raw_key : Key.t -> int = function
-  | Left -> 0x1c
-  | Right -> 0x1d
-  | Up -> 0x1e
-  | Down -> 0x1f
-  | Page_up -> 0x0b
-  | Page_down -> 0x0c
-  | Home -> 0x01
-  | End -> 0x04
-  | Enter -> 0x0a
-  | Escape -> 0x1b
-  | Backspace -> 0x08
-  | Delete -> 0x7f
-  | Char c -> Char.code (Char.lowercase_ascii c)
-  | Command key -> raw_key key
-
-let key_of_raw code : Key.t =
-  match code land 0xff with
-  | 0x1c -> Left
-  | 0x1d -> Right
-  | 0x1e -> Up
-  | 0x1f -> Down
-  | 0x0b -> Page_up
-  | 0x0c -> Page_down
-  | 0x01 -> Home
-  | 0x04 -> End
-  | 0x0a -> Enter
-  | 0x1b -> Escape
-  | 0x08 -> Backspace
-  | 0x7f -> Delete
-  | code -> Char (Char.chr code)
-
 let once = R.fixed
 let fixed value : _ R.fixed = Const value
 
@@ -151,20 +118,12 @@ module Menu = struct
     let make ?shortcut ?enabled ?checked ~on_click ~children () =
       component @@ fun () ->
       let ui = Ui.current () in
-      let written (key : Key.t) =
-        match key with
-        | Char c -> String.make 1 (Char.uppercase_ascii c)
-        | key -> String.make 1 (Char.chr (raw_key key))
-      in
-      let key, shifted =
-        match Option.map once shortcut with
-        | None -> ("", false)
-        | Some (Key.Command key) -> (written key, false)
-        | Some (Shift_command key) -> (written key, true)
-        | Some Escape ->
-            invalid_arg "Guitype.Menu.Item: Escape is a window's shortcut"
-      in
-      let id = entry ui (fun id -> Menu_item_create (id, key, shifted)) in
+      let shortcut = Option.map once shortcut in
+      (match shortcut with
+      | Some Key.Escape ->
+          invalid_arg "Guitype.Menu.Item: Escape is a window's shortcut"
+      | Some (Command _ | Shift_command _) | None -> ());
+      let id = entry ui (fun id -> Menu_item_create (id, shortcut)) in
       Ui.handle ui id (On_click on_click);
       bind_text ui { id } children;
       bind_enabled ui { id } enabled;
@@ -205,11 +164,6 @@ module Window = struct
   let making : Native.id list ref option ref = ref None
   let shown_windows : (bool R.accessor * Native.id list ref) list ref = ref []
 
-  let native_shortcut ~id ~key_id : Key.shortcut -> Native.op = function
-    | Escape -> Add_shortcut (id, raw_key Escape, false, false, key_id)
-    | Command key -> Add_shortcut (id, raw_key key, true, false, key_id)
-    | Shift_command key -> Add_shortcut (id, raw_key key, true, true, key_id)
-
   let bound ui ~max_width ~max_height (content : View.t) =
     match (max_width, max_height) with
     | None, None -> content
@@ -228,7 +182,7 @@ module Window = struct
       (fun (shortcut, on_press) ->
         let key_id = Ui.fresh ui in
         Ui.handle ui key_id (On_click on_press);
-        Ui.push ui (native_shortcut ~id ~key_id shortcut))
+        Ui.push ui (Add_shortcut (id, shortcut, key_id)))
       (once shortcuts);
     List.iter
       (fun (menu : Menu.t) -> Ui.push ui (Add_menu (id, menu.id)))
@@ -305,31 +259,90 @@ module Window = struct
       !shown_windows
 end
 
+let aligned : Drawing.align option -> Native.alignment = function
+  | None | Some Left -> Left
+  | Some Center -> Center
+  | Some Right -> Right
+
 module Label = struct
-  let make ?(truncate = fixed false) ?(fill = fixed true) ~children () =
+  let make ?(truncate = fixed false) ?(fill = fixed true) ?align ~children () =
     component @@ fun () ->
     label (Ui.current ()) ~font:Plain ~fill:(once fill)
+      ~alignment:(aligned (Option.map once align))
       ~truncate:(once truncate) children
 end
 
 module Heading = struct
-  let make ~children () =
+  let make ?align ~children () =
     component @@ fun () ->
-    label (Ui.current ()) ~font:Heading ~truncate:false children
+    label (Ui.current ()) ~font:Heading
+      ~alignment:(aligned (Option.map once align))
+      ~truncate:false children
 end
 
 module Title = struct
-  let make ~children () =
+  let make ?align ~children () =
     component @@ fun () ->
-    label (Ui.current ()) ~font:Title ~truncate:true children
+    label (Ui.current ()) ~font:Title
+      ~alignment:(aligned (Option.map once align))
+      ~truncate:true children
 end
 
 module Paragraph = struct
-  let make ~children () =
+  type size = Body | Heading | Title
+  type tone = Text | Muted | Link
+
+  type span = {
+    from : int;
+    upto : int;
+    size : size;
+    bold : bool;
+    italic : bool;
+    fixed : bool;
+    tone : tone;
+  }
+
+  let native (span : span) : Native.span =
+    {
+      from = span.from;
+      upto = span.upto;
+      size =
+        (match span.size with
+        | Body -> Body_size
+        | Heading -> Heading_size
+        | Title -> Title_size);
+      bold = span.bold;
+      italic = span.italic;
+      fixed = span.fixed;
+      tone =
+        (match span.tone with
+        | Text -> Text_tone
+        | Muted -> Muted_tone
+        | Link -> Link_tone);
+    }
+
+  let make ?spans ?selectable ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let view = control ui (fun id -> Paragraph_create id) in
+    let selection : Native.selection =
+      match Option.map once selectable with
+      | None -> Usual_selection
+      | Some true -> Always_selected
+      | Some false -> Never_selected
+    in
+    let view = control ui (fun id -> Paragraph_create (id, selection)) in
     bind_text ui view children;
+    Option.iter
+      (fun spans ->
+        R.create_effect (fun () ->
+            let spans = R.get spans in
+            let size =
+              List.fold_left
+                (fun most (span : span) -> Int.max most span.upto)
+                0 spans
+            in
+            Ui.push ui (Set_spans (view.id, size, List.map native spans))))
+      spans;
     view
 end
 
@@ -351,10 +364,12 @@ module Icon = struct
 
   let same_kind (a : Native.icon_kind) (b : Native.icon_kind) =
     match (a, b) with
-    | Icon_file, Icon_file | Icon_type, Icon_type | Icon_picture, Icon_picture
-      ->
+    | Icon_file, Icon_file
+    | Icon_type, Icon_type
+    | Icon_picture, Icon_picture
+    | Icon_none, Icon_none ->
         true
-    | (Icon_file | Icon_type | Icon_picture), _ -> false
+    | (Icon_file | Icon_type | Icon_picture | Icon_none), _ -> false
 
   let place ui size source =
     let view = control ui (fun id -> Icon_create (id, size)) in
@@ -483,9 +498,12 @@ module Skin_window = struct
     Option.iter
       (fun on_key ->
         Ui.handle ui keys
-          (On_change
-             (fun text ->
-               String.iter (fun c -> on_key (key_of_raw (Char.code c))) text)))
+          (On_canvas
+             (function
+             | Key key -> on_key key
+             | Sized _ | Pressed _ | Moved _ | Focused _ | Scrolled _ | Read _
+             | Seen _ | Pressed_secondary _ | Left_it | Let_go ->
+                 ())))
       on_key;
     Window.furnish ui id ~menus ~shortcuts ?on_drop ~title children;
     Ui.push ui (Window_show (id, 0., 0.));
@@ -500,7 +518,9 @@ module Details = struct
       component @@ fun () ->
       let ui = Ui.current () in
       let name = label ui ~font:Plain ~truncate:false [ name ] in
-      let value = control ui (fun id -> Paragraph_create id) in
+      let value =
+        control ui (fun id -> Paragraph_create (id, Usual_selection))
+      in
       bind_text ui value children;
       { name = name.id; value = value.id }
   end
@@ -593,10 +613,10 @@ module Text_field = struct
 end
 
 module Text_area = struct
-  type size = Body | Heading | Title
-  type tone = Text | Muted | Link
+  type size = Paragraph.size = Body | Heading | Title
+  type tone = Paragraph.tone = Text | Muted | Link
 
-  type span = {
+  type span = Paragraph.span = {
     from : int;
     upto : int;
     size : size;
@@ -611,29 +631,31 @@ module Text_area = struct
   let same a b =
     a.from = b.from && a.upto = b.upto && String.equal a.text b.text
 
-  let native (span : span) : Native.span =
-    {
-      from = span.from;
-      upto = span.upto;
-      size =
-        (match span.size with
-        | Body -> Body_size
-        | Heading -> Heading_size
-        | Title -> Title_size);
-      bold = span.bold;
-      italic = span.italic;
-      fixed = span.fixed;
-      tone =
-        (match span.tone with
-        | Text -> Text_tone
-        | Muted -> Muted_tone
-        | Link -> Link_tone);
-    }
+  let native = Paragraph.native
 
-  let make ~value ?(spans = R.Const []) ?(field = fixed false) ~on_change () =
+  let make ~value ?(spans = R.Const []) ?(field = fixed false) ~on_change
+      ?on_submit ?(border = fixed true) ?(placeholder = fixed "")
+      ?(lines = fixed 4) () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let view = control ui (fun id -> Text_area_create (id, once field)) in
+    let submit =
+      match on_submit with
+      | Some on_submit ->
+          let id = Ui.fresh ui in
+          Ui.handle ui id (On_click on_submit);
+          id
+      | None -> -1
+    in
+    let view =
+      control ui (fun id ->
+          Text_area_create
+            ( id,
+              once field,
+              submit,
+              once border,
+              once placeholder,
+              Int.max 1 (once lines) ))
+    in
     let known = ref { text = ""; from = 0; upto = 0 } and revision = ref 0 in
     Ui.handle ui view.id
       (On_edited
@@ -800,22 +822,6 @@ module Canvas = struct
     | Released
     | Scrolled of float
 
-  let rec key : Native.canvas_key -> Key.t = function
-    | Key_left -> Left
-    | Key_right -> Right
-    | Key_up -> Up
-    | Key_down -> Down
-    | Key_page_up -> Page_up
-    | Key_page_down -> Page_down
-    | Key_home -> Home
-    | Key_end -> End
-    | Key_enter -> Enter
-    | Key_backspace -> Backspace
-    | Key_delete -> Delete
-    | Key_escape -> Escape
-    | Key_typed code -> Char (Char.chr (code land 0xff))
-    | Key_command held -> Command (key held)
-
   let same_size (a : Drawing.size) (b : Drawing.size) =
     Float.equal a.width b.width
     && Float.equal a.height b.height
@@ -965,7 +971,7 @@ module Canvas = struct
              held := None;
              Option.iter (fun f -> f ()) on_release
          | Left_it -> Option.iter (fun f -> f None) on_hover
-         | Key k -> Option.iter (fun f -> f (key k)) on_key
+         | Key k -> Option.iter (fun f -> f k) on_key
          | Focused focused -> Option.iter (fun f -> f focused) on_focus
          | Scrolled (x, y, by) ->
              point (Scrolled by) { x; y };
@@ -1073,6 +1079,58 @@ module Canvas = struct
     Picture.make ~width ~height pixels
 end
 
+module Empty = struct
+  let make ?(document = fixed false) ~title ~hint () =
+    let back : Drawing.color = if once document then Document else Panel in
+    let text : Drawing.color =
+      if once document then Document_text else Panel_text
+    in
+    let muted : Drawing.color = Mixed (text, back, 0.4) in
+    let wrapped ?bold ~size ~within text =
+      let fits line = Drawing.text_width ?bold ~size line <= within in
+      let rec fill lines line = function
+        | [] -> List.rev (line :: lines)
+        | word :: rest ->
+            let longer = line ^ " " ^ word in
+            if fits longer then fill lines longer rest
+            else fill (line :: lines) word rest
+      in
+      match
+        List.filter
+          (fun word -> not (String.equal word ""))
+          (String.split_on_char ' ' text)
+      with
+      | [] -> []
+      | word :: rest -> fill [] word rest
+    in
+    let draw ({ width; height; em; _ } : Drawing.size) =
+      let within = Float.max em (width -. (2. *. em)) in
+      let big = em *. 1.3 in
+      let big_step = big *. 1.3 and step = em *. 1.4 and gap = em *. 0.6 in
+      let titles = wrapped ~bold:true ~size:big ~within (R.get title) in
+      let hints = wrapped ~size:em ~within (R.get hint) in
+      let tall step lines = Float.of_int (List.length lines) *. step in
+      let above = tall big_step titles +. gap in
+      let top = (height -. above -. tall step hints) /. 2. in
+      let written ?bold ~size ~step top =
+        List.mapi (fun i line ->
+            Drawing.text ~align:Center ?bold ~within muted ~size
+              { x = width /. 2.; y = top +. (Float.of_int (i + 1) *. step) }
+              line)
+      in
+      Drawing.fill back
+        (Drawing.rounded
+           { left = 0.; top = 0.; right = width; bottom = height })
+      :: (written ~bold:true ~size:big ~step:big_step top titles
+         @ written ~size:em ~step (top +. above) hints)
+    in
+    Canvas.make ~width:(Const 20.)
+      ~height:(Const (fun _ -> 6.))
+      ~grows:(fixed Canvas.Both)
+      ~draw:(Derived (fun () -> draw))
+      ()
+end
+
 module Search_field = struct
   let make ?(hint = fixed "") ?(size = fixed 1.) ?(border = fixed true) ~text
       ~on_change ?on_key ?(on_press = ignore) () =
@@ -1087,7 +1145,7 @@ module Search_field = struct
       (On_query
          ( on_change,
            function
-           | Key key -> Option.iter (fun f -> f (Canvas.key key)) on_key
+           | Key key -> Option.iter (fun f -> f key) on_key
            | Pressed _ -> on_press ()
            | Sized _ | Pressed_secondary _ | Moved _ | Focused _ | Scrolled _
            | Read _ | Seen _ | Left_it | Let_go ->
@@ -1416,7 +1474,7 @@ end
 
 module Scroll = struct
   let make ?(document = fixed true) ?margin ?(border = fixed true)
-      ?(fitted = fixed false) ~children () =
+      ?(fitted = fixed false) ?(follow = fixed false) ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
     let margin : spacing =
@@ -1427,7 +1485,12 @@ module Scroll = struct
     let view =
       control ui (fun id ->
           Scroll_create
-            (id, once document, native_spacing margin, once border, once fitted))
+            ( id,
+              once document,
+              native_spacing margin,
+              once border,
+              once fitted,
+              once follow ))
     in
     let content = one ui children in
     Ui.push ui (Insert (view.id, 0, content.id));
@@ -1438,6 +1501,7 @@ module Sidebar = struct
   type 'a line =
     | Heading of string
     | Entry of { icon : Icon.source; text : string; value : 'a }
+    | Text of { text : string; value : 'a }
 
   let same (a : Native.side_line) (b : Native.side_line) =
     match (a, b) with
@@ -1452,14 +1516,16 @@ module Sidebar = struct
     | Entry { icon; text; value = _ } ->
         let kind, source = Icon.native icon in
         Side_entry (kind, source, text)
+    | Text { text; value = _ } -> Side_entry (Icon_none, "", text)
 
-  let list ~field ~lines ~selected ~on_select () =
+  let list ~field ~lines ~selected ~on_select ?on_menu () =
     component @@ fun () ->
     let ui = Ui.current () in
-    let view = control ui (fun id -> List_create (id, field)) in
+    let menu = match on_menu with Some _ -> Ui.fresh ui | None -> -1 in
+    let view = control ui (fun id -> List_create (id, field, menu)) in
     let is_selected = function
       | Heading _ -> false
-      | Entry { value; _ } -> R.get selected value
+      | Entry { value; _ } | Text { value; _ } -> R.get selected value
     in
     let at =
       list_of ui view ~items:lines ~equal:same ~native
@@ -1470,17 +1536,26 @@ module Sidebar = struct
       (On_select
          (fun index ->
            match at index with
-           | Some (Entry { value; _ }) -> on_select value
+           | Some (Entry { value; _ } | Text { value; _ }) -> on_select value
            | Some (Heading _) | None -> ()));
+    Option.iter
+      (fun on_menu ->
+        Ui.handle ui menu
+          (On_select
+             (fun index ->
+               match at index with
+               | Some (Entry { value; _ } | Text { value; _ }) -> on_menu value
+               | Some (Heading _) | None -> ())))
+      on_menu;
     view
 
-  let make ~lines ~selected ~on_select () =
-    list ~field:false ~lines ~selected ~on_select ()
+  let make ~lines ~selected ~on_select ?on_menu () =
+    list ~field:false ~lines ~selected ~on_select ?on_menu ()
 end
 
 module List_view = struct
-  let make ~lines ~selected ~on_select () =
-    Sidebar.list ~field:true ~lines ~selected ~on_select ()
+  let make ~lines ~selected ~on_select ?on_menu () =
+    Sidebar.list ~field:true ~lines ~selected ~on_select ?on_menu ()
 end
 
 module Separator = struct
@@ -1562,11 +1637,11 @@ module Frame = struct
         view
 end
 
-let lay_out ~vertical ?(spacing = fixed Default) ?(margin = fixed No_spacing)
+let lay_out ~create ?(spacing = fixed Default) ?(margin = fixed No_spacing)
     ?margin_left ?margin_top ?margin_right ?margin_bottom children =
   component @@ fun () ->
   let ui = Ui.current () in
-  let view = group ui ~vertical (once spacing) in
+  let view = control ui (create (native_spacing (once spacing))) in
   let side own = native_spacing (once (Option.value own ~default:margin)) in
   Ui.push ui
     (Set_margin
@@ -1578,18 +1653,42 @@ let lay_out ~vertical ?(spacing = fixed Default) ?(margin = fixed No_spacing)
   insert_all ui view children;
   view
 
+module Split = struct
+  let make ?(vertical = fixed false) ?(weights = fixed []) ~children () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let view =
+      control ui (fun id -> Split_create (id, once vertical, once weights))
+    in
+    insert_all ui view children;
+    view
+end
+
 module Row = struct
   let make ?spacing ?margin ?margin_left ?margin_top ?margin_right
       ?margin_bottom ~children () =
-    lay_out ~vertical:false ?spacing ?margin ?margin_left ?margin_top
-      ?margin_right ?margin_bottom children
+    lay_out
+      ~create:(fun spacing id -> Group_create (id, false, spacing))
+      ?spacing ?margin ?margin_left ?margin_top ?margin_right ?margin_bottom
+      children
 end
 
 module Column = struct
   let make ?spacing ?margin ?margin_left ?margin_top ?margin_right
       ?margin_bottom ~children () =
-    lay_out ~vertical:true ?spacing ?margin ?margin_left ?margin_top
-      ?margin_right ?margin_bottom children
+    lay_out
+      ~create:(fun spacing id -> Group_create (id, true, spacing))
+      ?spacing ?margin ?margin_left ?margin_top ?margin_right ?margin_bottom
+      children
+end
+
+module Wrap = struct
+  let make ?spacing ?margin ?margin_left ?margin_top ?margin_right
+      ?margin_bottom ~children () =
+    lay_out
+      ~create:(fun spacing id -> Wrap_create (id, spacing))
+      ?spacing ?margin ?margin_left ?margin_top ?margin_right ?margin_bottom
+      children
 end
 
 module Backdrop = struct
@@ -1651,7 +1750,12 @@ module Match = struct
 end
 
 module For = struct
-  type layout = Vertical | Horizontal | Grid of float
+  type layout =
+    | Vertical
+    | Horizontal
+    | Grid of float
+    | Bounded_grid of { width : float; most_columns : int }
+
   type 'a row = { set : 'a R.setter; view : View.t; dispose : unit -> unit }
 
   let rec place ui (holder : View.t) rows index order = function
@@ -1673,13 +1777,19 @@ module For = struct
     component @@ fun () ->
     let ui = Ui.current () in
     let key = once key in
+    let grid width =
+      control ui (fun id ->
+          Grid_create (id, width, native_spacing (once spacing)))
+    in
     let holder =
       match once layout with
       | Vertical -> group ui ~vertical:true (once spacing)
       | Horizontal -> group ui ~vertical:false (once spacing)
-      | Grid width ->
-          control ui (fun id ->
-              Grid_create (id, width, native_spacing (once spacing)))
+      | Grid width -> grid width
+      | Bounded_grid { width; most_columns } ->
+          let grid = grid width in
+          Ui.push ui (Grid_columns (grid.id, most_columns));
+          grid
     in
     let makers = List.map once children in
     let make_row item =
@@ -1827,4 +1937,76 @@ module Navigator = struct
       component @@ fun () ->
       label (Ui.current ()) ~font:Bold ~truncate:true children
   end
+end
+
+module Icon_button = struct
+  type progress = Ready | Turning of float | Filled of float
+
+  let is_ready = function Ready -> true | Turning _ | Filled _ -> false
+  let side = 1.6
+
+  let arc ({ x; y } : Drawing.point) ~radius ~start ~part : Drawing.path =
+    let steps = Int.max 1 (Float.to_int (Float.ceil (part *. 48.))) in
+    let at i : Drawing.point =
+      let turn = start +. (part *. Float.of_int i /. Float.of_int steps) in
+      let angle = turn *. 2. *. Float.pi in
+      {
+        x = x +. (radius *. Float.sin angle);
+        y = y -. (radius *. Float.cos angle);
+      }
+    in
+    List.init (steps + 1) (fun i : Drawing.step ->
+        if i = 0 then Move_to (at i) else Line_to (at i))
+
+  let ring center ~em ~start ~part =
+    let radius = em *. 0.46 and pen = em /. 6. in
+    [
+      Drawing.stroke
+        (Faded (Document_text, 0.15))
+        ~width:pen
+        (Drawing.circle center ~radius);
+      Drawing.stroke Link ~width:pen (arc center ~radius ~start ~part);
+    ]
+
+  let draw ~sign ~progress ~hovered
+      ({ width; height; em; read = _; seen = _ } as size : Drawing.size) =
+    let center : Drawing.point = { x = width /. 2.; y = height /. 2. } in
+    let disc () =
+      Drawing.fill
+        (Faded (Document_text, 0.1))
+        (Drawing.circle center ~radius:(Float.min width height /. 2.))
+    in
+    (match progress with
+      | Turning turn -> ring center ~em ~start:turn ~part:0.25
+      | Filled value ->
+          ring center ~em ~start:0. ~part:(Float.max 0. (Float.min 1. value))
+      | Ready ->
+          if hovered then disc () :: sign ~hovered size else sign ~hovered size)
+    @ [
+        Drawing.area { left = 0.; top = 0.; right = width; bottom = height } ();
+      ]
+
+  let make ~sign ~tip ?(progress : progress R.accessor = Const Ready) ~on_click
+      () =
+    component @@ fun () ->
+    let hovered, set_hovered = R.create_signal ~equals:Bool.equal false in
+    let pressed = ref false in
+    Canvas.make ~width:(Const side)
+      ~height:(Const (fun _size -> side))
+      ~grows:(Const Canvas.Fixed)
+      ~draw:
+        (Derived
+           (fun () ->
+             draw ~sign:(R.get sign) ~progress:(R.get progress)
+               ~hovered:(R.get hovered)))
+      ~on_press:(fun () ->
+        R.set set_hovered true;
+        pressed := true)
+      ~on_hover:(fun over -> R.set set_hovered (Option.is_some over))
+      ~on_release:(fun () ->
+        let act = !pressed && R.get hovered && is_ready (R.get progress) in
+        pressed := false;
+        if act then on_click ())
+      ~tip:(fun () -> R.get tip)
+      ()
 end

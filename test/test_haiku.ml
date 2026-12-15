@@ -1,6 +1,7 @@
 module App = Guitype.App
 module Files = Guitype.Files
-module Haiku = Guitype.Haiku
+module Haiku = Guitype_haiku
+module Message = Guitype.Message
 module Log = Guitype.Log
 module Program = Guitype.Program
 module Reactive = Guitype.Reactive
@@ -74,7 +75,21 @@ let file_type () =
     "its type, a MIME string" (Some (String "text/plain"))
     (Haiku.Attribute.read ~name:"BEOS:TYPE" path)
 
+let free_space () =
+  Alcotest.(check bool)
+    "some room on the boot disk" true
+    (match Files.free_space "/boot/home" with Some n -> n > 0 | None -> false);
+  Alcotest.(check bool)
+    "none for a path that is not there" true
+    (Option.is_none (Files.free_space "/boot/home/no-such-folder/file"))
+
 let programs () =
+  Alcotest.(check bool)
+    "Tracker is installed" true
+    (Program.installed "application/x-vnd.Be-TRAK");
+  Alcotest.(check bool)
+    "nothing is by an unknown signature" false
+    (Program.installed "application/x-vnd.sente-nothing");
   Alcotest.(check bool)
     "nothing runs by an unknown signature" false
     (Program.activate "application/x-vnd.sente-nothing");
@@ -82,11 +97,11 @@ let programs () =
     "no program at a missing path" true
     (Result.is_error (Program.start "/boot/home/no-such-program"))
 
-let rec pp_message ppf (t : Haiku.Message.t) =
+let rec pp_message ppf (t : Message.t) =
   Format.fprintf ppf "[%a]"
     (Format.pp_print_list
        ~pp_sep:(fun ppf () -> Format.pp_print_string ppf "; ")
-       (fun ppf (name, (v : Haiku.Message.value)) ->
+       (fun ppf (name, (v : Message.value)) ->
          Format.fprintf ppf "%s = " name;
          match v with
          | String s -> Format.fprintf ppf "%S" s
@@ -98,9 +113,9 @@ let rec pp_message ppf (t : Haiku.Message.t) =
          | Message m -> pp_message ppf m))
     t
 
-let rec equal_message (a : Haiku.Message.t) (b : Haiku.Message.t) =
+let rec equal_message (a : Message.t) (b : Message.t) =
   List.equal
-    (fun (na, (va : Haiku.Message.value)) (nb, (vb : Haiku.Message.value)) ->
+    (fun (na, (va : Message.value)) (nb, (vb : Message.value)) ->
       String.equal na nb
       &&
       match (va, vb) with
@@ -122,10 +137,10 @@ let message = Alcotest.testable pp_message equal_message
 
 let message_round_trip () =
   with_file @@ fun path ->
-  let game title : Haiku.Message.value =
+  let game title : Message.value =
     Message [ ("title", String title); ("crc", String "0") ]
   in
-  let t : Haiku.Message.t =
+  let t : Message.t =
     [
       ("game", game "Earthworm Jim");
       ("game", game "Sonic");
@@ -195,55 +210,6 @@ let date () =
         ("the year in " ^ written) true
         (contains ~sub:"2026" written)
 
-let downloads () =
-  Eio_main.run @@ fun _env ->
-  with_file @@ fun source ->
-  Out_channel.with_open_bin source (fun out -> output_string out "picture");
-  let target = source ^ ".copy" in
-  let download = Guitype.Download.file ~url:("file://" ^ source) target in
-  Alcotest.(check bool) "fetched" true (Result.is_ok download);
-  Alcotest.(check string)
-    "whole" "picture"
-    (In_channel.with_open_bin target In_channel.input_all);
-  Sys.remove target;
-  let failed =
-    Guitype.Download.file ~url:("file://" ^ source ^ ".gone") target
-  in
-  Alcotest.(check bool) "an error" true (Result.is_error failed);
-  Alcotest.(check bool) "nothing written" false (Sys.file_exists target);
-  Alcotest.(check bool)
-    "no partial file" false
-    (Sys.file_exists (target ^ ".part"))
-
-let a_download_is_cancelled () =
-  Eio_main.run @@ fun env ->
-  Eio.Switch.run @@ fun sw ->
-  let net = Eio.Stdenv.net env and clock = Eio.Stdenv.mono_clock env in
-  let server =
-    Eio.Net.listen ~sw ~backlog:1 net (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0))
-  in
-  let port =
-    match Eio.Net.listening_addr server with
-    | `Tcp (_, port) -> port
-    | `Unix _ -> 0
-  in
-  let target = Filename.temp_file "guitype" "download" in
-  let before = Eio.Time.Mono.now clock in
-  Eio.Fiber.first
-    (fun () ->
-      match
-        Guitype.Download.file
-          ~url:(Printf.sprintf "http://127.0.0.1:%d/" port)
-          target
-      with
-      | Ok _ | Error _ -> Alcotest.fail "it ended")
-    (fun () -> Eio.Time.Mono.sleep_span clock Mtime.Span.(200 * ms));
-  let waited = Mtime.span before (Eio.Time.Mono.now clock) in
-  Sys.remove target;
-  Alcotest.(check bool)
-    "at once" true
-    (Mtime.Span.is_shorter waited ~than:Mtime.Span.(5 * s))
-
 let copy () =
   with_file @@ fun from ->
   with_file @@ fun into ->
@@ -288,6 +254,67 @@ let name_holds () =
     "any attribute" {|Game:Title=="*[sS]*"|}
     (Haiku.Query.holds ~attribute:"Game:Title" "s")
 
+module P = Haiku.Package_kit
+
+let packages_installed () =
+  match P.installed () with
+  | Error e -> Alcotest.fail (P.error_to_string e)
+  | Ok packages ->
+      Alcotest.(check bool)
+        "Haiku's own" true
+        (List.exists
+           (fun (p : P.package) -> String.equal p.name "haiku")
+           packages)
+
+let repositories_are_read () =
+  match P.repositories () with
+  | Error e -> Alcotest.fail (P.error_to_string e)
+  | Ok repositories ->
+      List.iter
+        (fun (r : P.repository) ->
+          Alcotest.(check bool) "named" false (String.equal "" r.name))
+        repositories
+
+let versions_compare () =
+  let check name expected a b =
+    Alcotest.(check int) name expected (P.compare_versions a b)
+  in
+  check "by number" 1 "1.2-10" "1.2-9";
+  check "the same" 0 "1.2-9" "1.2-9";
+  check "older" (-1) "1.2-9" "1.10-1"
+
+let a_document_is_no_package () =
+  with_file @@ fun path ->
+  Alcotest.(check int) "none" 0 (List.length (P.files [ path; "/none.hpkg" ]))
+
+let a_change_is_declined () =
+  Eio_main.run @@ fun _env ->
+  let planned = ref [] in
+  let confirm (plan : P.plan) =
+    planned := plan.uninstall;
+    false
+  in
+  match P.change Uninstall [ "haiku" ] ~confirm ~on_progress:ignore with
+  | Error `Declined ->
+      Alcotest.(check bool)
+        "the plan names it" true
+        (List.exists (String.equal "haiku") !planned)
+  | Error (`Package_kit _) ->
+      Alcotest.(check (list string)) "refused with no plan" [] !planned
+  | Ok () -> Alcotest.fail "changed, though declined"
+
+let an_unknown_package_fails () =
+  Eio_main.run @@ fun _env ->
+  match
+    P.change Uninstall [ "guitype_test_none" ]
+      ~confirm:(fun _ -> false)
+      ~on_progress:ignore
+  with
+  | Error (`Package_kit message) ->
+      Alcotest.(check bool) "it says why" false (String.equal "" message)
+  | Error `Declined -> Alcotest.fail "planned"
+  | Ok () -> Alcotest.fail "uninstalled"
+
 let settings_name = "guitype-test"
 
 let settings_path =
@@ -331,7 +358,7 @@ let set name text =
   Result.map_error (fun (`Setting _) -> ()) (set text)
 
 let saved = Alcotest.(result unit unit)
-let frame : Haiku.Message.value = Rect (10., 20., 810., 620.)
+let frame : Message.value = Rect (10., 20., 810., 620.)
 
 let settings_kept () =
   with_settings @@ fun () ->
@@ -414,7 +441,95 @@ let a_line_reaches_the_system_log () =
   in
   Alcotest.(check bool) "in /var/log/syslog" true (wait 30)
 
-let () =
+let about name : App.about =
+  {
+    name;
+    version = "0";
+    description = "A test.";
+    maker = "Guitype";
+    since = 2026;
+  }
+
+let answering = "application/x-vnd.guitype-test-answering"
+
+let answer () =
+  Eio_main.run @@ fun _env ->
+  match
+    App.run ~id:answering ~about:(about "guitype-answering") (fun () ->
+        Program.on_message (fun sender ~name fields ->
+            match Program.reply sender ~name fields with
+            | Ok () | Error (`Undelivered _) -> App.quit ()))
+  with
+  | Ok () -> ()
+  | Error e -> prerr_endline (App.error_to_string e)
+
+let rec until ~clock ?(tries = 50) holds =
+  holds ()
+  || tries > 0
+     &&
+     (Eio.Time.Mono.sleep_span clock Mtime.Span.(100 * ms);
+      until ~clock ~tries:(tries - 1) holds)
+
+let while_running f =
+  Eio_main.run @@ fun env ->
+  match
+    App.run ~id:"application/x-vnd.guitype-test" ~about:(about settings_name)
+      (fun () ->
+        let check = f ~clock:(Eio.Stdenv.mono_clock env) in
+        App.fork (fun () -> Fun.protect ~finally:App.quit check))
+  with
+  | Ok () -> ()
+  | Error e -> Alcotest.fail (App.error_to_string e)
+
+let a_program_answers name () =
+  let fields : Message.t =
+    [ ("text", String "hello"); ("inner", Message [ ("yes", Bool true) ]) ]
+  in
+  while_running (fun ~clock ->
+      let heard = ref None in
+      Program.on_message ~from:answering (fun _sender ~name fields ->
+          heard := Some (name, fields));
+      fun () ->
+        (match Program.start Sys.executable_name ~arguments:[ "--answer" ] with
+        | Ok () -> ()
+        | Error e -> Alcotest.fail (Program.error_to_string e));
+        Alcotest.(check bool)
+          "delivered" true
+          (until ~clock (fun () ->
+               Result.is_ok (Program.send answering ~name fields)));
+        Alcotest.(check bool)
+          "answered" true
+          (until ~clock (fun () -> Option.is_some !heard));
+        match !heard with
+        | None -> ()
+        | Some (heard, answered) ->
+            Alcotest.(check string) "by the same name" name heard;
+            Alcotest.(check bool)
+              "with the same fields" true
+              (equal_message fields answered))
+
+let a_query_is_followed () =
+  let home = Files.folder Home in
+  let name = Printf.sprintf "guitype-query-%d" (Unix.getpid ()) in
+  let file = Filename.concat home name in
+  while_running (fun ~clock ->
+      let found =
+        Haiku.Query.live ~volumes:[ home ]
+          (Derived (fun () -> Some (Printf.sprintf "name==\"%s\"" name)))
+      in
+      let shows paths () =
+        List.equal String.equal paths (Guitype.Reactive.get found)
+      in
+      fun () ->
+        Alcotest.(check bool) "none yet" true (until ~clock (shows []));
+        Out_channel.with_open_bin file ignore;
+        Fun.protect
+          ~finally:(fun () -> Sys.remove file)
+          (fun () ->
+            Alcotest.(check bool) "come" true (until ~clock (shows [ file ])));
+        Alcotest.(check bool) "gone" true (until ~clock (shows [])))
+
+let tests () =
   Alcotest.run "haiku"
     [
       ( "settings",
@@ -437,6 +552,7 @@ let () =
         ] );
       ( "programs",
         [ Alcotest.test_case "none found, none started" `Quick programs ] );
+      ("free space", [ Alcotest.test_case "on the boot disk" `Quick free_space ]);
       ( "messages",
         [
           Alcotest.test_case "each kind comes back as written" `Quick
@@ -450,16 +566,34 @@ let () =
         ] );
       ( "locale",
         [ Alcotest.test_case "a date as the locale writes it" `Quick date ] );
-      ( "downloads",
+      ( "Package Kit",
         [
-          Alcotest.test_case "whole or not at all" `Quick downloads;
-          Alcotest.test_case "cancelled" `Quick a_download_is_cancelled;
+          Alcotest.test_case "installed" `Quick packages_installed;
+          Alcotest.test_case "repositories" `Quick repositories_are_read;
+          Alcotest.test_case "versions" `Quick versions_compare;
+          Alcotest.test_case "a document is no package" `Quick
+            a_document_is_no_package;
+          Alcotest.test_case "declined" `Quick a_change_is_declined;
+          Alcotest.test_case "an unknown package" `Quick
+            an_unknown_package_fails;
         ] );
       ( "queries",
-        [ Alcotest.test_case "a string held, in any case" `Quick name_holds ] );
+        [
+          Alcotest.test_case "a string held, in any case" `Quick name_holds;
+          Alcotest.test_case "followed" `Quick a_query_is_followed;
+        ] );
+      ( "messages between programs",
+        [
+          Alcotest.test_case "answered, by a code" `Quick
+            (a_program_answers "ask!");
+          Alcotest.test_case "answered, by a longer name" `Quick
+            (a_program_answers "a question");
+        ] );
       ( "log",
         [
           Alcotest.test_case "a line reaches the system log" `Quick
             a_line_reaches_the_system_log;
         ] );
     ]
+
+let () = if Array.mem "--answer" Sys.argv then answer () else tests ()

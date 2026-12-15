@@ -3,6 +3,10 @@
 #include <Bitmap.h>
 #include <View.h>
 
+#include <memory>
+
+#include "shrink.h"
+
 inline bool has_alpha(BBitmap* picture) {
   if (picture->ColorSpace() != B_RGBA32) return false;
   const uint8* bits = static_cast<const uint8*>(picture->Bits());
@@ -14,8 +18,30 @@ inline bool has_alpha(BBitmap* picture) {
   return false;
 }
 
+inline BBitmap* shrunk(BBitmap* picture, int32 width, int32 height) {
+  color_space space = picture->ColorSpace();
+  int32 columns = picture->Bounds().IntegerWidth() + 1;
+  int32 rows = picture->Bounds().IntegerHeight() + 1;
+  if ((space != B_RGBA32 && space != B_RGB32) || width < 1 || height < 1 || width > columns ||
+      height > rows || (width == columns && height == rows))
+    return nullptr;
+  bool alpha = has_alpha(picture);
+  BBitmap* small = new BBitmap(BRect(0, 0, width - 1, height - 1), alpha ? B_RGBA32 : B_RGB32);
+  if (small->InitCheck() != B_OK) {
+    delete small;
+    return nullptr;
+  }
+  shrink::average(static_cast<const uint8*>(picture->Bits()), columns, rows,
+                  picture->BytesPerRow(), static_cast<uint8*>(small->Bits()), width, height,
+                  small->BytesPerRow(), alpha);
+  return small;
+}
+
 inline void draw_picture(BView* view, BBitmap* into, BBitmap* picture, BRect where) {
   bool alpha = has_alpha(picture);
+  std::unique_ptr<BBitmap> small(
+      shrunk(picture, where.IntegerWidth() + 1, where.IntegerHeight() + 1));
+  if (small != nullptr) picture = small.get();
   if (alpha) {
     view->SetDrawingMode(B_OP_ALPHA);
     view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);

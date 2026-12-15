@@ -4,13 +4,13 @@
     for its system; [elsewhere/] stands in where there is none. *)
 
 val start : Unix.file_descr -> string -> Native.about -> Native.started
-(** [start wake signature about] starts the toolkit for the program [signature]
-    names, and returns once it is ready or has failed. While it runs, a byte is
-    written to [wake] whenever events wait for {!poll}. The program menu's About
-    shows [about]. It is [Already_running] if another copy of the program runs
-    and takes one alone: that copy is given the arguments, and this one should
-    end. It is [Unavailable] if the toolkit cannot start, and [Unsupported]
-    where there is no toolkit.
+(** [start wake id about] starts the toolkit for the program [id] names, and
+    returns once it is ready or has failed. While it runs, a byte is written to
+    [wake] whenever events wait for {!poll}. The program menu's About shows
+    [about]. It is [Already_running] if another copy of the program runs and
+    takes one alone: that copy is given the arguments, and this one should end.
+    It is [Unavailable] if the toolkit cannot start, and [Unsupported] where
+    there is no toolkit.
 
     @raise Invalid_argument if the toolkit runs already. *)
 

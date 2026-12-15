@@ -20,6 +20,7 @@ test: ## run the tests that need no Haiku
 	$(OPAM) dune test --force
 
 lint: ## check the release build, the layout and the rules
+	@awk 'NR == 1 { split($$3, v, "[.)]"); if (v[1] < 3 || (v[1] == 3 && v[2] < 19)) { print "dune-project: dune 3.19 at least, the first to build one stub per system"; exit 1 } }' dune-project
 	$(OPAM) dune build @all @fmt
 	$(OPAM) dune build --profile release @all
 	$(OPAM) litany check

@@ -61,6 +61,90 @@ let a_text_is_edited () =
       shows "TWO" 2)
     ()
 
+let a_text_is_submitted () =
+  let app () =
+    let value, set_value =
+      R.create_signal { Text_area.text = ""; from = 0; upto = 0 }
+    in
+    let sent, set_sent = R.create_signal "nothing" in
+    <Window title="Ask" on_close=(fun () -> ())>
+      <Text_area
+        value=(R.get value)
+        field=true
+        on_change=(R.set set_value)
+        on_submit=(fun () -> R.set set_sent (R.get value).text)
+      />
+      <Label>"sent " (R.get sent)</Label>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      Headless.write t "what is Haiku?";
+      Headless.submit t;
+      check "the text when Enter was pressed"
+        "window \"Ask\"\n\
+        \  column\n\
+        \    text area \"what is Haiku?\"\n\
+        \    label \"sent what is Haiku?\""
+        (String.trim (Headless.screen t)))
+    ()
+
+let a_paragraph_is_styled () =
+  let app () =
+    let bold =
+      {
+        Paragraph.from = 0;
+        upto = 4;
+        size = Body;
+        bold = true;
+        italic = false;
+        fixed = false;
+        tone = Text;
+      }
+    in
+    <Window title="Styled" on_close=(fun () -> ())>
+      <Paragraph spans=[ bold; { bold with from = 4; upto = 9; bold = false } ]>
+        "Bold text"
+      </Paragraph>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      check "its text, whatever its style"
+        "window \"Styled\"\n  paragraph \"Bold text\""
+        (String.trim (Headless.screen t)))
+    ()
+
+let a_split_shares_its_room () =
+  let app () =
+    <Window title="Split" on_close=(fun () -> ())>
+      <Split weights=[ 0.; 1. ]>
+        <Label>"side"</Label> <Label>"body"</Label>
+      </Split>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      check "its children, side by side"
+        "window \"Split\"\n  split\n    label \"side\"\n    label \"body\""
+        (String.trim (Headless.screen t)))
+    ()
+
+let a_wrap_holds_its_children () =
+  let app () =
+    <Window title="Wrap" on_close=(fun () -> ())>
+      <Wrap>
+        <Label>"name"</Label> <Button on_click=(fun () -> ())>"Apply"</Button>
+      </Wrap>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      check "its children, in order"
+        "window \"Wrap\"\n  wrap\n    label \"name\"\n    button \"Apply\""
+        (String.trim (Headless.screen t)))
+    ()
+
 let a_tool_is_pressed () =
   let app () =
     let used, set_used = R.create_signal "none" in
@@ -675,6 +759,48 @@ let a_list_gives_its_value () =
       shown t [ "list"; "  - a"; "  > b" ])
     ()
 
+let an_entry_needs_no_icon () =
+  let chosen, choose = R.create_signal "a" in
+  let app () =
+    window
+      <Sidebar
+        lines=[
+                Sidebar.Text { text = "a"; value = "a" };
+                Text { text = "b"; value = "b" };
+              ]
+        selected=(String.equal (R.get chosen))
+        on_select=(R.set choose)
+      />
+  in
+  headless app
+    (fun t ->
+      Headless.select t "b";
+      shown t [ "sidebar"; "  - a"; "  > b" ])
+    ()
+
+let an_entry_opens_its_menu () =
+  let chosen, choose = R.create_signal "a"
+  and asked, ask = R.create_signal "" in
+  let app () =
+    window
+      <Sidebar
+        lines=[
+                Sidebar.Heading "Today";
+                Text { text = "a"; value = "a" };
+                Text { text = "b"; value = "b" };
+              ]
+        selected=(String.equal (R.get chosen))
+        on_select=(R.set choose)
+        on_menu=(R.set ask)
+      />
+  in
+  headless app
+    (fun t ->
+      Headless.menu_on t "b";
+      Alcotest.(check string) "the entry pressed" "b" (R.get asked);
+      shown t [ "sidebar"; "  - [Today]"; "  > a"; "  - b" ])
+    ()
+
 let a_table_gives_its_row () =
   let app () =
     let row, set = R.create_signal (Some 1) in
@@ -778,6 +904,19 @@ let a_match_is_kept_while_its_value_is () =
       Headless.settle t;
       shown t [ "column"; "  label \"list\"" ])
     ()
+
+let a_grid_has_its_most_columns =
+  let app () =
+    window
+      <For
+        layout=(Bounded_grid { width = 18.; most_columns = 3 })
+        key=Fun.id
+        each=[ "a"; "b" ]>
+        (fun item -> <Label>(R.get item)</Label>)
+      </For>
+  in
+  headless app (fun t ->
+      shown t [ "grid (at most 3 columns)"; "  label \"a\""; "  label \"b\"" ])
 
 let a_row_is_made_once_a_key () =
   let items, set_items = R.create_signal [ ("a", 1); ("b", 2) ] in
@@ -1181,6 +1320,18 @@ let settings_keep_numbers_as_text () =
         (List.rev !seen))
     ()
 
+let empty_says_why () =
+  let app () =
+    window <Empty title="Nothing found" hint="No game has \"x\" in it." />
+  in
+  headless app
+    (fun t ->
+      Headless.settle t;
+      check "its title, then its hint"
+        "window \"Test\"\n  canvas \"Nothing found No game has \"x\" in it.\""
+        (String.trim (Headless.screen t)))
+    ()
+
 let a_canvas_says_its_size () =
   let wide, set_wide = R.create_signal 4. in
   let sizes = ref [] in
@@ -1242,6 +1393,38 @@ let a_canvas_gives_what_was_pressed () =
       Headless.press t "two";
       Headless.key t Home;
       heard [ "one"; "two"; "home" ])
+    ()
+
+let an_icon_button_works_when_ready () =
+  let clicks = ref 0
+  and word, set_word = R.create_signal "get"
+  and progress, set_progress = R.create_signal Icon_button.Ready in
+  let app () =
+    window
+      <Icon_button
+        sign=(fun ~hovered:_ ({ width; height; _ } : Drawing.size) ->
+               [
+                 Drawing.text Link ~size:10. { x = width; y = height }
+                   (R.get word);
+               ])
+        tip="Install"
+        progress=(R.get progress)
+        on_click=(fun () -> incr clicks)
+      />
+  in
+  headless app
+    (fun t ->
+      shown t [ "canvas (Install) \"get\"" ];
+      R.set set_word "remove";
+      Headless.settle t;
+      shown t [ "canvas (Install) \"remove\"" ];
+      Headless.press t "Install";
+      Alcotest.(check int) "clicked" 1 !clicks;
+      R.set set_progress (Filled 0.5);
+      Headless.settle t;
+      shown t [ "canvas (Install)" ];
+      Headless.press t "Install";
+      Alcotest.(check int) "not while working" 1 !clicks)
     ()
 
 let a_canvas_says_where () =
@@ -1505,6 +1688,8 @@ let () =
             a_match_is_kept_while_its_value_is;
           Alcotest.test_case "a window opens and closes" `Quick
             a_window_opens_and_closes;
+          Alcotest.test_case "a grid has its most columns" `Quick
+            a_grid_has_its_most_columns;
           Alcotest.test_case "an open window comes to the front" `Quick
             an_open_window_comes_to_the_front;
           Alcotest.test_case "pages and tabs show one" `Quick
@@ -1536,11 +1721,25 @@ let () =
           Alcotest.test_case "a drawing is a picture" `Quick
             a_drawing_is_a_picture;
           Alcotest.test_case "a text is edited" `Quick a_text_is_edited;
+          Alcotest.test_case "a text is submitted" `Quick a_text_is_submitted;
+          Alcotest.test_case "a paragraph is styled" `Quick
+            a_paragraph_is_styled;
+          Alcotest.test_case "an icon button works when ready" `Quick
+            an_icon_button_works_when_ready;
+          Alcotest.test_case "an entry opens its menu" `Quick
+            an_entry_opens_its_menu;
+          Alcotest.test_case "an entry needs no icon" `Quick
+            an_entry_needs_no_icon;
+          Alcotest.test_case "a split shares its room" `Quick
+            a_split_shares_its_room;
+          Alcotest.test_case "a wrap holds its children" `Quick
+            a_wrap_holds_its_children;
           Alcotest.test_case "a tool is pressed" `Quick a_tool_is_pressed;
           Alcotest.test_case "media buttons are pressed" `Quick
             media_buttons_are_pressed;
           Alcotest.test_case "media buttons are the app's" `Quick
             media_buttons_are_the_apps;
+          Alcotest.test_case "empty says why" `Quick empty_says_why;
           Alcotest.test_case "a canvas is pointed at" `Quick
             a_canvas_is_pointed_at;
           Alcotest.test_case "pixels are of their size" `Quick

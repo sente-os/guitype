@@ -9,6 +9,11 @@ val error_to_string : error -> string
     data, the system's shared data, and the person's home. *)
 type folder = Settings | Cache | Data | System_data | Home
 
+val free_space : string -> int option
+(** [free_space path] is how many bytes are free on the disk that holds [path],
+    as a program that is to write a large file asks first; [None] where it
+    cannot be told, as when [path] does not exist. *)
+
 val folder : folder -> string
 (** The folder's path. Settings, Cache and Data are made if they are missing. *)
 

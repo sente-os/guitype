@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "answer.h"
+
 extern "C" {
 #include <caml/alloc.h>
 #include <caml/memory.h>
@@ -30,14 +32,6 @@ const BKeyType kTypes[] = {B_KEY_TYPE_PASSWORD, B_KEY_TYPE_GENERIC, B_KEY_TYPE_C
 
 int kind_of(BKeyType type) {
   return type == B_KEY_TYPE_PASSWORD ? kPassword : type == B_KEY_TYPE_GENERIC ? kData : kCertificate;
-}
-
-value ok(value v) {
-  CAMLparam1(v);
-  CAMLlocal1(r);
-  r = caml_alloc_small(1, 0);
-  Field(r, 0) = v;
-  CAMLreturn(r);
 }
 
 value failure(status_t status) {
@@ -105,7 +99,7 @@ value change_stub(value keyring, value key, bool adding) {
   CAMLreturn(result(status));
 }
 
-}  // namespace
+}
 
 extern "C" value gui_keystore_keyrings(value unit) {
   CAMLparam1(unit);

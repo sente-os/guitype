@@ -1,8 +1,7 @@
 module App = Guitype.App
 module Clipboard = Guitype.Clipboard
-module Download = Guitype.Download
 module Files = Guitype.Files
-module Haiku = Guitype.Haiku
+module Haiku = Guitype_haiku
 module Headless = Guitype.Headless
 module Locale = Guitype.Locale
 module Program = Guitype.Program
@@ -41,10 +40,66 @@ let dates_are_written () =
     "on a twelve-hour clock" "12:00 AM"
     (Locale.time ~clock:Twelve_hours Ptime.epoch)
 
+let a_message_is_heard () =
+  Eio_main.run @@ fun _env ->
+  let heard = ref [] in
+  Headless.run
+    (fun () ->
+      Program.on_message (fun sender ~name fields ->
+          heard := (Program.id sender, name, fields) :: !heard;
+          Alcotest.(check bool)
+            "no answer reaches a program that is not there" true
+            (Result.is_error (Program.reply sender ~name:"done" []))))
+    (fun t ->
+      Headless.receive t ~from:"application/x-vnd.sente-asker" ~name:"ask!"
+        [ ("text", String "hello") ];
+      Alcotest.(check int) "heard once" 1 (List.length !heard);
+      match !heard with
+      | [ (from, name, [ ("text", String "hello") ]) ] ->
+          Alcotest.(check string) "from" "application/x-vnd.sente-asker" from;
+          Alcotest.(check string) "name" "ask!" name
+      | _ -> Alcotest.fail "the message changed on its way")
+
+let a_message_is_heard_by_its_sender's_handler () =
+  Eio_main.run @@ fun _env ->
+  let heard = ref [] in
+  let hear who _sender ~name _fields = heard := (who ^ " " ^ name) :: !heard in
+  Headless.run
+    (fun () ->
+      Program.on_message (hear "program");
+      Program.on_message ~from:"application/x-vnd.sente-server" (hear "library"))
+    (fun t ->
+      Headless.receive t ~from:"application/x-vnd.sente-server" ~name:"text" [];
+      Headless.receive t ~from:"application/x-vnd.sente-other" ~name:"open" [];
+      Alcotest.(check (list string))
+        "each by its own"
+        [ "library text"; "program open" ]
+        (List.rev !heard))
+
+let the_latest_handler_outlives_the_one_before () =
+  Eio_main.run @@ fun _env ->
+  let heard = ref [] and dispose_first = ref ignore in
+  let hear who _sender ~name:_ _fields = heard := who :: !heard in
+  Headless.run
+    (fun () ->
+      dispose_first :=
+        R.create_root (fun dispose ->
+            Program.on_message (hear "first");
+            dispose);
+      Program.on_message (hear "second"))
+    (fun t ->
+      !dispose_first ();
+      Headless.receive t ~from:"application/x-vnd.sente-asker" ~name:"ask!" [];
+      Alcotest.(check (list string)) "the latest" [ "second" ] !heard)
+
 let what_needs_haiku_fails () =
   headless (fun () ->
       Clipboard.copy "nothing raised";
       Alcotest.(check bool) "no program" false (Program.activate "none");
+      Alcotest.(check bool) "none installed" false (Program.installed "none");
+      Alcotest.(check bool)
+        "no free space told" true
+        (Option.is_none (Files.free_space "/"));
       Alcotest.(check bool)
         "none started" true
         (Result.is_error (Program.start "/none"));
@@ -57,12 +112,6 @@ let what_needs_haiku_fails () =
       Alcotest.(check bool)
         "a folder" false
         (String.equal "" (Files.folder Settings)))
-
-let no_download () =
-  Eio_main.run @@ fun _env ->
-  Alcotest.(check bool)
-    "an error" true
-    (Result.is_error (Download.file ~url:"file:///none" "/none"))
 
 let no_key_store () =
   Eio_main.run @@ fun _env ->
@@ -88,6 +137,39 @@ let no_key_store () =
     (Haiku.Keystore.remove_application ~keyring:"Master"
        "application/x-vnd.none")
 
+let no_package_kit () =
+  Eio_main.run @@ fun _env ->
+  let module P = Haiku.Package_kit in
+  let not_here what = function
+    | Error (`Package_kit _) -> ()
+    | Ok _ -> Alcotest.failf "%s: a Package Kit" what
+  in
+  not_here "repositories" (P.repositories ());
+  not_here "installed" (P.installed ());
+  not_here "refreshed" (P.refresh "HaikuPorts");
+  not_here "added" (P.add_repository "https://example.org");
+  not_here "removed" (P.remove_repository "HaikuPorts");
+  Alcotest.(check int) "no file" 0 (List.length (P.files [ "/none.hpkg" ]));
+  match
+    P.change Install [ "none" ]
+      ~confirm:(fun _ -> Alcotest.fail "a plan")
+      ~on_progress:(fun _ -> Alcotest.fail "progress")
+  with
+  | Error (`Package_kit _) -> ()
+  | Error `Declined -> Alcotest.fail "declined"
+  | Ok () -> Alcotest.fail "installed"
+
+let a_repository's_folder () =
+  let check name expected url =
+    Alcotest.(check (option string))
+      name expected
+      (Haiku.Package_kit.local_folder url)
+  in
+  check "a file URL" (Some "/boot/data/Sente") "file:///boot/data/Sente";
+  check "a path" (Some "/boot/data") "/boot/data";
+  check "elsewhere" None "https://example.org";
+  check "nothing" None ""
+
 let no_program_runs () =
   Eio_main.run @@ fun _env ->
   let about =
@@ -111,7 +193,14 @@ let () =
           Alcotest.test_case "settings" `Quick settings_are_kept_for_a_run;
           Alcotest.test_case "dates" `Quick dates_are_written;
           Alcotest.test_case "what needs Haiku" `Quick what_needs_haiku_fails;
-          Alcotest.test_case "downloads" `Quick no_download;
+          Alcotest.test_case "a message is heard" `Quick a_message_is_heard;
+          Alcotest.test_case "a message is heard by its sender's handler" `Quick
+            a_message_is_heard_by_its_sender's_handler;
+          Alcotest.test_case "the latest handler outlives the one before" `Quick
+            the_latest_handler_outlives_the_one_before;
+          Alcotest.test_case "no Package Kit" `Quick no_package_kit;
+          Alcotest.test_case "a repository's folder" `Quick
+            a_repository's_folder;
           Alcotest.test_case "no key store" `Quick no_key_store;
           Alcotest.test_case "programs" `Quick no_program_runs;
         ] );

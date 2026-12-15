@@ -1,5 +1,6 @@
 let read file = In_channel.with_open_text file In_channel.input_all
 let ocaml = read "../src/native.ml"
+let keys = read "../src/key.ml"
 let cpp = read "../src/haiku_stubs.cpp"
 
 let between text start stop =
@@ -23,8 +24,8 @@ let all pattern text f =
   in
   next 0
 
-let constructors name =
-  let body = between ocaml ("type " ^ name ^ " =") "\n\n" in
+let constructors ?(source = ocaml) name =
+  let body = between source ("type " ^ name ^ " =") "\n\n" in
   let body = Str.global_replace (Str.regexp "(\\*\\*[^*]*\\*)") "" body in
   List.filter_map
     (fun case ->
@@ -52,12 +53,17 @@ let ops_in_order () =
     (List.map (fun (name, _) -> constant name) (constructors "op"))
     (enum "enum Op_tag {")
 
+let by_shape constructors =
+  List.partition (fun (_, types) -> not (List.is_empty types)) constructors
+
+let keys_in_order () =
+  let blocks, constants = by_shape (constructors ~source:keys "t") in
+  Alcotest.check names "Key is Key.t"
+    (List.map (fun (name, _) -> constant ("key_" ^ name)) (constants @ blocks))
+    (enum "enum Key {")
+
 let events_in_order () =
-  let blocks, constants =
-    List.partition
-      (fun (_, types) -> not (List.is_empty types))
-      (constructors "event")
-  in
+  let blocks, constants = by_shape (constructors "event") in
   Alcotest.check names "Kind is Native.event"
     (List.map (fun (name, _) -> constant name) (blocks @ constants))
     (enum "enum Kind : int32 {")
@@ -68,6 +74,8 @@ let reader = function
   | "bool" -> Some "Bool_val"
   | "string" -> Some "String_val"
   | "spacing" -> Some "spacing_of"
+  | "Key.shortcut" -> Some "shortcut_of"
+  | "Key.shortcut option" -> Some "Is_block"
   | "font" | "alignment" | "align" | "alert" | "picture" | "icon_kind" | "arrow"
   | "place" ->
       Some "Int_val"
@@ -138,6 +146,7 @@ let () =
         [
           Alcotest.test_case "ops in order" `Quick ops_in_order;
           Alcotest.test_case "events in order" `Quick events_in_order;
+          Alcotest.test_case "keys in order" `Quick keys_in_order;
           Alcotest.test_case "fields read as they are" `Quick
             fields_are_read_as_they_are;
         ] );

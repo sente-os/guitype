@@ -35,6 +35,10 @@ opam install guitype
  (preprocess (pps ppx_guitype)))
 ```
 
+What Haiku alone has, as attributes, live queries and Package Kit, is the
+library `guitype.haiku`, in the same package. Downloads, and an HTTP client
+that trusts what the system trusts, are `guitype-web`, a package of its own.
+
 ## Example
 
 `counter.mlx`:
@@ -64,5 +68,6 @@ let () =
     counter
 ```
 
-See [examples](examples/), [components](src/components.mli) and
-[coverage](COVERAGE.md).
+See [examples](examples/), [components](src/components.mli),
+[what is Haiku's alone](haiku/guitype_haiku.mli),
+[the web](web/guitype_web.mli) and [coverage](COVERAGE.md).

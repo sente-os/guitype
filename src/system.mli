@@ -1,7 +1,6 @@
 (** What a system gives guitype besides its toolkit: fonts, settings, locale,
-    programs, downloads, folders and notifications. A backend implements it for
-    its system; [elsewhere/] stands in where there is none, so that tests run.
-*)
+    programs, folders and notifications. A backend implements it for its system;
+    [elsewhere/] stands in where there is none, so that tests run. *)
 
 (** A typeface: the system's plain font, the plain font in italic, or its fixed
     font. *)
@@ -13,10 +12,6 @@ type clock = System | Twelve_hours | Twenty_four_hours
 
 (** A part of a written time: its hour, its minutes, or its AM or PM. *)
 type part = Hour | Minute | Half
-
-(** How a download ended that did not fail: the whole file was written, or the
-    server has no such file. *)
-type outcome = Fetched | Not_found
 
 type settings = {
   flag : string -> bool -> bool;
@@ -83,27 +78,28 @@ val weekday : int -> bool -> string
 val country : unit -> string
 (** The person's country, as its ISO 3166 code, or [""] if it is not known. *)
 
+val free_space : string -> int option
+(** The bytes free on the disk that holds the path, if it can be told. *)
+
+val installed : string -> bool
+(** Whether the program that id names is on this computer. *)
+
 val activate : string -> bool
-(** [activate signature] brings the running program of that signature to the
-    front; [false] if none runs or it cannot be. *)
+(** [activate id] brings the running program [id] names to the front; [false] if
+    none runs or it cannot be. *)
 
 val start : string -> string list -> (unit, string) result
 (** [start path arguments] launches the program at [path] with [arguments]. It
     is [Ok] too if the program runs already and takes one copy alone. *)
 
-val begin_download : unit -> int
-(** A download's number, new, for {!download} and {!cancel_download}. *)
+val send : string -> string -> Message.t -> (unit, string) result
+(** [send id name fields] sends the message called [name] to the program [id]
+    names, started first if none runs; its answers come back as
+    {!Native.Received}. It blocks, and is called on a thread of its own. *)
 
-val cancel_download : int -> unit
-(** Stops the download of that number soon, from any thread; nothing if it has
-    ended or there is none. *)
-
-val download : int -> string -> string -> int -> (outcome, string) result
-(** [download number url path seconds] fetches [url] into the file [path],
-    following redirections, and returns when it has. The file is written whole
-    or not at all. It gives up after [seconds] in all, or once the download is
-    cancelled. A server's 404 or 410 is [Not_found]; any other failure is
-    [Error]. It blocks, and is called on a thread of its own. *)
+val reply : string -> string -> Message.t -> (unit, string) result
+(** [reply sender name fields] sends the message to the [sender] of a
+    {!Native.received}. It blocks, as {!send} does. *)
 
 (** A folder the system keeps for every program: its settings, its cache, its
     data, the system's shared data, and the person's home. *)

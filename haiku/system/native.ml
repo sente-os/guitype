@@ -6,17 +6,6 @@ type raw =
 
 type kind = String | Int32 | Int64 | Time
 
-type value =
-  | String of string
-  | Int32 of int32
-  | Int64 of int64
-  | Bool of bool
-  | Float of float
-  | Rect of float * float * float * float
-  | Message of message
-
-and message = (string * value) list
-
 external read_attribute : string -> string -> raw option = "gui_attribute_read"
 
 external write_attribute : string -> string -> raw -> (unit, string) result
@@ -64,9 +53,15 @@ external has_thumbnail : string -> bool = "gui_thumbnail_valid"
 external set_thumbnail : string -> string -> (unit, string) result
   = "gui_thumbnail_set"
 
-external read_message : string -> (message, string) result = "gui_message_read"
+external open_query : int -> string list -> string -> int -> unit
+  = "gui_query_open"
 
-external write_message : string -> message -> (unit, string) result
+external close_query : int -> unit = "gui_query_close"
+
+external read_message : string -> (Guitype.Message.t, string) result
+  = "gui_message_read"
+
+external write_message : string -> Guitype.Message.t -> (unit, string) result
   = "gui_message_write"
 
 type key_kind = Password_key | Data_key | Certificate_key

@@ -72,6 +72,11 @@ val edit : t -> ?label:string -> string -> unit
 
     @raise Invalid_argument if there is none. *)
 
+val submit : t -> unit
+(** Presses Enter in the text area that submits.
+
+    @raise Invalid_argument if there is none. *)
+
 val write : t -> ?from:int -> ?upto:int -> string -> unit
 (** Puts the text in the text area, the bytes [from] to [upto] selected; given
     one, the cursor there, and given neither, at the end.
@@ -82,6 +87,11 @@ val select : t -> string -> unit
 (** Selects the line of that text in a list, table, choice, tabs or menu.
 
     @raise Invalid_argument if none has it. *)
+
+val menu_on : t -> string -> unit
+(** Presses the line of that text in a list with the secondary button.
+
+    @raise Invalid_argument if no list that has a menu has it. *)
 
 val close : t -> string -> unit
 (** Closes the window, palette or popover of that title, as its close button
@@ -118,3 +128,8 @@ val choose_files : t -> string list -> unit
 (** Answers the file panel that is open with the files.
 
     @raise Invalid_argument if there is none. *)
+
+val receive : t -> from:string -> name:string -> Message.t -> unit
+(** Has the program hear a message from the program whose id is [from], as
+    {!Program.on_message} does. Nothing answers it: {!Program.reply} is
+    [`Undelivered] here. *)

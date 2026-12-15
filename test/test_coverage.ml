@@ -49,9 +49,10 @@ let exports =
   @ exported ~prefix:"Files." "../src/files.mli"
   @ exported ~prefix:"Notification." "../src/notification.mli"
   @ exported ~prefix:"Sound." "../src/sound.mli"
-  @ exported ~prefix:"Haiku." "../src/haiku.mli"
+  @ exported ~prefix:"Guitype_haiku." "../haiku/guitype_haiku.mli"
+  @ exported ~prefix:"Guitype_haiku.Package_kit." "../haiku/package_kit.mli"
   @ exported ~prefix:"Locale." "../src/locale.mli"
-  @ exported ~prefix:"Download." "../src/download.mli"
+  @ exported ~prefix:"Guitype_web." "../web/guitype_web.mli"
   @ exported ~prefix:"Clipboard." "../src/clipboard.mli"
 
 type state = Done | Partial | Not_yet | Not_planned

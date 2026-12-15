@@ -1,4 +1,7 @@
-module S = Haiku_system
+module S = Native
+module Reactive = Guitype.Reactive
+module Extension = Guitype.Extension
+module Package_kit = Package_kit
 
 type error = [ `Storage of string ]
 
@@ -51,7 +54,7 @@ module File_type = struct
 
   let install name ~description ?(long_description = "") ~app ?rule ~attributes
       () =
-    ignore (Ui.current () : Ui.t);
+    Extension.inside_app ();
     let ( let* ) = Result.bind in
     let* () =
       storage
@@ -77,7 +80,7 @@ module App_file = struct
 end
 
 module Deskbar = struct
-  let frame () : Drawing.rect =
+  let frame () : Guitype.Drawing.rect =
     let left, top, right, bottom = S.deskbar_frame () in
     { left; top; right; bottom }
 
@@ -93,7 +96,7 @@ module Thumbnail = struct
 end
 
 module Message = struct
-  type value = S.value =
+  type value = Guitype.Message.value =
     | String of string
     | Int32 of int32
     | Int64 of int64
@@ -106,11 +109,7 @@ module Message = struct
 
   let read path = storage (S.read_message path)
   let write path t = storage (S.write_message path t)
-
-  let find name (t : t) =
-    List.filter_map
-      (fun (n, v) -> if String.equal n name then Some v else None)
-      t
+  let find = Guitype.Message.find
 end
 
 module Query = struct
@@ -135,16 +134,15 @@ module Query = struct
   let all = Int32.to_int Int32.max_int
 
   let live ~volumes ?(limit = all) predicate =
-    let ui = Ui.current () in
+    Extension.inside_app ();
     let paths, set_paths = Reactive.create_signal [] in
     Reactive.create_effect (fun () ->
         match Reactive.get predicate with
         | None -> Reactive.set set_paths []
         | Some predicate ->
-            let id = Ui.fresh ui in
-            Ui.handle ui id (On_chosen (Reactive.set set_paths));
-            Ui.push ui (Query_open (id, volumes, predicate, limit));
-            Reactive.on_cleanup (fun () -> Ui.push ui (Query_close id)));
+            let id = Extension.hear_paths (Reactive.set set_paths) in
+            S.open_query id volumes predicate limit;
+            Reactive.on_cleanup (fun () -> S.close_query id));
     paths
 end
 

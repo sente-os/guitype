@@ -11,7 +11,6 @@ extern "C" {
 #include <caml/mlvalues.h>
 }
 
-// Logs.level's constructors, in their order: App, Error, Warning, Info, Debug.
 static int priority(value level) {
 	switch (Int_val(level)) {
 	case 0: return LOG_NOTICE;
@@ -38,8 +37,6 @@ static void append(char* line, size_t size, const char* format, ...) {
 	va_end(arguments);
 }
 
-// An address as the image it lies in and the offset there, which addr2line
-// reads beside the image's symbols.
 static void append_place(char* line, size_t size, uintptr_t address) {
 	image_info image;
 	int32 cookie = 0;
@@ -55,9 +52,6 @@ static void append_place(char* line, size_t size, uintptr_t address) {
 	append(line, size, " %#lx", (unsigned long)address);
 }
 
-// What a crash leaves for whoever reads the log, since the system's debugger
-// may be missing: the frames are followed by their frame pointers, within the
-// thread's own stack, and the handler set back so that the crash goes on.
 static void report(int number, siginfo_t* info, void* context) {
 	ucontext_t* state = (ucontext_t*)context;
 #if defined(__aarch64__)
@@ -96,7 +90,6 @@ static void report(int number, siginfo_t* info, void* context) {
 	syslog(LOG_ERR, "%s", line);
 }
 
-// The program's file name, which syslog keeps rather than copies.
 static char sName[B_FILE_NAME_LENGTH];
 
 extern "C" value gui_log_start(value unit) {

@@ -8,17 +8,6 @@ type raw =
 
 type kind = String | Int32 | Int64 | Time
 
-type value =
-  | String of string
-  | Int32 of int32
-  | Int64 of int64
-  | Bool of bool
-  | Float of float
-  | Rect of float * float * float * float
-  | Message of message
-
-and message = (string * value) list
-
 let read_attribute _path _name = None
 let write_attribute _path _name (_ : raw) = absent
 let copy_attribute _from _into _name = absent
@@ -36,7 +25,9 @@ let deskbar_frame () = (0., 0., 0., 0.)
 let has_thumbnail _path = false
 let set_thumbnail _path _picture = absent
 let read_message _path = absent
-let write_message _path (_ : message) = absent
+let open_query _id _volumes _predicate _limit = ()
+let close_query _id = ()
+let write_message _path (_ : Guitype.Message.t) = absent
 
 type key_kind = Password_key | Data_key | Certificate_key
 type purpose = Generic | Keyring | Web | Network | Volume
