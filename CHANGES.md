@@ -1,5 +1,16 @@
 # Changes
 
+## 0.6.1 (2026-12-16)
+
+A program that draws long shapes no longer ends, and one that moves a picture
+does so smoothly.
+
+- Haiku: drawing a shape of thousands of points, as a coastline is, no longer
+  ends the program.
+- Haiku: a canvas that shows a `Picture` no longer reads the whole of it each
+  time it is drawn again, which made dragging a large one slow.
+- Haiku: it builds on Haiku R1/beta6.
+
 ## 0.6.0 (2026-12-15)
 
 What Haiku alone has and what asks the web are libraries of their own, and a

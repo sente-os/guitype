@@ -1,4 +1,5 @@
 #include "columns.h"
+#include "fingerprint.h"
 #include "picture.h"
 #include "snap.h"
 #include <Alert.h>
@@ -36,6 +37,7 @@
 #include <OS.h>
 #include <Path.h>
 #include <List.h>
+#include <Region.h>
 #include <Roster.h>
 #include <Screen.h>
 #include <ScrollBar.h>
@@ -4865,28 +4867,8 @@ std::shared_ptr<std::string> spare_pixels() {
   return buffers.emplace_back(std::make_shared<std::string>());
 }
 
-uint64 fingerprint(value v, uint64 seed = 14695981039346656037u) {
-  auto mix = [&seed](const void* bytes, size_t length) {
-    for (size_t i = 0; i < length; i++)
-      seed = (seed ^ static_cast<const uint8*>(bytes)[i]) * 1099511628211u;
-  };
-  if (Is_long(v)) {
-    mix(&v, sizeof v);
-    return seed;
-  }
-  tag_t tag = Tag_val(v);
-  mix(&tag, sizeof tag);
-  if (tag == String_tag || tag == Double_tag || tag == Double_array_tag) {
-    mix(String_val(v), Bosize_val(v));
-  } else {
-    for (mlsize_t i = 0; i < Wosize_val(v); i++) seed = fingerprint(Field(v, i), seed);
-  }
-  return seed;
-}
-
 Shape shape_of(value v) {
   Shape shape;
-  shape.print = fingerprint(v);
   switch (Tag_val(v)) {
     case 0:
       shape.kind = Shape::kFill;
@@ -4960,6 +4942,7 @@ Shape shape_of(value v) {
       shape.to = point_of(Field(Field(v, 2), 0));
       shape.to_color = color_of(Field(Field(v, 2), 1));
   }
+  if (shape.kind != Shape::kPixels) shape.print = fingerprint(v);
   return shape;
 }
 
