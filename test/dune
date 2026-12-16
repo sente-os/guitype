@@ -88,6 +88,20 @@
 
 (test
  (package guitype)
+ (name test_fingerprint)
+ (modules test_fingerprint)
+ (libraries guitype alcotest threads.posix)
+ (foreign_stubs
+  (language cxx)
+  (names fingerprint_stubs)
+  (flags
+   (:standard -std=c++17 -Wall))
+  (extra_deps ../src/fingerprint.h))
+ (link_flags
+  (:include link_flags.sexp)))
+
+(test
+ (package guitype)
  (name test_columns)
  (modules test_columns)
  (libraries alcotest qcheck-core qcheck-alcotest)
