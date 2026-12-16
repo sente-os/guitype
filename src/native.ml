@@ -12,29 +12,13 @@ type spacing =
 
 type align = Unaligned | Start | Middle | Finish
 type alert = Info | Idea | Warning | Stop
-type icon_kind = Icon_file | Icon_type | Icon_picture
+type icon_kind = Icon_file | Icon_type | Icon_picture | Icon_none
 type arrow = Back | Forward | Up
 type place = Drag | Menu | Minimize | Resize
 
 type side_line =
   | Side_heading of string
   | Side_entry of icon_kind * string * string
-
-type canvas_key =
-  | Key_left
-  | Key_right
-  | Key_up
-  | Key_down
-  | Key_page_up
-  | Key_page_down
-  | Key_home
-  | Key_end
-  | Key_enter
-  | Key_backspace
-  | Key_delete
-  | Key_escape
-  | Key_typed of int
-  | Key_command of canvas_key
 
 type canvas = {
   keys : bool;
@@ -47,6 +31,7 @@ type canvas = {
 
 type text_size = Body_size | Heading_size | Title_size
 type tone = Text_tone | Muted_tone | Link_tone
+type selection = Usual_selection | Always_selected | Never_selected
 
 type span = {
   from : int;
@@ -66,7 +51,7 @@ type canvas_event =
   | Sized of float * float * float
   | Pressed of float * float * int
   | Moved of float * float
-  | Key of canvas_key
+  | Key of Key.t
   | Focused of bool
   | Scrolled of float * float * float
   | Read of string * float * float * float
@@ -95,13 +80,13 @@ type op =
   | Checkbox_create of id * string
   | Set_checked of id * bool
   | Set_enabled of id * bool
-  | Scroll_create of id * bool * spacing * bool * bool
+  | Scroll_create of id * bool * spacing * bool * bool * bool
   | Item_create of id * bool
   | Pages_create of id
   | Set_page of id * int
   | Progress_create of id
   | Set_value of id * float
-  | Paragraph_create of id
+  | Paragraph_create of id * selection
   | Glue_create of id
   | Grid_create of id * float * spacing
   | Icon_create of id * float
@@ -111,14 +96,14 @@ type op =
   | Toolbar_create of id
   | Tool_button_create of id * arrow
   | Set_toolbar of id * id
-  | Add_shortcut of id * int * bool * bool * id
+  | Add_shortcut of id * Key.shortcut * id
   | Focus of id
-  | List_create of id * bool
+  | List_create of id * bool * id
   | Set_items of id * side_line list
   | Set_selected of id * int
   | Separator_create of id * string
   | Menu_create of id * string
-  | Menu_item_create of id * string * bool
+  | Menu_item_create of id * Key.shortcut option
   | Menu_separator_create of id
   | Add_menu_item of id * id
   | Add_menu of id * id
@@ -133,8 +118,6 @@ type op =
   | Set_margin of id * spacing * spacing * spacing * spacing
   | Palette_create of id * spacing * float
   | Palette_show of id * bool
-  | Query_open of id * string list * string * int
-  | Query_close of id
   | Popover_create of id * spacing
   | Popover_show of id * float * float * float * float
   | Popover_dismiss of id
@@ -162,7 +145,7 @@ type op =
   | Save_panel_show of id * string * string * string
   | Menu_ask of id * string list
   | Window_full_screen of id * bool
-  | Text_area_create of id * bool
+  | Text_area_create of id * bool * id * bool * string * int
   | Set_text_area of id * int * string * int * int
   | Set_spans of id * int * span list
   | Text_command of id * text_command
@@ -174,29 +157,14 @@ type op =
   | Set_media_state of id * media_state
   | Menu_choice_create of id * string
   | Window_front of id
+  | Grid_columns of id * int
+  | Split_create of id * bool * float list
+  | Wrap_create of id * spacing
 
-let raw_name = function
-  | 0x1c -> "Left"
-  | 0x1d -> "Right"
-  | 0x1e -> "Up"
-  | 0x1f -> "Down"
-  | 0x0b -> "Page up"
-  | 0x0c -> "Page down"
-  | 0x01 -> "Home"
-  | 0x04 -> "End"
-  | 0x0a -> "Enter"
-  | 0x1b -> "Escape"
-  | 0x08 -> "Backspace"
-  | 0x7f -> "Delete"
-  | 0x20 -> "Space"
-  | code when code > 0x20 && code < 0x7f ->
-      String.make 1 (Char.uppercase_ascii (Char.chr code))
-  | code -> Printf.sprintf "key %d" code
-
-let shortcut_name raw ~command ~shift =
-  let name = raw_name raw in
-  let name = if shift then "Shift+" ^ name else name in
-  if command then Wording.command name else name
+let shortcut_name : Key.shortcut -> string = function
+  | Escape -> Key.name Escape
+  | Command key -> Wording.command (Key.name key)
+  | Shift_command key -> Wording.command ("Shift+" ^ Key.name key)
 
 let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 
@@ -210,14 +178,16 @@ let describe = function
   | Group_create (id, _, _) -> Some (Printf.sprintf "%d group" id)
   | Checkbox_create (id, label) ->
       Some (Printf.sprintf "%d checkbox %S" id label)
-  | Scroll_create (id, _, _, _, _) -> Some (Printf.sprintf "%d scroll" id)
+  | Scroll_create (id, _, _, _, _, _) -> Some (Printf.sprintf "%d scroll" id)
   | Item_create (id, _) -> Some (Printf.sprintf "%d item" id)
   | Pages_create id -> Some (Printf.sprintf "%d pages" id)
   | Slider_create (id, _, _, _) -> Some (Printf.sprintf "%d slider" id)
   | Progress_create id -> Some (Printf.sprintf "%d progress" id)
-  | Paragraph_create id -> Some (Printf.sprintf "%d paragraph" id)
+  | Paragraph_create (id, _) -> Some (Printf.sprintf "%d paragraph" id)
   | Glue_create id -> Some (Printf.sprintf "%d glue" id)
   | Grid_create (id, _, _) -> Some (Printf.sprintf "%d grid" id)
+  | Grid_columns (id, most) ->
+      Some (Printf.sprintf "%d at most %d columns" id most)
   | Icon_create (id, _) -> Some (Printf.sprintf "%d icon" id)
   | Set_icon (id, _, source) -> Some (Printf.sprintf "%d icon %S" id source)
   | Tabs_create id -> Some (Printf.sprintf "%d tabs" id)
@@ -226,10 +196,9 @@ let describe = function
   | Toolbar_create id -> Some (Printf.sprintf "%d toolbar" id)
   | Tool_button_create (id, arrow) ->
       Some (Printf.sprintf "%d tool button %s" id (arrow_name arrow))
-  | Add_shortcut (_, raw, command, shift, id) ->
-      Some
-        (Printf.sprintf "%d shortcut %s" id (shortcut_name raw ~command ~shift))
-  | List_create (id, _) -> Some (Printf.sprintf "%d list" id)
+  | Add_shortcut (_, shortcut, id) ->
+      Some (Printf.sprintf "%d shortcut %s" id (shortcut_name shortcut))
+  | List_create (id, _, _) -> Some (Printf.sprintf "%d list" id)
   | Set_items (id, items) ->
       Some
         (Printf.sprintf "%d items %s" id
@@ -250,7 +219,7 @@ let describe = function
                  (fun cells -> "[" ^ String.concat " | " cells ^ "]")
                  rows)))
   | Menu_create (id, title) -> Some (Printf.sprintf "%d menu %S" id title)
-  | Menu_item_create (id, _, _) -> Some (Printf.sprintf "%d menu item" id)
+  | Menu_item_create (id, _) -> Some (Printf.sprintf "%d menu item" id)
   | Menu_separator_create id -> Some (Printf.sprintf "%d menu separator" id)
   | Add_settings (_, id) -> Some (Printf.sprintf "%d settings" id)
   | Details_create id -> Some (Printf.sprintf "%d details" id)
@@ -272,9 +241,6 @@ let describe = function
       Some
         (Printf.sprintf "%d palette %s" id
            (if shown then "shown" else "dismissed"))
-  | Query_open (id, _, predicate, _) ->
-      Some (Printf.sprintf "%d query %S" id predicate)
-  | Query_close id -> Some (Printf.sprintf "%d query closed" id)
   | Popover_create (id, _) -> Some (Printf.sprintf "%d popover" id)
   | Popover_show (id, left, top, _, _) ->
       Some (Printf.sprintf "%d popover shown at %g, %g" id left top)
@@ -322,10 +288,13 @@ let describe = function
   | Set_pixels _ ->
       None
   | Add_menu_item _ | Add_menu _ | Add_program_item _ | Dialog_dismiss _ -> None
-  | Text_area_create (id, _) -> Some (Printf.sprintf "%d text area" id)
+  | Text_area_create (id, _, _, _, _, _) ->
+      Some (Printf.sprintf "%d text area" id)
   | Set_text_area (id, _, _, from, upto) ->
       Some (Printf.sprintf "%d text set, %d to %d selected" id from upto)
   | Set_spans _ | Text_command _ | Set_tips _ -> None
+  | Split_create (id, _, _) -> Some (Printf.sprintf "%d split" id)
+  | Wrap_create (id, _) -> Some (Printf.sprintf "%d wrap" id)
   | Window_full_screen _ | Window_front _ | Set_toolbar _ | Focus _
   | Make_default _ | Set_selected _ | Set_margin _ | Set_frame _ ->
       None
@@ -342,6 +311,7 @@ let reopened : id = -1
 let settings_asked : id = -2
 let quit_asked : id = -3
 let tray_clicked : id = -4
+let message_received : id = -5
 
 type pointer =
   | Pressed
@@ -353,6 +323,13 @@ type pointer =
   | Pressed_with_shift
   | Pressed_with_command
   | Dropped
+
+type received = {
+  sender : string;
+  program : string;
+  name : string;
+  fields : Message.t;
+}
 
 type event =
   | Click of id
@@ -367,6 +344,7 @@ type event =
   | Pointer of id * pointer * int * int
   | Edited of id * int * string * int * int
   | Applied
+  | Received of id * received
 
 type about = {
   name : string;

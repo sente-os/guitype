@@ -4,6 +4,18 @@
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
 
+extern "C" value columns_widest(value count, value least, value spacing) {
+  CAMLparam3(count, least, spacing);
+  CAMLreturn(caml_copy_double(
+      columns::widest(Int_val(count), Double_val(least), Double_val(spacing))));
+}
+
+extern "C" value columns_narrowest(value count, value least, value spacing) {
+  CAMLparam3(count, least, spacing);
+  CAMLreturn(caml_copy_double(
+      columns::narrowest(Int_val(count), Double_val(least), Double_val(spacing))));
+}
+
 extern "C" value columns_fit(value room, value least, value spacing) {
   CAMLparam3(room, least, spacing);
   CAMLlocal2(frames, frame);

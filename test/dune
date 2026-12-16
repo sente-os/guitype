@@ -15,11 +15,13 @@
   ../src/setting.mli
   ../src/files.mli
   ../src/notification.mli
+  ../src/sound.mli
   ../src/dialog.mli
   ../src/program.mli
-  ../src/haiku.mli
+  ../haiku/guitype_haiku.mli
+  ../haiku/package_kit.mli
   ../src/locale.mli
-  ../src/download.mli
+  ../web/guitype_web.mli
   ../src/clipboard.mli
   ../src/app.mli))
 
@@ -37,7 +39,16 @@
  (enabled_if
   (= %{system} beos))
  (modules test_haiku)
- (libraries guitype alcotest eio eio_main logs mtime ptime unix))
+ (libraries
+  guitype
+  guitype.haiku
+  alcotest
+  eio
+  eio_main
+  logs
+  mtime
+  ptime
+  unix))
 
 (test
  (package guitype)
@@ -58,6 +69,20 @@
   (flags
    (:standard -std=c++17 -Wall))
   (extra_deps ../src/snap.h))
+ (link_flags
+  (:include link_flags.sexp)))
+
+(test
+ (package guitype)
+ (name test_shrink)
+ (modules test_shrink)
+ (libraries alcotest)
+ (foreign_stubs
+  (language cxx)
+  (names shrink_stubs)
+  (flags
+   (:standard -std=c++17 -Wall))
+  (extra_deps ../src/shrink.h))
  (link_flags
   (:include link_flags.sexp)))
 
@@ -88,7 +113,7 @@
  (name test_protocol)
  (modules test_protocol)
  (libraries alcotest str)
- (deps ../src/native.ml ../src/haiku_stubs.cpp))
+ (deps ../src/native.ml ../src/key.ml ../src/haiku_stubs.cpp))
 
 (test
  (package guitype)
@@ -129,7 +154,13 @@
  (enabled_if
   (<> %{system} beos))
  (modules test_elsewhere)
- (libraries guitype alcotest eio_main ptime))
+ (libraries guitype guitype.haiku alcotest eio_main ptime))
+
+(test
+ (package guitype-web)
+ (name test_web)
+ (modules test_web)
+ (libraries guitype guitype-web alcotest eio eio_main mtime))
 
 (test
  (package guitype)

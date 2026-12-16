@@ -11,7 +11,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BWindow`, floating launcher | `Palette` | done |
 | `BWindow`, under a Deskbar item | `Popover`, `App.on_tray` | done |
 | `BView::MakeFocus` | `View.focus` | done |
-| `BView`, custom drawing | `Canvas`, `Backdrop` | done |
+| `BView`, custom drawing | `Canvas`, `Backdrop`, `Empty` | done |
 | `BShape`, `BPicture`, `BGradient`, `BPolygon` | `Canvas` | partial |
 | `BView`, pixel drawing | `Pixel_canvas` | partial |
 | `BWindow`, skinned | `Skin_window` | partial |
@@ -66,14 +66,14 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 
 | Haiku | guitype | State |
 |---|---|---|
-| `BGroupLayout`, `BGroupView` | `Column`, `Row` | done |
+| `BGroupLayout`, `BGroupView` | `Column`, `Row`, `Wrap` | done |
 | `BSpaceLayoutItem` | `Glue` | done |
 | `BView::SetExplicitSize`, `BView::SetExplicitAlignment` | `Frame` | done |
 | `BGridLayout`, `BGridView` | `Details`, `Details.Item`, `Details.Control` | partial |
 | `BCardLayout`, `BCardView` | `Pages` | done |
 | `BTabView`, `BTab` | `Tabs`, `Tabs.Tab` | done |
 | `BScrollView`, `BScrollBar` | `Scroll` | done |
-| `BSplitView` | | not yet |
+| `BSplitView` | `Split` | partial |
 | `BBox` | | not yet |
 | `BSeparatorView` | `Separator` | done |
 | `BLayoutBuilder` | | not planned |
@@ -85,15 +85,16 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BApplication` | `App.main`, `App.run`, `App.quit`, `App.error_to_string` | done |
 | `B_SILENT_RELAUNCH` | `App.on_reopen` | done |
 | `B_QUIT_REQUESTED`, settings | `App.on_settings`, `App.on_quit` | done |
-| `BDeskbar` | `Haiku.Deskbar.add`, `Haiku.Deskbar.remove`, `Haiku.Deskbar.frame` | partial |
+| `BDeskbar` | `Guitype_haiku.Deskbar.add`, `Guitype_haiku.Deskbar.remove`, `Guitype_haiku.Deskbar.frame` | partial |
 | Settings files | `Setting.flag`, `Setting.text`, `Setting.number`, `Setting.int`, `Setting.value`, `Setting.error_to_string` | partial |
 | `BAboutWindow` | `App.run` (`about`) | done |
 | `BLooper`, `BHandler`, `BMessage` | `App.fork` | done |
-| `BRoster` | `Program.start`, `Program.activate`, `Program.open_url`, `Program.error_to_string` | partial |
+| `BRoster` | `Program.start`, `Program.installed`, `Program.activate`, `Program.open_url`, `Program.error_to_string` | partial |
+| `BMessenger`, messages between programs | `Program.send`, `Program.reply`, `Program.on_message`, `Program.id`, `Program.delivery_to_string` | partial |
 | `BClipboard` | `Clipboard.copy` | partial |
 | Dropped files, `RefsReceived`, `ArgvReceived` | `Window`, `App.on_open` | done |
 | `BNotification` | `Notification.show`, `Notification.error_to_string` | partial |
-| `BKeyStore`, `BKey`, `BPasswordKey` | `Haiku.Keystore.keyrings`, `Haiku.Keystore.keys`, `Haiku.Keystore.add`, `Haiku.Keystore.remove`, `Haiku.Keystore.applications`, `Haiku.Keystore.remove_application`, `Haiku.Keystore.error_to_string` | partial |
+| `BKeyStore`, `BKey`, `BPasswordKey` | `Guitype_haiku.Keystore.keyrings`, `Guitype_haiku.Keystore.keys`, `Guitype_haiku.Keystore.add`, `Guitype_haiku.Keystore.remove`, `Guitype_haiku.Keystore.applications`, `Guitype_haiku.Keystore.remove_application`, `Guitype_haiku.Keystore.error_to_string` | partial |
 | `BMessageRunner` | | not planned |
 
 ## Storage Kit
@@ -101,26 +102,27 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | Haiku | guitype | State |
 |---|---|---|
 | `BFilePanel` | `Dialog.open_files`, `Dialog.choose_folder`, `Dialog.save_file` | done |
-| `BNode` attributes | `Haiku.Attribute.read`, `Haiku.Attribute.write`, `Haiku.Attribute.remove`, `Haiku.Attribute.copy`, `Haiku.error_to_string` | partial |
-| `BMimeType`, `BNodeInfo` | `Haiku.File_type.install`, `Haiku.File_type.claim`, `Haiku.File_type.of_file`, `Haiku.File_type.set` | partial |
-| Thumbnails | `Haiku.Thumbnail.set`, `Haiku.Thumbnail.valid` | done |
-| `fs_create_index` | `Haiku.File_type.install` | done |
-| `BAppFileInfo` | `Haiku.App_file.set_signature`, `Haiku.App_file.is_background` | partial |
-| `BQuery`, live | `Haiku.Query.live`, `Haiku.Query.holds` | partial |
+| `BNode` attributes | `Guitype_haiku.Attribute.read`, `Guitype_haiku.Attribute.write`, `Guitype_haiku.Attribute.remove`, `Guitype_haiku.Attribute.copy`, `Guitype_haiku.error_to_string` | partial |
+| `BMimeType`, `BNodeInfo` | `Guitype_haiku.File_type.install`, `Guitype_haiku.File_type.claim`, `Guitype_haiku.File_type.of_file`, `Guitype_haiku.File_type.set` | partial |
+| Thumbnails | `Guitype_haiku.Thumbnail.set`, `Guitype_haiku.Thumbnail.valid` | done |
+| `fs_create_index` | `Guitype_haiku.File_type.install` | done |
+| `BAppFileInfo` | `Guitype_haiku.App_file.set_signature`, `Guitype_haiku.App_file.is_background` | partial |
+| `BQuery`, live | `Guitype_haiku.Query.live`, `Guitype_haiku.Query.holds` | partial |
 | `watch_node` | | not yet |
 | `BVolumeRoster` | | not yet |
 | `BResources` | | not yet |
 | `BEntry`, `BPath`, `BDirectory`, `BFile` | | not planned |
 | `find_directory` | `Files.folder`, `Files.error_to_string` | partial |
+| `fs_stat_dev` | `Files.free_space` | done |
 | Trash | `Files.trash` | done |
 | Show in Tracker | `Files.reveal` | done |
-| `BMessage` files | `Haiku.Message.read`, `Haiku.Message.write`, `Haiku.Message.find` | partial |
+| `BMessage` files | `Guitype_haiku.Message.read`, `Guitype_haiku.Message.write`, `Guitype_haiku.Message.find` | partial |
 
 ## Translation Kit
 
 | Haiku | guitype | State |
 |---|---|---|
-| `BTranslationUtils`, `BTranslatorRoster` | `Canvas`, `Haiku.Thumbnail.set` | partial |
+| `BTranslationUtils`, `BTranslatorRoster` | `Canvas`, `Guitype_haiku.Thumbnail.set` | partial |
 
 ## Locale Kit
 
@@ -150,13 +152,16 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 
 | Haiku | guitype | State |
 |---|---|---|
-| `BUrl`, HTTP requests | `Download.file`, `Download.error_to_string` | partial |
+| `BUrl`, HTTP requests | `Guitype_web.download`, `Guitype_web.create`, `Guitype_web.client`, `Guitype_web.request`, `Guitype_web.error_to_string` | partial |
 
 ## Package Kit
 
 | Haiku | guitype | State |
 |---|---|---|
-| `BPackageRoster`, `BRepositoryCache`, `BPackageManager` | | not planned |
+| `BPackageRoster`, `BRepositoryCache`, `BPackageInfo` | `Guitype_haiku.Package_kit.repositories`, `Guitype_haiku.Package_kit.installed`, `Guitype_haiku.Package_kit.files`, `Guitype_haiku.Package_kit.local_folder`, `Guitype_haiku.Package_kit.error_to_string` | partial |
+| `BPackageVersion` | `Guitype_haiku.Package_kit.compare_versions` | partial |
+| `BRefreshRepositoryRequest`, `AddRepositoryRequest`, `DropRepositoryRequest` | `Guitype_haiku.Package_kit.refresh`, `Guitype_haiku.Package_kit.add_repository`, `Guitype_haiku.Package_kit.remove_repository` | done |
+| `BPackageManager` | `Guitype_haiku.Package_kit.change` | partial |
 
 ## guitype's own
 
@@ -165,6 +170,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | Labelled fields | `Form`, `Form.Field` | done |
 | Time of day | `Time_field` | done |
 | Clickable card | `Tile`, `Tile.Name`, `Tile.Text` | partial |
+| Round button of a sign, with progress | `Icon_button` | partial |
 | List or grid | `For` | done |
 | Shown on a condition | `Show` | done |
 | View of a value | `Match` | done |

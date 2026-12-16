@@ -1,6 +1,32 @@
 # AGENTS.md
 
-guitype is an OCaml library: desktop programs for Haiku and air/OS.
+guitype is an OCaml library for desktop programs. An app says once, in
+guitype's words, what its windows show and do, and a backend turns that into
+a system's own controls. Haiku's is the first backend; guitype is not a Haiku
+library.
+
+## What is shared, and what is a system's
+
+- A backend knows guitype; guitype knows no backend.
+- Ask of everything shared, the public API, `native.ml`, `ui.ml`,
+  `headless.ml`: would it be said so, and make sense, on a system that is not
+  Haiku? A neutral name over one system's mechanism is still a leak.
+- What any system could do is guitype's: say it in guitype's words, put it in
+  `system.mli` or `toolkit.mli`, and let each backend do it its own way, as
+  `Key.t` and `Program.send` are. Haiku's codes, signatures and messengers
+  stay in its backend.
+- What one system alone has is a library of its own beside guitype, in the
+  same package: Haiku's is `guitype.haiku`, in `haiku/`, and macOS's would be
+  `guitype.macos`, made with its backend and not before. It has no op, event
+  or handler of its own in what is shared: it hears its system through
+  `Extension`, as `Guitype_haiku.Query` does.
+- What every system does alike but not every program needs, at a cost to
+  those that do not, is a package of its own: `guitype-web` carries the web's
+  7 MB of HTTPS, and is in OCaml alone.
+- Where other systems have the same idea, it is guitype's, under a neutral
+  name: a tray item is, Package Kit is not.
+- A leak is fixed, never written down as an exception. `guitype` cannot name
+  `Guitype_haiku`, which is built on it.
 
 ## Commands
 
@@ -8,14 +34,25 @@ guitype is an OCaml library: desktop programs for Haiku and air/OS.
 make setup                  # once
 make test
 make lint
-make release VERSION=0.1.0
+make release VERSION=x.y.z
 ```
+
+Off Haiku, `src/haiku/`, `haiku/system/` and the C++ are not compiled: build and test a change of
+either on Haiku.
 
 ## Layout
 
 ```
-src/       guitype, and its Haiku backend in C++; system.mli and toolkit.mli
-           are what a system provides, from haiku/ or elsewhere/
+src/       guitype, and its Haiku backend in C++
+  system.mli, toolkit.mli   what every system provides
+  haiku/, elsewhere/        the two on Haiku, and stand-ins for tests
+  native.ml                 the ops and events between OCaml and a backend
+haiku/     guitype.haiku: what Haiku alone has, and its C++
+  native.mli, package_kit_native.mli   what it asks of Haiku
+  system/, elsewhere/       the two on Haiku, and stand-ins for tests
+web/       guitype-web: downloads, and Spindle's HTTP client
+  certificates.mli          the authorities trusted, where ca-certs knows none
+  haiku/, elsewhere/        the two on Haiku, and ca-certs' own elsewhere
 ppx/       ppx_guitype
 test/      tests; test_haiku runs on Haiku alone
 examples/  never released
@@ -25,16 +62,31 @@ examples/  never released
 
 - OCaml never runs on a toolkit's thread.
 - A batch of ops is applied whole, every window locked.
-- The C++ reads ops and events by their order in `native.ml`.
+- The C++ reads ops, events and keys by their order in `native.ml` and
+  `key.ml`; `test_protocol` holds it.
+- No type of a private module shows in a public `.mli`, and how a backend does
+  its work, as where it writes, stays in the backend.
 - A component and its `COVERAGE.md` row land together.
+- `Package_kit` changes packages through `BPackageManager`, a private header,
+  as pkgman does: on a thread of its own, the plan answered before anything
+  changes, and each package at its newest version, whatever its repository's
+  priority. Bento and Games share it.
 - guitype takes capabilities, native defaults and fixes. A measurement or a
   design stays in its app.
 - Every default size yields to the app's `Frame`.
 - A window is no larger than its content: `size` is only where it opens,
   and `max_width` and `max_height` the most it grows.
 - Use the system's controls; draw what it lacks with `Canvas`, in OCaml.
-- No comments in an `.ml`; an `.mli` says each value's contract in odoc,
-  and its `@raise`. Prose short.
+- No comments in an `.ml`, a `dune` file or the C++, but a licence's notice;
+  an `.mli` says each value's contract in odoc, and its `@raise`. Prose short.
+- `(lang dune 3.19)`, above Hypha's 3.18: the first to build one
+  `foreign_library` per system, as `src/dune` does. `make lint` refuses less.
+
+## Differences kept
+
+- No package installs a catalogue, `llms.txt`, or pages for agents, and no
+  `.mli` names one: guitype has no documentation site to write them from. The
+  README links to the interfaces, which are its documents. A site ends this.
 
 ## Refused names allowed
 
@@ -45,3 +97,5 @@ examples/  never released
   program's, as its `.mli` says.
 - `src/log.ml`: `Log.setup` sets the log's reporter and level, because it is
   what a program calls to configure its log, as Spindle's `Log.setup` is.
+- `examples/`, `test_components.mlx` and `test_time_field.mlx` open `Guitype`,
+  because its tags name the components.

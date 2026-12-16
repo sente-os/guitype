@@ -1,0 +1,66 @@
+(library
+ (name guitype_haiku)
+ (public_name guitype.haiku)
+ (libraries guitype eio eio.unix ptime unix)
+ (private_modules native package_kit_native)
+ (foreign_archives guitype_haiku_toolkit)
+ (c_library_flags
+  (:include link_flags.sexp)))
+
+(foreign_library
+ (archive_name guitype_haiku_toolkit)
+ (enabled_if
+  (= %{system} beos))
+ (language cxx)
+ (names
+  storage_stubs
+  keystore_stubs
+  package_kit_stubs
+  package_manager_stubs
+  repository_stubs)
+ (include_dirs ../src)
+ (flags
+  (:standard
+   -std=c++17
+   -Wall
+   -I/boot/system/develop/headers/private
+   -I/boot/system/develop/headers/private/shared))
+ (extra_deps
+  lists.h
+  ../src/answer.h
+  ../src/fields.h
+  ../src/picture.h
+  ../src/shrink.h))
+
+(foreign_library
+ (archive_name guitype_haiku_toolkit)
+ (enabled_if
+  (<> %{system} beos))
+ (language c)
+ (names no_haiku))
+
+(copy_files#
+ (enabled_if
+  (= %{system} beos))
+ (files system/*.ml))
+
+(copy_files#
+ (enabled_if
+  (<> %{system} beos))
+ (files elsewhere/*.ml))
+
+(rule
+ (enabled_if
+  (= %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "(-lpackage -lbe -ltranslation -lstdc++)"))))
+
+(rule
+ (enabled_if
+  (<> %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "()"))))

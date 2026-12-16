@@ -1,5 +1,124 @@
 # Changes
 
+## 0.6.0 (2026-12-15)
+
+What Haiku alone has and what asks the web are libraries of their own, and a
+program can speak to another, split its window, and manage packages.
+
+- Breaking: `Guitype.Haiku` is a library of its own, `guitype.haiku`, its
+  module `Guitype_haiku`, so that a program's `dune` file says whether it is
+  Haiku's alone. A program that uses it adds `guitype.haiku` to its
+  `libraries` and writes `Guitype_haiku.Attribute` for `Haiku.Attribute`.
+- Breaking: `Download` is a package of its own, `guitype-web`, its module
+  `Guitype_web`, over Spindle's HTTP client where it was libcurl, so that a
+  program that asks nothing of the web carries no HTTPS. A program that
+  downloads adds `guitype-web` to its `libraries`, makes one `Guitype_web.t`
+  as it starts, with `Guitype_web.create ~sw ~net ~mono_clock ~about`, and
+  writes `Guitype_web.download web ~url path` for `Download.file ~url path`.
+  `~on_progress` is new, and hears the bytes fetched so far, every half
+  second. A `file:` address is no longer read, and a download whose server
+  says nothing for 30 seconds ends, whatever its `~timeout`.
+  A server too busy that says when to ask again is asked again then.
+- `Guitype_web.client`: Spindle's client itself, which trusts the authorities
+  the system does, for answers read into memory, streams and WebSockets, and
+  `Guitype_web.request`: an address as that client takes it.
+- `Guitype_haiku.Package_kit`: the packages Haiku's repositories offer and
+  those installed, and installing, updating and uninstalling them, with the
+  plan answered before anything changes.
+- `Extension`: what a library of one system's own, as `guitype.haiku` is,
+  hears its system through.
+- Haiku: a picture shown smaller than it is, as an icon, a cover or a file's
+  thumbnail, is made of all its pixels, where one shrunk to less than half
+  its size skipped most of them and looked jagged.
+- Haiku: a `Canvas` drawn again shows whole at once, where it was cleared
+  and drawn shape by shape on the screen, which flickered as it moved. One
+  whose shapes only follow those it already shows paints those alone, so a
+  trail may grow to thousands.
+- Haiku: an icon is made at the screen's density, so it is sharp on a screen
+  drawn at 200%, where it was made at half the size and enlarged.
+- A handler given to `App.on_open` and the others is still heard once the
+  owner of the one before it is disposed, which took it away too.
+- Haiku: a window the person cannot resize fits what it shows as that
+  changes, as a value that wraps onto another line or a row shown, not only
+  as it opens.
+- Haiku: settings written at once, as a window's place and a setting are,
+  no longer leave a settings file that is no message, and one left so is
+  begun again rather than failing every setting kept after it.
+- `Program.send`, `Program.reply`, `Program.on_message`: programs send each
+  other messages, each a name and its fields, a `Message.t`; one sent to a
+  program not running starts it, and the one that hears it answers as many
+  times as it has answers. `on_message ~from` hears one program's alone, as a
+  library that asks a server does beside the program's own handler.
+  `Headless.receive` has a program under test hear one. On Haiku a name of
+  four characters is the message's code, so any of its programs can join in.
+- `Message`: fields with a name and a value each, which
+  `Guitype_haiku.Message` reads from a file and writes to one.
+- `Program.installed`: whether a program is on the computer.
+- `Paragraph`'s `selectable`: a paragraph on a backdrop, as a code block's
+  is, can be selected and copied when the program asks.
+- `Files.free_space`: the bytes free on the disk that holds a path, as a
+  program asks before it writes a large file.
+- Haiku: a download that cannot be written says why, as "No space left on
+  device", before the address it came from, which follows it.
+- Haiku: a `Sidebar` made wider or narrower draws its entries again, cut
+  to the new width, leaving none of the old behind.
+- `Label.make ~align`, `Heading.make ~align`, `Title.make ~align`: where
+  the text keeps in the width it is given, as an empty page's words are
+  centred.
+- Haiku: `Pages` take the limits of every page, not of the shown one alone,
+  so their window keeps its size whichever is shown, and the shown page
+  fills it.
+- Haiku: `Glue` takes only the room nothing beside it takes, so a label that
+  may be cut short shows whole where there is room.
+- Haiku: the main window's frame, and each skin window's place, is kept once
+  it has stood still half a second, not only as it closes: a program
+  stopped at shutdown, or killed, keeps them too.
+- Haiku: every window's place, and its size where the person can change it,
+  is kept between runs, not the main window's and a skin window's alone:
+  each under the title it first shows with.
+- `Wrap`: children side by side while they fit, and on as many lines as
+  they need once they do not, each line from the left, as a page's heading
+  and its buttons in a narrow window.
+- Haiku: a `Scroll` with a `Grid` in it is at least as tall as a row of
+  the grid's cards, so its window cannot be made too short to show one.
+- `Empty`: what a page shows when it has nothing to, a bold title and a
+  hint centred in its room, as a search that found nothing, each wrapped
+  within a margin of an em.
+- Haiku: an `Icon.Picture` of a file over a megabyte shows, as a large
+  photograph does, where before it showed nothing.
+- Haiku: a `Text_field` or `Search_field` keeps what is typed in it when
+  the app sends the text back late, as typing over a selection did, when
+  all but the last letter was lost.
+- Haiku: a view that changes size twice while its page is hidden shows at
+  its last size, not its first, as a library of covers after a search that
+  found nothing, which came back one short row.
+- `Split`: children side by side, or one above another, with a line between
+  that the person drags; each takes its weight's share as the split grows.
+- `Text_area.make ~on_submit`: Enter calls it in place of a new line, which
+  Shift+Enter makes, as a chat's question box does. `Headless.submit` presses
+  it in a test.
+- `Sidebar.Text`: an entry with no icon, as a list of chats is.
+- `Paragraph.make ~spans`: a paragraph styled as a `Text_area` is, whose
+  span types are now `Paragraph`'s, the same.
+- `Text_area.make ~border ~placeholder`: a field with no frame, and a faint
+  word while it is empty.
+- `Text_area.make ~lines`: how tall a field is, 4 lines unless given.
+- `Icon_button`: a small round button of a sign the program draws, which
+  shows how far its work is.
+- `Sidebar.make ~on_menu`, `List_view.make ~on_menu`: an entry pressed with
+  the secondary button, for its menu, which `Headless.menu_on` presses in a
+  test.
+- `Scroll.make ~follow`: it keeps its end in view as its content grows,
+  while it was scrolled to the end, as a chat or a log does.
+- Haiku: a sidebar's entry too long for its room ends in an ellipsis.
+- Haiku: a `Text_area` field has no scroll bar: it scrolls to the cursor.
+- `For`'s `Bounded_grid`: a grid of so many columns at most, no wider than
+  they get, a point short of room for one more, and no narrower than one
+  column as wide as each is then; so neither is its window.
+- Haiku: a scrolled view is as wide as its content may be, and no wider.
+- Haiku: a scroll bar above a document window's resize knob meets it with
+  one line, as Tracker's does, at any font size.
+
 ## 0.5.0 (2026-12-14)
 
 guitype says each thing one way, and keeps what only Haiku has apart, so that a

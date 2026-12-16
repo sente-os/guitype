@@ -1,7 +1,6 @@
 type face = Regular | Italic | Fixed
 type clock = System | Twelve_hours | Twenty_four_hours
 type part = Hour | Minute | Half
-type outcome = Fetched | Not_found
 
 type settings = {
   flag : string -> bool -> bool;
@@ -96,11 +95,12 @@ let time clock seconds =
   | Some (_, ((hour, minute, _), _)) ->
       fst (time_parts clock ((hour * 60) + minute))
 
+let free_space (_ : string) = None
+let installed (_ : string) = false
 let activate (_ : string) = false
 let start (_ : string) (_ : string list) = absent
-let begin_download () = 0
-let cancel_download (_ : int) = ()
-let download (_ : int) (_ : string) (_ : string) (_ : int) = absent
+let send _id _name (_ : Message.t) = absent
+let reply _sender _name (_ : Message.t) = absent
 
 type folder = Settings | Cache | Data | System_data | Home
 

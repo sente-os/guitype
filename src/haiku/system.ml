@@ -1,7 +1,6 @@
 type face = Regular | Italic | Fixed
 type clock = System | Twelve_hours | Twenty_four_hours
 type part = Hour | Minute | Half
-type outcome = Fetched | Not_found
 
 type settings = {
   flag : string -> bool -> bool;
@@ -36,16 +35,18 @@ external month : int -> int -> string = "gui_locale_month"
 external first_weekday : unit -> int = "gui_locale_first_weekday"
 external weekday : int -> bool -> string = "gui_locale_weekday"
 external country : unit -> string = "gui_locale_country"
+external free_space : string -> int option = "gui_free_space"
+external installed : string -> bool = "gui_program_installed"
 external activate : string -> bool = "gui_program_activate"
 
 external start : string -> string list -> (unit, string) result
   = "gui_program_start"
 
-external begin_download : unit -> int = "gui_download_begin"
-external cancel_download : int -> unit = "gui_download_cancel"
+external send : string -> string -> Message.t -> (unit, string) result
+  = "gui_message_send"
 
-external download : int -> string -> string -> int -> (outcome, string) result
-  = "gui_download"
+external reply : string -> string -> Message.t -> (unit, string) result
+  = "gui_message_reply"
 
 type folder = Settings | Cache | Data | System_data | Home
 

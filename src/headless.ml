@@ -53,7 +53,7 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1) kind =
     keys;
   }
 
-let group_kinds = [ "column"; "row" ]
+let group_kinds = [ "column"; "row"; "split" ]
 let is_group n = List.exists (String.equal n.kind) group_kinds
 let at index list = if index < 0 then None else List.nth_opt list index
 
@@ -122,8 +122,7 @@ let apply t (op : Native.op) =
   | Window_set_title (id, text) | Set_text (id, text) ->
       on id (fun n -> n.text <- text)
   | Window_show (id, _, _) -> on id (fun n -> n.shown <- true)
-  | Window_destroy id | Remove id | Query_close id | Dialog_dismiss id ->
-      gone id
+  | Window_destroy id | Remove id | Dialog_dismiss id -> gone id
   | Label_create (id, font, _, _, _) ->
       add id
         (node
@@ -159,7 +158,7 @@ let apply t (op : Native.op) =
   | Checkbox_create (id, text) -> add id (node ~text "checkbox")
   | Set_checked (id, checked) -> on id (fun n -> n.checked <- checked)
   | Set_enabled (id, enabled) -> on id (fun n -> n.enabled <- enabled)
-  | Scroll_create (id, _, _, _, _) -> add id (node "scroll")
+  | Scroll_create (id, _, _, _, _, _) -> add id (node "scroll")
   | Item_create (id, _) -> add id (node "tile")
   | Pages_create id -> add id (node "pages")
   | Set_page (id, index) | Set_selected (id, index) ->
@@ -168,9 +167,11 @@ let apply t (op : Native.op) =
   | Progress_create id -> add id (node "progress")
   | Set_value (id, value) ->
       on id (fun n -> n.text <- Printf.sprintf "%g" value)
-  | Paragraph_create id -> add id (node "paragraph")
+  | Paragraph_create (id, _) -> add id (node "paragraph")
   | Glue_create id -> add id (node "glue")
   | Grid_create (id, _, _) -> add id (node "grid")
+  | Grid_columns (id, most) ->
+      on id (fun n -> n.note <- Printf.sprintf "at most %d columns" most)
   | Icon_create (id, _) -> add id (node "icon")
   | Set_icon (id, _, source) -> on id (fun n -> n.text <- source)
   | Tabs_create id -> add id (node "tabs")
@@ -181,20 +182,19 @@ let apply t (op : Native.op) =
   | Tool_button_create (id, arrow) ->
       add id (node ~text:(Native.arrow_name arrow) "button")
   | Set_toolbar (id, bar) -> put id 0 bar
-  | Add_shortcut (_, raw, command, shift, id) ->
-      t.shortcuts <-
-        (Native.shortcut_name raw ~command ~shift, id) :: t.shortcuts
+  | Add_shortcut (_, shortcut, id) ->
+      t.shortcuts <- (Native.shortcut_name shortcut, id) :: t.shortcuts
   | Accept_drops (id, drops) -> on id (fun n -> n.drops <- drops)
-  | Focus _ | Make_default _ | Query_open _ -> ()
+  | Focus _ | Make_default _ -> ()
   | Set_margin (id, left, top, right, bottom) ->
       on id (fun n -> n.margin <- margin left top right bottom)
-  | List_create (id, field) ->
-      add id (node (if field then "list" else "sidebar"))
+  | List_create (id, field, menu) ->
+      add id (node ~keys:menu (if field then "list" else "sidebar"))
   | Set_items (id, items) ->
       on id (fun n -> n.lines <- List.map side_line items)
   | Separator_create (id, text) -> add id (node ~text "separator")
   | Menu_create (id, text) -> add id (node ~text "menu")
-  | Menu_item_create (id, _, _) -> add id (node "item")
+  | Menu_item_create (id, _) -> add id (node "item")
   | Menu_separator_create id -> add id (node "separator")
   | Menu_choice_create (id, text) -> add id (node ~text "submenu")
   | Add_menu_item (menu, item) -> append menu item
@@ -280,7 +280,10 @@ let apply t (op : Native.op) =
   | Pixel_canvas_create id -> add id (node "pixels")
   | Set_pixel_canvas (id, width, height, _) ->
       on id (fun n -> n.note <- Printf.sprintf "%d by %d" width height)
-  | Text_area_create (id, _) -> add id (node "text area")
+  | Text_area_create (id, _, submit, _, _, _) ->
+      add id (node ~keys:submit "text area")
+  | Split_create (id, _, _) -> add id (node "split")
+  | Wrap_create (id, _) -> add id (node "wrap")
   | Set_text_area (id, _, text, _, _) -> on id (fun n -> n.text <- text)
   | Set_tips (id, tips) ->
       on id (fun n ->
@@ -473,26 +476,10 @@ let shortcut t name =
   | Some id -> send t (Click id)
   | None -> absent t ("shortcut " ^ name)
 
-let rec native_key : Key.t -> Native.canvas_key = function
-  | Left -> Key_left
-  | Right -> Key_right
-  | Up -> Key_up
-  | Down -> Key_down
-  | Page_up -> Key_page_up
-  | Page_down -> Key_page_down
-  | Home -> Key_home
-  | End -> Key_end
-  | Enter -> Key_enter
-  | Backspace -> Key_backspace
-  | Delete -> Key_delete
-  | Escape -> Key_escape
-  | Char c -> Key_typed (Char.code c)
-  | Command key -> Key_command (native_key key)
-
 let key t key =
   let takes kind (id, n) =
     if String.equal n.kind kind && n.enabled then
-      Some (Native.Canvas (id, Key (native_key key)))
+      Some (Native.Canvas (id, Key key))
     else None
   in
   let takers =
@@ -576,6 +563,13 @@ let edit t ?(label = "") text =
   n.text <- text;
   send t (Change (id, text))
 
+let submit t =
+  send t
+    (find t "a text area that submits" (fun (_, n) ->
+         if String.equal n.kind "text area" && n.keys >= 0 then
+           Some (Native.Click n.keys)
+         else None))
+
 let write t ?from ?upto text =
   let id, n =
     find t "text area" (fun (id, n) ->
@@ -599,6 +593,10 @@ let on_line t line what event =
 
 let select t line =
   on_line t line "select" (fun id _n index -> Some (Native.Select (id, index)))
+
+let menu_on t line =
+  on_line t line "open the menu of" (fun _id n index ->
+      if n.keys >= 0 then Some (Native.Select (n.keys, index)) else None)
 
 let double_press t text =
   send t
@@ -650,13 +648,18 @@ let type_key t c =
     find t "skin window" (fun (_id, n) ->
         if String.equal n.kind "skin window" then Some n.keys else None)
   in
-  send t (Change (id, String.make 1 c))
+  send t (Canvas (id, Key (Char c)))
 
 let choose_files t files =
   send t
     (find t "file panel" (fun (id, n) ->
          if String.equal n.kind "panel" then Some (Native.Chosen (id, files))
          else None))
+
+let receive t ~from ~name fields =
+  send t
+    (Received
+       (Native.message_received, { sender = ""; program = from; name; fields }))
 
 let kept () : System.settings =
   let flags = Hashtbl.create 8 and texts = Hashtbl.create 8 in

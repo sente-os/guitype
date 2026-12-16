@@ -16,6 +16,7 @@ type t = {
   pending : Native.op Queue.t;
   changed : Eio.Condition.t;
   handlers : (Native.id, handler) Hashtbl.t;
+  listeners : (string, Native.received -> unit) Hashtbl.t;
   mutable next_id : Native.id;
   showing : (unit -> unit) Queue.t;
   applied : (unit -> unit) list Queue.t;
@@ -38,6 +39,7 @@ let within ~sw ~apply ~settings f =
       pending = Queue.create ();
       changed = Eio.Condition.create ();
       handlers = Hashtbl.create 64;
+      listeners = Hashtbl.create 4;
       next_id = 0;
       showing = Queue.create ();
       applied = Queue.create ();
@@ -88,9 +90,15 @@ let flush t =
     Queue.clear t.showing;
     t.apply ops)
 
-let handle t id handler =
-  Hashtbl.replace t.handlers id handler;
-  Reactive.on_cleanup (fun () -> Hashtbl.remove t.handlers id)
+let hold table key value =
+  Hashtbl.replace table key value;
+  Reactive.on_cleanup (fun () ->
+      match Hashtbl.find_opt table key with
+      | Some latest when latest == value -> Hashtbl.remove table key
+      | Some _ | None -> ())
+
+let handle t id handler = hold t.handlers id handler
+let listen t ~from f = hold t.listeners from f
 
 let id_of : Native.event -> Native.id = function
   | Applied -> -1
@@ -104,7 +112,8 @@ let id_of : Native.event -> Native.id = function
   | Placed (id, _, _, _, _)
   | Canvas (id, _)
   | Pointer (id, _, _, _)
-  | Edited (id, _, _, _, _) ->
+  | Edited (id, _, _, _, _)
+  | Received (id, _) ->
       id
 
 let dispatch t (event : Native.event) =
@@ -131,6 +140,12 @@ let dispatch t (event : Native.event) =
   | Pointer (_, what, x, y), Some (On_pointer f) -> run (fun () -> f what x y)
   | Edited (_, revision, text, from, upto), Some (On_edited f) ->
       run (fun () -> f revision text from upto)
+  | Received (_, received), _ ->
+      let own = Hashtbl.find_opt t.listeners received.program in
+      let heard =
+        if Option.is_some own then own else Hashtbl.find_opt t.listeners ""
+      in
+      Option.iter (fun f -> run (fun () -> f received)) heard
   | ( ( Click _ | Change _ | Close _ | Toggle _ | Select _ | Answer _ | Chosen _
       | Placed _ | Canvas _ | Pointer _ | Edited _ ),
       ( Some

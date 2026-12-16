@@ -1,0 +1,26 @@
+(library
+ (name guitype_web)
+ (public_name guitype-web)
+ (libraries
+  guitype
+  base64
+  eio
+  eio.unix
+  mtime
+  ptime
+  ptime.clock.os
+  spindle-client
+  spindle-http
+  uri
+  x509)
+ (private_modules certificates))
+
+(copy_files#
+ (enabled_if
+  (= %{system} beos))
+ (files haiku/*.ml))
+
+(copy_files#
+ (enabled_if
+  (<> %{system} beos))
+ (files elsewhere/*.ml))

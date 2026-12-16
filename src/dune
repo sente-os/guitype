@@ -2,15 +2,7 @@
  (name guitype)
  (public_name guitype)
  (libraries eio eio.unix logs mtime ptime unix)
- (private_modules
-  native
-  system
-  haiku_system
-  source
-  time_edit
-  toolkit
-  ui
-  wording)
+ (private_modules native system source time_edit toolkit ui wording)
  (foreign_archives guitype_toolkit)
  (c_library_flags
   (:include link_flags.sexp)))
@@ -20,16 +12,10 @@
  (enabled_if
   (= %{system} beos))
  (language cxx)
- (names
-  haiku_stubs
-  storage_stubs
-  locale_stubs
-  network_stubs
-  keystore_stubs
-  log_stubs)
+ (names haiku_stubs storage_stubs locale_stubs log_stubs)
  (flags
   (:standard -std=c++17 -Wall))
- (extra_deps clock.h columns.h download.h picture.h snap.h))
+ (extra_deps answer.h clock.h columns.h fields.h picture.h shrink.h snap.h))
 
 (foreign_library
  (archive_name guitype_toolkit)
@@ -55,7 +41,7 @@
   (with-stdout-to
    link_flags.sexp
    (echo
-    "(-lcolumnlistview -lpackage -lmedia -lbe -ltracker -ltranslation -lcurl -lstdc++)"))))
+    "(-lcolumnlistview -lpackage -lmedia -lbe -ltracker -ltranslation -lstdc++)"))))
 
 (rule
  (enabled_if

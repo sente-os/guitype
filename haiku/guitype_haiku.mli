@@ -1,6 +1,7 @@
 (** What Haiku alone has: attributes, file types, the Deskbar, thumbnails,
-    message files, live queries and the key store. Elsewhere each fails, or
-    finds nothing. *)
+    message files, live queries, the key store and Package Kit. A program that
+    uses it is Haiku's. Elsewhere it builds, so that it can be tested, and each
+    fails, or finds nothing. *)
 
 type error = [ `Storage of string ]
 
@@ -64,7 +65,7 @@ module File_type : sig
       [app] to open it, the sniffer [rule] that recognises its files, and its
       attributes. An indexed attribute is indexed on the boot volume.
 
-      @raise Invalid_argument outside {!App.run}. *)
+      @raise Invalid_argument outside {!Guitype.App.run}. *)
 
   val claim : string -> app:string -> (unit, [> error ]) result
   (** [claim name ~app] installs the file type [name] if it is missing, and
@@ -99,7 +100,7 @@ module Deskbar : sig
   val remove : string -> (unit, [> error ]) result
   (** Takes the item of that name out of the tray; [Ok] if it is not there. *)
 
-  val frame : unit -> Drawing.rect
+  val frame : unit -> Guitype.Drawing.rect
   (** Where the Deskbar is on the screen. *)
 end
 
@@ -113,10 +114,10 @@ module Thumbnail : sig
   (** Whether the file has a thumbnail made since it last changed. *)
 end
 
-(** A file holding a flattened message, as programs keep their settings. *)
+(** A file holding a {!Guitype.Message}, as programs keep their settings. *)
 module Message : sig
   (** A field's value. [Rect] is left, top, right and bottom. *)
-  type value =
+  type value = Guitype.Message.value =
     | String of string
     | Int32 of int32
     | Int64 of int64
@@ -143,14 +144,14 @@ module Query : sig
   val live :
     volumes:string list ->
     ?limit:int ->
-    string option Reactive.accessor ->
-    string list Reactive.accessor
+    string option Guitype.Reactive.accessor ->
+    string list Guitype.Reactive.accessor
   (** [live ~volumes predicate] is the paths of the files that match the
       predicate on the volumes the paths [volumes] are on, at most [limit], and
       follows them as files come, go and change. It is empty while the predicate
       is [None].
 
-      @raise Invalid_argument outside {!App.run}. *)
+      @raise Invalid_argument outside {!Guitype.App.run}. *)
 
   val holds : attribute:string -> string -> string
   (** [holds ~attribute text] is the predicate that the attribute contains
@@ -201,3 +202,5 @@ module Keystore : sig
   (** [remove_application ~keyring signature] stops the keyring letting the
       program in. *)
 end
+
+module Package_kit = Package_kit

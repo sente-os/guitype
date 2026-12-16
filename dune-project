@@ -1,4 +1,5 @@
 (lang dune 3.19)
+
 (name guitype)
 
 (implicit_transitive_deps false)
@@ -79,6 +80,43 @@
     :with-dev-setup
     (>= 1.6.0)
     (< 2.0.0)))))
+
+(package
+ (name guitype-web)
+ (synopsis "What a guitype program asks of the web")
+ (description
+  "Downloads, and an HTTP client that trusts what the system trusts.")
+ (depends
+  (ocaml
+   (>= 5.5))
+  (guitype
+   (= :version))
+  (eio
+   (>= 1.5))
+  (mtime
+   (>= 2.1.0))
+  (ptime
+   (>= 1.2.0))
+  (spindle-client
+   (and
+    (>= 0.18.1)
+    (< 0.19.0)))
+  (spindle-http
+   (>= 0.18.1))
+  (x509
+   (>= 1.1.1))
+  (uri
+   (>= 4.4.0))
+  (base64
+   (>= 3.5.2))
+  (alcotest
+   (and
+    :with-test
+    (>= 1.9.1)))
+  (eio_main
+   (and
+    :with-test
+    (>= 1.5)))))
 
 (package
  (name ppx_guitype)
