@@ -56,9 +56,21 @@ let a_message_is_heard () =
       Alcotest.(check int) "heard once" 1 (List.length !heard);
       match !heard with
       | [ (from, name, [ ("text", String "hello") ]) ] ->
-          Alcotest.(check string) "from" "application/x-vnd.sente-asker" from;
+          Alcotest.(check (option string))
+            "from" (Some "application/x-vnd.sente-asker") from;
           Alcotest.(check string) "name" "ask!" name
       | _ -> Alcotest.fail "the message changed on its way")
+
+let a_sender_may_have_no_id () =
+  Eio_main.run @@ fun _env ->
+  let heard = ref [] in
+  Headless.run
+    (fun () ->
+      Program.on_message (fun sender ~name:_ _fields ->
+          heard := Program.id sender :: !heard))
+    (fun t ->
+      Headless.receive t ~from:"" ~name:"ask!" [];
+      Alcotest.(check (list (option string))) "none" [ None ] !heard)
 
 let a_message_is_heard_by_its_sender's_handler () =
   Eio_main.run @@ fun _env ->
@@ -159,6 +171,27 @@ let no_package_kit () =
   | Error `Declined -> Alcotest.fail "declined"
   | Ok () -> Alcotest.fail "installed"
 
+let a_change_with_no_descriptor_left () =
+  let rec fill held =
+    match Unix.openfile Filename.null [ O_RDONLY ] 0 with
+    | descriptor -> fill (descriptor :: held)
+    | exception Unix.Unix_error ((EMFILE | ENFILE), _, _) -> held
+  in
+  let held = fill [] in
+  let changed =
+    Fun.protect
+      ~finally:(fun () -> List.iter Unix.close held)
+      (fun () ->
+        Haiku.Package_kit.change Install [ "none" ]
+          ~confirm:(fun _ -> Alcotest.fail "a plan")
+          ~on_progress:(fun _ -> Alcotest.fail "progress"))
+  in
+  match changed with
+  | Error (`Package_kit message) ->
+      Alcotest.(check string) "says why" (Unix.error_message EMFILE) message
+  | Error `Declined -> Alcotest.fail "declined"
+  | Ok () -> Alcotest.fail "installed"
+
 let a_repository's_folder () =
   let check name expected url =
     Alcotest.(check (option string))
@@ -194,11 +227,15 @@ let () =
           Alcotest.test_case "dates" `Quick dates_are_written;
           Alcotest.test_case "what needs Haiku" `Quick what_needs_haiku_fails;
           Alcotest.test_case "a message is heard" `Quick a_message_is_heard;
+          Alcotest.test_case "a sender may have no id" `Quick
+            a_sender_may_have_no_id;
           Alcotest.test_case "a message is heard by its sender's handler" `Quick
             a_message_is_heard_by_its_sender's_handler;
           Alcotest.test_case "the latest handler outlives the one before" `Quick
             the_latest_handler_outlives_the_one_before;
           Alcotest.test_case "no Package Kit" `Quick no_package_kit;
+          Alcotest.test_case "a change with no descriptor left" `Quick
+            a_change_with_no_descriptor_left;
           Alcotest.test_case "a repository's folder" `Quick
             a_repository's_folder;
           Alcotest.test_case "no key store" `Quick no_key_store;

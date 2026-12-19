@@ -27,4 +27,5 @@ val equal : t -> t -> bool
 (** Whether two keys are the same, a letter's case aside. *)
 
 val name : t -> string
-(** How a person names the key, as [Alt+Left] or [Page up]. *)
+(** How a person names the key, as the system writes it: [Alt+Left] or [Page up]
+    on Haiku. *)

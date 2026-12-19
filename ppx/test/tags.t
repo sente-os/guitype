@@ -58,3 +58,32 @@ A tag names a component, a module:
                 ^^^^^^^
   Error: <row> is not a component: a component is a module, so its tag starts with a capital, as <Row>
   [1]
+
+in a module too:
+
+  $ echo 'let row = <Layout.row />' > inner.mlx
+  $ mlx-pp inner.mlx > inner.ast && ./print.exe -impl inner.ast
+  File "inner.mlx", line 1, characters 10-24:
+  1 | let row = <Layout.row />
+                ^^^^^^^^^^^^^^
+  Error: <Layout.row> is not a component: a component is a module, so its tag starts with a capital, as <Layout.Row>
+  [1]
+
+Its children are between its tags:
+
+  $ echo 'let label = <Label children=text />' > children.mlx
+  $ mlx-pp children.mlx > children.ast && ./print.exe -impl children.ast
+  File "children.mlx", line 1, characters 28-32:
+  1 | let label = <Label children=text />
+                                  ^^^^
+  Error: a tag's children are written between its tags
+  [1]
+
+What may be left out is passed on as it is, given or not:
+
+  $ echo 'let label = <Label ?bold ?on_click />' > optional.mlx
+  $ mlx-pp optional.mlx > optional.ast && ./print.exe -impl optional.ast
+  let label =
+    Label.make
+      ?bold:(Stdlib.Option.map (fun v -> Guitype.Reactive.Const v) bold)
+      ?on_click ()

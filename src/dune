@@ -1,8 +1,8 @@
 (library
  (name guitype)
  (public_name guitype)
- (libraries eio eio.unix logs mtime ptime unix)
- (private_modules native system source time_edit toolkit ui wording)
+ (libraries eio eio.unix logs ptime unix)
+ (private_modules native system source time_edit toolkit ui)
  (foreign_archives guitype_toolkit)
  (c_library_flags
   (:include link_flags.sexp)))

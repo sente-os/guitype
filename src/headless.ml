@@ -18,7 +18,9 @@ type node = {
   mutable frame : string;
   mutable margin : string;
   mutable hidden : bool;
+  hears_keys : bool;
   keys : Native.id;
+  asked_in : Native.id;
 }
 
 type t = {
@@ -31,7 +33,8 @@ type t = {
   mutable front : Native.id option;
 }
 
-let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1) kind =
+let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1)
+    ?(hears_keys = true) ?(asked_in = Native.no_window) kind =
   {
     kind;
     text;
@@ -49,8 +52,10 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1) kind =
     frame = "";
     margin = "";
     hidden = false;
+    hears_keys;
     read = [];
     keys;
+    asked_in;
   }
 
 let group_kinds = [ "column"; "row"; "split" ]
@@ -63,7 +68,7 @@ let side_line : Native.side_line -> string = function
 
 let length name least most =
   let ems = Printf.sprintf "%s %s%g" name in
-  if most = Float.infinity then [ name ^ " fill" ]
+  if Float.equal most Float.infinity then [ name ^ " fill" ]
   else
     match (least >= 0., most >= 0.) with
     | false, false -> []
@@ -181,6 +186,7 @@ let apply t (op : Native.op) =
   | Toolbar_create id -> add id (node "toolbar")
   | Tool_button_create (id, arrow) ->
       add id (node ~text:(Native.arrow_name arrow) "button")
+  | Menu_button_create id -> add id (node "menu button")
   | Set_toolbar (id, bar) -> put id 0 bar
   | Add_shortcut (_, shortcut, id) ->
       t.shortcuts <- (Native.shortcut_name shortcut, id) :: t.shortcuts
@@ -220,11 +226,13 @@ let apply t (op : Native.op) =
               pictures
             @ t.unread;
           n.read <- pictures)
-  | Alert_show (id, _, text, lines) -> add id (node ~text ~lines "alert")
-  | Panel_show (id, _, text, _) | Save_panel_show (id, text, _, _) ->
-      add id (node ~text "panel")
+  | Alert_show (id, asked_in, _, text, lines) ->
+      add id (node ~text ~lines ~asked_in "alert")
+  | Panel_show (id, asked_in, _, text, _)
+  | Save_panel_show (id, asked_in, text, _, _) ->
+      add id (node ~text ~asked_in "panel")
   | Menu_ask (id, lines) -> add id (node ~lines "asked menu")
-  | Palette_create (id, _, _) -> add id (node ~shown:false "palette")
+  | Palette_create (id, _, _, _) -> add id (node ~shown:false "palette")
   | Search_field_create (id, _, _, _, _) -> add id (node "query")
   | Palette_show (id, shown) -> on id (fun n -> n.shown <- shown)
   | Popover_create (id, _) -> add id (node ~shown:false "popover")
@@ -232,9 +240,9 @@ let apply t (op : Native.op) =
   | Popover_dismiss id -> on id (fun n -> n.shown <- false)
   | Canvas_scroll _ | Window_full_screen _ -> ()
   | Window_front id -> t.front <- Some id
-  | Canvas_create (id, _) -> add id (node "canvas")
-  | Backdrop_create (id, _) ->
-      add id (node "backdrop");
+  | Canvas_create (id, { keys; _ }) -> add id (node ~hears_keys:keys "canvas")
+  | Backdrop_create (id, { keys; _ }) ->
+      add id (node ~hears_keys:keys "backdrop");
       t.unsized <- (id, 40., 20.) :: t.unsized
   | Set_canvas_size (id, width, height) ->
       on id (fun n -> n.size <- (width, height));
@@ -253,7 +261,7 @@ let apply t (op : Native.op) =
                 match shape with
                 | Text text -> Some text
                 | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _
-                | Gradient _ | Pixels _ ->
+                | Gradient _ | Pixels _ | Tab_row _ ->
                     None)
               shapes;
           n.lines <-
@@ -262,7 +270,7 @@ let apply t (op : Native.op) =
                 match shape with
                 | Image (picture, _, _) -> Some picture.file
                 | Text _ | Fill _ | Stroke _ | Field _ | Button _ | Icon _
-                | Gradient _ | Pixels _ ->
+                | Gradient _ | Pixels _ | Tab_row _ ->
                     None)
               shapes;
           n.text <-
@@ -284,6 +292,11 @@ let apply t (op : Native.op) =
       add id (node ~keys:submit "text area")
   | Split_create (id, _, _) -> add id (node "split")
   | Wrap_create (id, _) -> add id (node "wrap")
+  | Live_create id -> add id (node "live view")
+  | Set_live (id, _, _, width, height) ->
+      on id (fun n -> n.note <- Printf.sprintf "%d by %d" width height)
+  | Clear_live id -> on id (fun n -> n.note <- "")
+  | Set_cursor _ -> ()
   | Set_text_area (id, _, text, _, _) -> on id (fun n -> n.text <- text)
   | Set_tips (id, tips) ->
       on id (fun n ->
@@ -373,6 +386,9 @@ let rec lines_of t ~indent id =
           @ (if n.enabled then [] else [ "disabled" ])
           @ (if Option.equal Int.equal t.front (Some id) then [ "in front" ]
              else [])
+          @ (match Ids.find_opt n.asked_in t.nodes with
+            | Some window -> [ "of \"" ^ window.text ^ "\"" ]
+            | None -> [])
           @ List.filter_map
               (fun said ->
                 if String.equal said "" then None else Some ("[" ^ said ^ "]"))
@@ -429,7 +445,19 @@ let find t what f =
   | Some found -> found
   | None -> absent t what
 
+let rec window_of t id =
+  match Ids.find_opt id t.nodes with
+  | Some n
+    when String.equal n.kind "window" || String.equal n.kind "skin window" ->
+      id
+  | Some _ | None -> (
+      let holds _ n = List.exists (Int.equal id) n.children in
+      match Ids.choose_opt (Ids.filter holds t.nodes) with
+      | Some (holder, _) -> window_of t holder
+      | None -> Native.no_window)
+
 let send t event =
+  Ui.dispatch t.ui (In_window (window_of t (Ui.id_of event)));
   Ui.dispatch t.ui event;
   settle t
 
@@ -478,7 +506,7 @@ let shortcut t name =
 
 let key t key =
   let takes kind (id, n) =
-    if String.equal n.kind kind && n.enabled then
+    if String.equal n.kind kind && n.enabled && n.hears_keys then
       Some (Native.Canvas (id, Key key))
     else None
   in
@@ -697,6 +725,10 @@ let run app f =
         dispose)
   in
   settle t;
-  let result = f t in
-  dispose ();
-  result
+  Fun.protect ~finally:dispose (fun () -> f t)
+
+let live t event =
+  send t
+    (find t "live view" (fun (id, n) ->
+         if String.equal n.kind "live view" then Some (Native.Live (id, event))
+         else None))

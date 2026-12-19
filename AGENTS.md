@@ -37,8 +37,10 @@ make lint
 make release VERSION=x.y.z
 ```
 
-Off Haiku, `src/haiku/`, `haiku/system/` and the C++ are not compiled: build and test a change of
-either on Haiku.
+Off Haiku, `src/haiku/`, `haiku/system/`, `web/haiku/`, `test_haiku` and the
+backends' C++ are not compiled, and so not linted: build and test a change
+of any on Haiku. The headers the tests' own stubs include are compiled
+everywhere.
 
 ## Layout
 
@@ -47,7 +49,8 @@ src/       guitype, and its Haiku backend in C++
   system.mli, toolkit.mli   what every system provides
   haiku/, elsewhere/        the two on Haiku, and stand-ins for tests
   native.ml                 the ops and events between OCaml and a backend
-haiku/     guitype.haiku: what Haiku alone has, and its C++
+haiku/     guitype.haiku: what Haiku alone has, and its C++, but a live
+           query's, which is in src/ as it reports through the backend's events
   native.mli, package_kit_native.mli   what it asks of Haiku
   system/, elsewhere/       the two on Haiku, and stand-ins for tests
 web/       guitype-web: downloads, and Spindle's HTTP client
@@ -72,7 +75,8 @@ examples/  never released
   changes, and each package at its newest version, whatever its repository's
   priority. Bento and Games share it.
 - guitype takes capabilities, native defaults and fixes. A measurement or a
-  design stays in its app.
+  design stays in its app, until several apps share it: it is then one
+  component, as `Search_panel` is, and what is one app's own is an argument.
 - Every default size yields to the app's `Frame`.
 - A window is no larger than its content: `size` is only where it opens,
   and `max_width` and `max_height` the most it grows.
@@ -88,6 +92,11 @@ examples/  never released
   `.mli` names one: guitype has no documentation site to write them from. The
   README links to the interfaces, which are its documents. A site ends this.
 
+- guitype asks for `eio_main`, `mlx` and `ppx_guitype`, which its own code
+  does not name: every program on it runs in Eio's loop and writes its views
+  in tags, so `opam install guitype` gives all the README's first program
+  needs.
+
 ## Refused names allowed
 
 - `src/ui.ml`: `GUI_TRACE` is read, and the trace written to stderr, because
@@ -95,6 +104,10 @@ examples/  never released
   on.
 - `src/app.ml`: `App.main` prints the error and exits, because it is a whole
   program's, as its `.mli` says.
+- `web/haiku/certificates.ml`: the clock is read to tell whether a
+  certificate has run out, because it stands in for ca-certs, which reads
+  it itself on a system it knows; a time given by the program would be an
+  argument Haiku alone used.
 - `src/log.ml`: `Log.setup` sets the log's reporter and level, because it is
   what a program calls to configure its log, as Spindle's `Log.setup` is.
 - `examples/`, `test_components.mlx` and `test_time_field.mlx` open `Guitype`,

@@ -62,6 +62,7 @@ type shape =
   | Icon of icon * rect
   | Gradient of rect * (point * color) * (point * color)
   | Pixels of Picture.t * rect
+  | Tab_row of { frame : rect; tabs : rect list; front : int option }
 
 type 'a t = Shape of shape | Area of rect * 'a
 
@@ -170,6 +171,7 @@ let fitted (picture : picture) frame =
 let icon icon frame = Shape (Icon (icon, frame))
 let gradient frame from to_ = Shape (Gradient (frame, from, to_))
 let pixels picture frame = Shape (Pixels (picture, frame))
+let tab_row ?front frame tabs = Shape (Tab_row { frame; tabs; front })
 let area rect value = Area (rect, value)
 
 let contains { left; top; right; bottom } { x; y } =

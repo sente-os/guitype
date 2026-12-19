@@ -13,7 +13,8 @@ val run : (unit -> unit) -> (t -> 'a) -> 'a
 val screen : t -> string
 (** What is shown, a line a view, indented as they hold each other: each window,
     palette, popover, alert, file panel and asked menu that is open, in the
-    order they were made; the window last brought to the front says so. *)
+    order they were made; the window last brought to the front says so, and an
+    alert or a file panel says [of] which window it was asked. *)
 
 val settle : t -> unit
 (** Lets every fiber run, and applies what changed, until nothing more does.
@@ -35,8 +36,8 @@ val shortcut : t -> string -> unit
     @raise Invalid_argument if no window has one. *)
 
 val key : t -> Key.t -> unit
-(** Types the key into the first enabled canvas, or else the first search field,
-    or else the first enabled backdrop.
+(** Types the key into the first enabled canvas that takes keys, or else the
+    first search field, or else the first enabled backdrop that takes them.
 
     @raise Invalid_argument if there is none. *)
 
@@ -133,3 +134,8 @@ val receive : t -> from:string -> name:string -> Message.t -> unit
 (** Has the program hear a message from the program whose id is [from], as
     {!Program.on_message} does. Nothing answers it: {!Program.reply} is
     [`Undelivered] here. *)
+
+val live : t -> Live.event -> unit
+(** Has the live view hear the event.
+
+    @raise Invalid_argument if there is none. *)

@@ -12,5 +12,11 @@ let authenticator () =
   | text ->
       Some
         (X509.Authenticator.chain_of_trust
-           ~time:(fun () -> Some (Ptime_clock.now ()))
+           ~time:(fun () ->
+             Some
+               ((Ptime_clock.now
+                [@litany.allow
+                  "restricted-dependency: it stands in for ca-certs, which \
+                   reads the clock itself where it knows the system"])
+                  ()))
            (trusted text))

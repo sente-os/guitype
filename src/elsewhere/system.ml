@@ -122,3 +122,5 @@ let play_sound _name = Ok ()
 let open_url _url = absent
 let log (_ : Logs.level) (_ : string) = ()
 let start_log () = ()
+let command key = "Alt+" ^ key
+let systems = "Haiku"

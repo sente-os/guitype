@@ -1,5 +1,69 @@
 # Changes
 
+## 0.7.0 (2026-12-19)
+
+A program can show what another draws, live, and has a browser's tabs, menu
+button and search; a dialog belongs to the window that asked for it.
+
+- Breaking: `Program.id` answers `None` for a sender with no id, where it
+  answered `""`.
+- `Live_view` shows what a program draws in memory it shares, frame by frame,
+  and hears all that the pointer and the keyboard do to it, as `Live.event`;
+  `Headless.live` has it hear one in a test.
+- `Drawing.tab_row` draws a row of tabs as the system does, for a program whose
+  tabs hold more than `Tabs` gives them, such as a button to close each.
+- `Navigator.Menu` is a button holding the program menu, for a window that has no
+  menu bar.
+- `Palette` takes a `radius`, which rounds its corners.
+- `Search_panel` is a search with what it found under it, gone through by the
+  keys, as a launcher has it: in a `Palette`, or over a drawing.
+- A picture a `Canvas` asks for at another height stays at the one it has until
+  it is read: it went, so a drawing that grows with its window flashed as it was
+  resized.
+- `App.on_open` is given the addresses another program asks for, where it heard
+  of files alone.
+- `Guitype_haiku.File_type.opener` and `set_opener` read and change the program
+  that opens a type, as a browser asks to be the one that opens the web.
+- Haiku: a window that is neither the main one nor a `document` has no zoom
+  button, as the Human Interface Guidelines ask of a utility window.
+- `Headless.key` goes past a canvas that takes no keys, as a window does.
+- guitype no longer asks for `mtime` to be installed: only its tests name
+  it. A program that names it declares it itself.
+- Haiku: a window that a press on a `Canvas` opens takes the keys. The
+  pressed window kept them until the pointer let go, so Escape went to it
+  and not to the window just opened.
+- Haiku: Escape held down counts once. It closed a palette or a popover and
+  then, repeated, pressed the Escape of the window under it.
+- Haiku: a `Frame` narrower than its room no longer cuts the text that wraps
+  in it: a `Column`, `Row`, `Wrap`, `Grid` or `Backdrop` is as tall as it is at
+  the frame's width, where it was measured at all the room there was.
+- Haiku: a `Frame` with `align=Center` is in the middle, where one holding
+  text that wraps was moved off to the right.
+- Haiku: a value of `Details` longer than a line is whole where an empty one
+  is hidden above it, which cut it to its first line.
+- An alert and a file panel belong to the window they were asked from: the
+  one whose button, menu or key the handler answers, also after it waited or
+  forked a fiber. On Haiku they open over it, and on air/OS they are its
+  sheets, as those of the system's own programs are; asked from no window,
+  they open from the one last used. `Headless.screen` says which:
+  `alert "Remove it?" of "Main"`.
+- A window `Window.while_` made in one run is no longer brought to the front
+  by `Window.to_front` in the next: a test that ran twice moved a window of
+  the second run that had the first one's number.
+- `Headless.run` disposes the views when its function raises too.
+- Haiku: `Package_kit.change` cancelled after it is confirmed lets the other
+  fibers go on while the transaction ends, where the whole program waited
+  for it. With no file descriptor left it answers an error, where it raised.
+- Haiku: `Keystore.add` keeps a `Certificate` as a certificate, and `keys`
+  reads one: it was kept as `Data`, and a certificate another program had
+  added made `keys` fail.
+- guitype-web: a download that fails names its address without the name,
+  the password and the query that were in it, which a program logs or
+  shows.
+- ppx_guitype: a tag in a module that starts with a small letter is refused
+  with the name to write, `<Layout.Row>` for `<Layout.row>`, where the
+  refusal repeated the tag.
+
 ## 0.6.1 (2026-12-16)
 
 A program that draws long shapes no longer ends, and one that moves a picture

@@ -1,7 +1,6 @@
 # guitype
 
-Desktop programs in OCaml, for [Haiku](https://www.haiku-os.org) and
-[air/OS](https://airos.works).
+**An OCaml GUI library for [Haiku](https://www.haiku-os.org).**
 
 - **Native**: the system's own controls.
 - **Reactive**: only what changed is updated.
@@ -69,5 +68,6 @@ let () =
 ```
 
 See [examples](examples/), [components](src/components.mli),
-[what is Haiku's alone](haiku/guitype_haiku.mli),
-[the web](web/guitype_web.mli) and [coverage](COVERAGE.md).
+[the other interfaces](src/), [what is Haiku's alone](haiku/guitype_haiku.mli),
+[its packages](haiku/package_kit.mli), [the web](web/guitype_web.mli) and
+[coverage](COVERAGE.md).

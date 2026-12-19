@@ -14,7 +14,7 @@ let start ?(arguments = []) path =
     (fun message -> `Launch message)
     (System.start path arguments)
 
-type sender = { address : string; id : string }
+type sender = { address : string; id : string option }
 
 let id sender = sender.id
 
@@ -36,4 +36,9 @@ let reply sender ~name fields =
 let on_message ?(from = "") f =
   Ui.listen (Ui.current ()) ~from
     (fun ({ sender; program; name; fields } : Native.received) ->
-      f { address = sender; id = program } ~name fields)
+      f
+        {
+          address = sender;
+          id = (if String.equal program "" then None else Some program);
+        }
+        ~name fields)

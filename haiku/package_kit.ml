@@ -69,14 +69,21 @@ let follow ready id ~confirm ~on_progress =
   in
   wait ()
 
+let finish id =
+  Eio.Cancel.protect (fun () ->
+      Eio_unix.run_in_systhread (fun () -> N.finish id))
+
 let change ?(offered = []) change names ~confirm ~on_progress =
-  let ready, wake = Unix.pipe ~cloexec:true () in
-  Fun.protect ~finally:(fun () ->
-      Unix.close ready;
-      Unix.close wake)
-  @@ fun () ->
-  match N.start wake change names offered with
-  | Error message -> Error (`Package_kit message)
-  | Ok id ->
-      Fun.protect ~finally:(fun () -> N.finish id) @@ fun () ->
-      follow ready id ~confirm ~on_progress
+  match Unix.pipe ~cloexec:true () with
+  | exception Unix.Unix_error (error, _, _) ->
+      Error (`Package_kit (Unix.error_message error))
+  | ready, wake -> (
+      Fun.protect ~finally:(fun () ->
+          Unix.close ready;
+          Unix.close wake)
+      @@ fun () ->
+      match N.start wake change names offered with
+      | Error message -> Error (`Package_kit message)
+      | Ok id ->
+          Fun.protect ~finally:(fun () -> finish id) @@ fun () ->
+          follow ready id ~confirm ~on_progress)

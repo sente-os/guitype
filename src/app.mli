@@ -14,6 +14,7 @@ type about = {
 type error = [ `Toolkit of [ `Unavailable | `Unsupported ] ]
 
 val error_to_string : error -> string
+(** The error, in a sentence. *)
 
 val main : id:string -> about:about -> (unit -> unit) -> unit
 (** {!run}, for a whole program: on an error it logs it, prints it to stderr and
@@ -38,9 +39,10 @@ val quit : unit -> unit
     @raise Invalid_argument outside {!run}. *)
 
 val on_open : (string list -> unit) -> unit
-(** Calls [f] with the files the program is given to open, on its command line,
-    from the file manager or dropped on its icon. One handler is heard, the
-    latest, until its owner is disposed.
+(** Calls [f] with what the program is given to open, on its command line, from
+    the file manager, dropped on its icon or by another program: files, by their
+    paths, and addresses, as [https://example.org/], as they are. One handler is
+    heard, the latest, until its owner is disposed.
 
     @raise Invalid_argument outside {!run}. *)
 

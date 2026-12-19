@@ -18,12 +18,13 @@ type size = {
 }
 (** A canvas as it is laid out: [width] by [height] pixels, with an em of [em]
     pixels. [read file] is the picture in [file], scaled to [height] pixels high
-    if given, once it is read: until then it is [None], and asking has it read,
-    and the canvas drawn again. [seen ()] is the part of the canvas on the
-    screen, inside what scrolls it. *)
+    if given, once it is read: asking has it read, and the canvas drawn again.
+    Until then it is the one last read at another height, for a drawing that
+    grows with its window to stretch, or [None] if there is none. [seen ()] is
+    the part of the canvas on the screen, inside what scrolls it. *)
 
-(** An icon: of a file, its thumbnail if it has one; of a file type; or a
-    picture or icon file, fitted. *)
+(** An icon: of a file, its thumbnail if it has one; of a file type, named as a
+    MIME type; or a picture or icon file, fitted. *)
 type icon = File of string | Type of string | Picture of string
 
 (** A colour. [Panel] is the colour behind the canvas; the next seven are the
@@ -98,7 +99,7 @@ type ends = Flat | Round
 (** What is drawn, in order. [Field] and [Button] are a text field's and a
     button's frames as the system draws them; a [Button] has a border on its
     [left] and [right] only where told. [Image (picture, part, frame)] draws
-    [part] of the picture into [frame]. *)
+    [part] of the picture into [frame]. [Tab_row] is as {!tab_row} says. *)
 type shape =
   | Fill of color * path
   | Stroke of color * float * ends * path
@@ -109,6 +110,7 @@ type shape =
   | Icon of icon * rect
   | Gradient of rect * (point * color) * (point * color)
   | Pixels of Picture.t * rect
+  | Tab_row of { frame : rect; tabs : rect list; front : int option }
 
 (** A part of a drawing: a shape, or an area that answers with its value when
     pressed. Where areas overlap, the last one listed answers. *)
@@ -169,6 +171,11 @@ val gradient : rect -> point * color -> point * color -> 'a t
 
 val pixels : Picture.t -> rect -> 'a t
 (** The picture, scaled to the frame. *)
+
+val tab_row : ?front:int -> rect -> rect list -> 'a t
+(** A row of tabs' frames as the system draws them, each where told, from the
+    left, the one at [front], counting from 0, in front of the rest. The titles,
+    and anything else on a tab, are drawn over it. *)
 
 val area : rect -> 'a -> 'a t
 (** An area answering with the value. *)

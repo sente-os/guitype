@@ -385,6 +385,23 @@ value gui_type_claim(value name, value app) {
   CAMLreturn(ok_unit());
 }
 
+value gui_type_opener(value name) {
+  CAMLparam1(name);
+  char opener[B_MIME_TYPE_LENGTH];
+  if (BMimeType(String_val(name)).GetPreferredApp(opener) != B_OK) CAMLreturn(Val_none);
+  CAMLreturn(caml_alloc_some(caml_copy_string(opener)));
+}
+
+value gui_type_set_opener(value name, value app) {
+  CAMLparam2(name, app);
+  BMimeType type(String_val(name));
+  status_t status = type.InitCheck();
+  if (status == B_OK && !type.IsInstalled()) status = type.Install();
+  if (status == B_OK) status = type.SetPreferredApp(String_val(app));
+  if (status != B_OK) CAMLreturn(failure(String_val(name), status));
+  CAMLreturn(ok_unit());
+}
+
 value gui_type_of_file(value path) {
   CAMLparam1(path);
   BNode node(String_val(path));

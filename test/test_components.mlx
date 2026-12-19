@@ -4,6 +4,14 @@ module R = Reactive
 let check = Alcotest.(check string)
 let headless app f () = Eio_main.run @@ fun _env -> Headless.run app f
 
+let holds text part =
+  let n = String.length part in
+  let rec from i =
+    i + n <= String.length text
+    && (String.equal (String.sub text i n) part || from (i + 1))
+  in
+  from 0
+
 let a_fork_is_not_its_effect () =
   let a, set_a = R.create_signal 0 in
   let b, set_b = R.create_signal 0 in
@@ -145,6 +153,46 @@ let a_wrap_holds_its_children () =
         (String.trim (Headless.screen t)))
     ()
 
+let a_live_view_shows_and_hears () =
+  let memory_free = ref 0 in
+  let app () =
+    let frame, set_frame = R.create_signal None in
+    let heard, set_heard = R.create_signal "nothing" in
+    let on_event : Live.event -> unit = function
+      | Resized (width, height, _) ->
+          R.set set_frame
+            (Some { Live.memory = 7; stride = width * 4; width; height })
+      | Key_down (Text text, _, _) -> R.set set_heard text
+      | Shown -> incr memory_free
+      | Focused _ | Moved _ | Pressed _ | Released _ | Scrolled _ | Key_down _
+      | Key_up _ | Left ->
+          ()
+    in
+    <Window title="Page" on_close=(fun () -> ())>
+      <Live_view frame=(R.get frame) on_event /> <Label>(R.get heard)</Label>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      let shows size text =
+        check "shown and heard"
+          (Printf.sprintf
+             "window \"Page\"\n  column\n    live view%s\n    label \"%s\"" size
+             text)
+          (String.trim (Headless.screen t))
+      in
+      shows "" "nothing";
+      Headless.live t (Resized (300, 200, 2.));
+      shows " (300 by 200)" "nothing";
+      Headless.live t Shown;
+      Alcotest.(check int) "its memory is given back" 1 !memory_free;
+      let held =
+        { Live.shift = false; control = false; option = false; command = false }
+      in
+      Headless.live t (Key_down (Text "é", false, held));
+      shows " (300 by 200)" "é")
+    ()
+
 let a_tool_is_pressed () =
   let app () =
     let used, set_used = R.create_signal "none" in
@@ -176,7 +224,7 @@ let a_tool_is_pressed () =
       List.iter
         (fun tool ->
           Headless.press t tool;
-          let said = Printf.sprintf "label %S" tool in
+          let said = Printf.sprintf "label \"%s\"" tool in
           Alcotest.(check bool)
             tool true
             (List.exists
@@ -215,7 +263,7 @@ let a_handler_asks () =
         \    button \"Ask…\"\n\
         \    button \"Count\"\n\
         \    label \"Asking 1\"\n\
-         alert \"Remove it?\"\n\
+         alert \"Remove it?\" of \"Ask\"\n\
         \  - Keep\n\
         \  - Remove"
         (Headless.screen t);
@@ -250,12 +298,51 @@ let a_handler_tells () =
         \  column\n\
         \    button \"Save\"\n\
         \    label \"Nothing\"\n\
-         alert \"It could not be saved.\"\n\
+         alert \"It could not be saved.\" of \"Tell\"\n\
         \  - OK"
         (Headless.screen t);
       Headless.press t "OK";
       check "answered"
         "window \"Tell\"\n  column\n    button \"Save\"\n    label \"Told\""
+        (Headless.screen t))
+    ()
+
+let a_dialog_is_its_window's () =
+  let app () =
+    let count, set_count = R.create_signal 0 in
+    <Window title="Main" on_close=(fun () -> ())>
+      <Button on_click=(fun () -> R.update set_count succ)>"Count"</Button>
+      <Label>(Int.to_string (R.get count))</Label>
+    </Window>;
+    <Window title="Settings" on_close=(fun () -> ())>
+      <Button
+        on_click=(fun () ->
+                     Dialog.tell "It could not be saved.";
+                     Dialog.tell "Nor read.")>
+        "Save"
+      </Button>
+    </Window>
+  in
+  let windows count =
+    Printf.sprintf
+      "window \"Main\"\n\
+      \  column\n\
+      \    button \"Count\"\n\
+      \    label \"%d\"\n\
+       window \"Settings\"\n\
+      \  button \"Save\"\n"
+      count
+  in
+  headless app
+    (fun t ->
+      Headless.press t "Save";
+      check "of the window that asked"
+        (windows 0 ^ "alert \"It could not be saved.\" of \"Settings\"\n  - OK")
+        (Headless.screen t);
+      Headless.press t "Count";
+      Headless.press t "OK";
+      check "and the next, whatever was pressed since"
+        (windows 1 ^ "alert \"Nor read.\" of \"Settings\"\n  - OK")
         (Headless.screen t))
     ()
 
@@ -677,6 +764,117 @@ let a_palette_is_searched () =
       check "dismissed" "" (Headless.screen t))
     ()
 
+let find_from ?(numbered = false) ~names ~query ~set_query ~say () =
+  let item name =
+    Search_panel.item ~picture:(Icon (Type "text/plain")) ~name name
+  in
+  let found () =
+    List.filter (String.starts_with ~prefix:(R.get query)) (R.get names)
+  in
+  <Search_panel
+    picture=(Search_panel.Icon (Type "text/plain"))
+    hint="Find"
+    query=(R.get query)
+    on_query=(R.set set_query)
+    content=(Search_panel.Items (List.map item (found ())))
+    same=String.equal
+    note=(if List.is_empty (found ()) then "No results" else "")
+    numbered
+    footer=[ ("Open", Some Key.Enter) ]
+    on_open=(fun name -> say ("opened " ^ name))
+    on_alternate=(fun name -> say ("revealed " ^ name))
+    on_unfold=(fun () -> say "unfolded")
+    on_clear=(fun () -> R.set set_query "")
+  />
+
+let a_search_panel_is_gone_through numbered =
+  let query, set_query = R.create_signal "" in
+  let names, set_names = R.create_signal [ "Alarm"; "Album"; "Save" ] in
+  let said, say = R.create_signal "" in
+  let app () =
+    window (find_from ~numbered ~names ~query ~set_query ~say:(R.set say) ())
+  in
+  let says t expected =
+    Headless.settle t;
+    check expected expected (R.get said)
+  in
+  headless app (fun t ->
+      Headless.key t Enter;
+      says t "opened Alarm";
+      Headless.key t Down;
+      Headless.key t Enter;
+      says t "opened Album";
+      R.set set_names [ "Aardvark"; "Alarm"; "Album"; "Save" ];
+      Headless.key t Enter;
+      says t "opened Album";
+      Headless.edit t "S";
+      Headless.key t Enter;
+      says t "opened Save";
+      Headless.edit t "Al";
+      Headless.key t Enter;
+      says t "opened Alarm";
+      Headless.key t Up;
+      Headless.key t Enter;
+      says t "opened Alarm";
+      Headless.press t "Album";
+      says t "opened Album";
+      if numbered then (
+        Headless.key t (Command (Char '2'));
+        says t "opened Album";
+        Headless.key t (Command Enter);
+        says t "revealed Album";
+        Headless.key t (Command (Char '1'));
+        says t "opened Alarm";
+        Headless.key t (Command (Char '9'));
+        says t "opened Alarm");
+      Headless.edit t "Nothing";
+      Alcotest.(check bool)
+        "a note" true
+        (holds (Headless.screen t) "No results");
+      Headless.key t Enter;
+      R.set say "";
+      Headless.key t Enter;
+      says t "")
+
+let a_search_panel_unfolds () =
+  let query, set_query = R.create_signal "" in
+  let content, set_content =
+    R.create_signal (Search_panel.Items ([] : string Search_panel.item list))
+  in
+  let said, say = R.create_signal "" in
+  let app () =
+    window
+      <Search_panel
+        framed=true
+        picture=(Search_panel.Icon (Type "text/plain"))
+        query=(R.get query)
+        on_query=(R.set set_query)
+        content=(R.get content)
+        same=String.equal
+        on_open=(R.set say)
+        on_unfold=(fun () -> R.set say "unfolded")
+      />
+  in
+  headless app
+    (fun t ->
+      Headless.key t Down;
+      check "asked to" "unfolded" (R.get said);
+      R.set set_content
+        (Items
+           [
+             Search_panel.item ~picture:(Icon (Type "text/plain")) ~name:"One"
+               "1";
+           ]);
+      Headless.settle t;
+      Headless.key t Enter;
+      check "its value" "1" (R.get said);
+      R.set set_content (Body (fun () -> <Label>"A card"</Label>));
+      Headless.settle t;
+      let screen = Headless.screen t in
+      Alcotest.(check bool) "the body" true (holds screen "A card");
+      Alcotest.(check bool) "no item" false (holds screen "One"))
+    ()
+
 let a_choice_gives_its_value () =
   let app () =
     let minutes, set = R.create_signal 15 in
@@ -1026,6 +1224,45 @@ let an_open_window_comes_to_the_front () =
       check "gone" main (Headless.screen t))
     ()
 
+let a_run_fronts_its_own_windows () =
+  let shown, show = R.create_signal true in
+  let asked () =
+    Window.while_ shown (fun () ->
+        <Window title="Asked for" on_close=(fun () -> R.set show false)>
+          <Label>"Here"</Label>
+        </Window>)
+  in
+  let app () =
+    <Window title="Main" on_close=(fun () -> ())>
+      <Button on_click=(fun () -> Window.to_front shown)>"Show"</Button>
+    </Window>;
+    asked ()
+  in
+  Eio_main.run @@ fun _env ->
+  Headless.run asked (fun (_ : Headless.t) -> ());
+  Headless.run app (fun t ->
+      Headless.press t "Show";
+      check "the one asked for"
+        "window \"Main\"\n\
+        \  button \"Show\"\n\
+         window \"Asked for\" in front\n\
+        \  label \"Here\""
+        (Headless.screen t))
+
+exception Stopped
+
+let a_run_that_fails_disposes () =
+  let disposed = ref false in
+  let app () =
+    R.on_cleanup (fun () -> disposed := true);
+    <Window title="Main" on_close=(fun () -> ())><Label>"Here"</Label></Window>
+  in
+  Eio_main.run @@ fun _env ->
+  (match Headless.run app (fun (_ : Headless.t) -> raise Stopped) with
+  | () -> ()
+  | exception Stopped -> ());
+  Alcotest.(check bool) "disposed" true !disposed
+
 let pages_and_tabs_show_one () =
   let app () =
     let page, turn = R.create_signal 0 in
@@ -1230,6 +1467,10 @@ let a_panel_answers () =
       Headless.choose_files t [];
       shows t "none")
     ()
+
+let the_program_menu_moves_into_a_button () =
+  let app () = window <Row><Navigator.Menu /></Row> in
+  headless app (fun t -> shown t [ "row"; "  menu button" ]) ()
 
 let a_navigator_navigates () =
   let app () =
@@ -1538,6 +1779,43 @@ let a_picture_is_read_at_a_whole_pixel () =
         "the nearest whole pixel" (Some 297.) !kept)
     ()
 
+let a_picture_stays_while_read_at_another_height () =
+  let drawn = ref [] in
+  let height, set_height = R.create_signal 100. in
+  let app () =
+    let draw () =
+      let height = R.get height in
+      fun (size : Drawing.size) : unit Drawing.t list ->
+        let kept =
+          Option.map
+            (fun (picture : Drawing.picture) -> picture.kept)
+            (size.read ~height "card.png")
+        in
+        drawn := kept :: !drawn;
+        []
+    in
+    window <Canvas width=4. height=(fun _ -> 2.) draw=(draw ()) />
+  in
+  headless app
+    (fun t ->
+      let shown what expected =
+        Alcotest.(check (list (option (float 0.)))) what expected !drawn
+      in
+      drawn := [];
+      R.set set_height 110.;
+      Headless.settle t;
+      shown "the one it has, then its own" [ Some 110.; Some 100. ];
+      drawn := [];
+      R.set set_height 120.;
+      R.set set_height 130.;
+      Headless.settle t;
+      shown "through every size it passes" [ Some 130.; Some 110.; Some 110. ];
+      drawn := [];
+      R.set set_height 110.;
+      Headless.settle t;
+      shown "and none older than the last" [ Some 110.; Some 130. ])
+    ()
+
 let a_drawing_is_a_picture () =
   headless
     (fun () -> window <Label>"Here"</Label>)
@@ -1692,6 +1970,10 @@ let () =
             a_grid_has_its_most_columns;
           Alcotest.test_case "an open window comes to the front" `Quick
             an_open_window_comes_to_the_front;
+          Alcotest.test_case "a run fronts its own windows" `Quick
+            a_run_fronts_its_own_windows;
+          Alcotest.test_case "a run that fails disposes" `Quick
+            a_run_that_fails_disposes;
           Alcotest.test_case "pages and tabs show one" `Quick
             pages_and_tabs_show_one;
           Alcotest.test_case "a menu acts" `Quick a_menu_acts;
@@ -1699,6 +1981,8 @@ let () =
             a_menu_offers_choices;
           Alcotest.test_case "parts follow" `Quick parts_follow;
           Alcotest.test_case "a panel answers" `Quick a_panel_answers;
+          Alcotest.test_case "the program menu moves into a button" `Quick
+            the_program_menu_moves_into_a_button;
           Alcotest.test_case "a navigator navigates" `Quick
             a_navigator_navigates;
           Alcotest.test_case "a popover is dismissed" `Quick
@@ -1718,6 +2002,8 @@ let () =
             a_canvas_keeps_a_picture;
           Alcotest.test_case "a picture is read at a whole pixel" `Quick
             a_picture_is_read_at_a_whole_pixel;
+          Alcotest.test_case "a picture stays while read at another height"
+            `Quick a_picture_stays_while_read_at_another_height;
           Alcotest.test_case "a drawing is a picture" `Quick
             a_drawing_is_a_picture;
           Alcotest.test_case "a text is edited" `Quick a_text_is_edited;
@@ -1734,12 +2020,20 @@ let () =
             a_split_shares_its_room;
           Alcotest.test_case "a wrap holds its children" `Quick
             a_wrap_holds_its_children;
+          Alcotest.test_case "a live view shows and hears" `Quick
+            a_live_view_shows_and_hears;
           Alcotest.test_case "a tool is pressed" `Quick a_tool_is_pressed;
           Alcotest.test_case "media buttons are pressed" `Quick
             media_buttons_are_pressed;
           Alcotest.test_case "media buttons are the app's" `Quick
             media_buttons_are_the_apps;
           Alcotest.test_case "empty says why" `Quick empty_says_why;
+          Alcotest.test_case "a search panel is gone through" `Quick
+            (a_search_panel_is_gone_through false);
+          Alcotest.test_case "a search panel's rows are numbered" `Quick
+            (a_search_panel_is_gone_through true);
+          Alcotest.test_case "a search panel unfolds" `Quick
+            a_search_panel_unfolds;
           Alcotest.test_case "a canvas is pointed at" `Quick
             a_canvas_is_pointed_at;
           Alcotest.test_case "pixels are of their size" `Quick
@@ -1751,6 +2045,8 @@ let () =
             a_fork_is_not_its_effect;
           Alcotest.test_case "a handler asks" `Quick a_handler_asks;
           Alcotest.test_case "a handler tells" `Quick a_handler_tells;
+          Alcotest.test_case "a dialog is its window's" `Quick
+            a_dialog_is_its_window's;
           Alcotest.test_case "a menu is asked" `Quick a_menu_is_asked;
           Alcotest.test_case "a cancelled dialog goes" `Quick
             a_cancelled_dialog_goes;

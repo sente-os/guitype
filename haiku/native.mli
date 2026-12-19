@@ -46,6 +46,12 @@ val set_rule : string -> string -> (unit, string) result
 val claim_type : string -> string -> (unit, string) result
 (** [claim_type name app] does what {!Guitype_haiku.File_type.claim} says. *)
 
+val type_opener : string -> string option
+(** The signature of the program that opens the file type. *)
+
+val set_type_opener : string -> string -> (unit, string) result
+(** [set_type_opener name app] has the program [app] open the file type. *)
+
 val type_of_file : string -> string option
 (** The file's type, set or guessed. *)
 

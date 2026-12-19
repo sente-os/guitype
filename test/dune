@@ -168,7 +168,7 @@
  (enabled_if
   (<> %{system} beos))
  (modules test_elsewhere)
- (libraries guitype guitype.haiku alcotest eio_main ptime))
+ (libraries guitype guitype.haiku alcotest eio_main ptime unix))
 
 (test
  (package guitype-web)

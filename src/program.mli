@@ -28,8 +28,8 @@ val open_url : string -> (unit, [> error ]) result
 type sender
 (** A program a message came from, to answer. *)
 
-val id : sender -> string
-(** The sender's id, or [""] if it has none. *)
+val id : sender -> string option
+(** The sender's id, if it has one. *)
 
 type delivery = [ `Undelivered of string ]
 (** The message did not reach the program: it could not be started, or it has

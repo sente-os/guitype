@@ -31,6 +31,11 @@ external set_rule : string -> string -> (unit, string) result
 external claim_type : string -> string -> (unit, string) result
   = "gui_type_claim"
 
+external type_opener : string -> string option = "gui_type_opener"
+
+external set_type_opener : string -> string -> (unit, string) result
+  = "gui_type_set_opener"
+
 external type_of_file : string -> string option = "gui_type_of_file"
 external set_type : string -> string -> (unit, string) result = "gui_type_set"
 

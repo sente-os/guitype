@@ -72,6 +72,15 @@ module File_type : sig
       makes the program whose signature is [app] open it, unless one that is
       installed does. *)
 
+  val opener : string -> string option
+  (** The signature of the program that opens files of the type, whether or not
+      it is installed; [None] if none was set. *)
+
+  val set_opener : string -> app:string -> (unit, [> error ]) result
+  (** [set_opener name ~app] makes the program whose signature is [app] open the
+      files of the type [name], whatever opened them before. An address is
+      opened by the type [application/x-vnd.Be.URL.] and its scheme. *)
+
   val of_file : string -> string option
   (** The file's type, as it is set or as the system guesses it; [None] if there
       is no such file, or no guess. *)

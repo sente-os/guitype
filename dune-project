@@ -29,14 +29,16 @@
  (name guitype)
  (synopsis "Desktop programs in OCaml, on the system's own controls")
  (description
-  "Native, reactive programs for Haiku and air/OS.")
+  "Native, reactive programs for Haiku.")
  (depends
   (ocaml
    (>= 5.5))
   (eio
    (>= 1.5))
   (mtime
-   (>= 2.1.0))
+   (and
+    :with-test
+    (>= 2.1.0)))
   (ptime
    (>= 1.2.0))
   (logs
@@ -102,7 +104,9 @@
     (>= 0.18.1)
     (< 0.19.0)))
   (spindle-http
-   (>= 0.18.1))
+   (and
+    (>= 0.18.1)
+    (< 0.19.0)))
   (x509
    (>= 1.1.1))
   (uri
