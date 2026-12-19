@@ -130,6 +130,13 @@ val play_sound : string -> (unit, string) result
 val open_url : string -> (unit, string) result
 (** Opens the URL in the program the person prefers for it. *)
 
+val command : string -> string
+(** The key named so, held with the key the system's shortcuts are held with, as
+    the system writes it: [command "Q"] is [Alt+Q] on Haiku. *)
+
+val systems : string
+(** The systems this backend is for, named for a person. *)
+
 val log : Logs.level -> string -> unit
 (** Writes the line to the system's log, at the level given. *)
 

@@ -131,6 +131,10 @@ let why = function
   | `Unsent (`Connect, _) -> "the server could not be reached"
   | #Spindle_client.error as e -> Spindle_client.error_to_string e
 
+let without_secrets url =
+  let uri = Uri.of_string (escaped url) in
+  Uri.to_string (Uri.with_query (Uri.with_userinfo uri None) [])
+
 let rec tell t ~fetched on_progress =
   Eio.Time.Mono.sleep_span t.mono_clock often;
   on_progress !fetched;
@@ -149,4 +153,6 @@ let download t ?(timeout = Mtime.Span.(30 * s)) ?on_progress ~url path =
     | Some on_progress ->
         Eio.Fiber.first fetch (fun () -> tell t ~fetched on_progress)
   in
-  Result.map_error (fun e -> `Download (why e ^ ", from " ^ url)) ended
+  Result.map_error
+    (fun e -> `Download (why e ^ ", from " ^ without_secrets url))
+    ended

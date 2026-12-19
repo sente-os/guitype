@@ -11,7 +11,7 @@ type error = [ `Toolkit of [ `Unavailable | `Unsupported ] ]
 let error_to_string = function
   | `Toolkit `Unavailable ->
       "the native toolkit could not start: no display server for this program"
-  | `Toolkit `Unsupported -> "guitype programs run only on " ^ Wording.systems
+  | `Toolkit `Unsupported -> "guitype programs run only on " ^ System.systems
 
 let wake_buffer_size = 64
 

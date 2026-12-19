@@ -1,9 +1,10 @@
 module R = Reactive
 
 module View = struct
-  type t = { id : Native.id }
+  type t = { id : Native.id; focused : Native.id }
 
-  let focus (view : t) = Ui.push (Ui.current ()) (Focus view.id)
+  let of_id id = { id; focused = id }
+  let focus (view : t) = Ui.push (Ui.current ()) (Focus view.focused)
 end
 
 type text = string R.accessor list
@@ -33,7 +34,7 @@ let control ui create : View.t =
   let id = Ui.fresh ui in
   Ui.push ui (create id);
   R.on_cleanup (fun () -> Ui.push ui (Remove id));
-  { id }
+  View.of_id id
 
 let bind_text ui (view : View.t) (text : text) =
   let text =
@@ -125,8 +126,8 @@ module Menu = struct
       | Some (Command _ | Shift_command _) | None -> ());
       let id = entry ui (fun id -> Menu_item_create (id, shortcut)) in
       Ui.handle ui id (On_click on_click);
-      bind_text ui { id } children;
-      bind_enabled ui { id } enabled;
+      bind_text ui (View.of_id id) children;
+      bind_enabled ui (View.of_id id) enabled;
       Option.iter
         (fun checked ->
           R.create_effect (fun () ->
@@ -147,7 +148,8 @@ module Menu = struct
       let ui = Ui.current () in
       let id = entry ui (fun id -> Menu_choice_create (id, once title)) in
       let at =
-        list_of ui { id } ~items:choices ~equal:String.equal ~native:fst
+        list_of ui (View.of_id id) ~items:choices ~equal:String.equal
+          ~native:fst
           ~push:(fun texts -> Set_choices (id, texts))
           ~select:(Some (fun (_text, choice) -> R.get chosen choice))
       in
@@ -155,15 +157,12 @@ module Menu = struct
         (On_select
            (fun index ->
              Option.iter (fun (_text, choice) -> on_choose choice) (at index)));
-      bind_enabled ui { id } enabled;
+      bind_enabled ui (View.of_id id) enabled;
       { entry = id }
   end
 end
 
 module Window = struct
-  let making : Native.id list ref option ref = ref None
-  let shown_windows : (bool R.accessor * Native.id list ref) list ref = ref []
-
   let bound ui ~max_width ~max_height (content : View.t) =
     match (max_width, max_height) with
     | None, None -> content
@@ -204,7 +203,7 @@ module Window = struct
     component @@ fun () ->
     let ui = Ui.current () in
     let id = Ui.fresh ui in
-    Option.iter (fun made -> made := id :: !made) !making;
+    Option.iter (fun made -> made := id :: !made) ui.making;
     Ui.push ui
       (Window_create
          (id, native_spacing (once margin), once resizable, once document));
@@ -238,16 +237,20 @@ module Window = struct
     R.on_cleanup (fun () -> Ui.push ui (Window_destroy id))
 
   let while_ shown make =
+    let ui = Ui.current () in
     let made = ref [] in
-    shown_windows := (shown, made) :: !shown_windows;
+    ui.shown_windows <- (shown, made) :: ui.shown_windows;
+    R.on_cleanup (fun () ->
+        ui.shown_windows <-
+          List.filter (fun (_, other) -> other != made) ui.shown_windows);
     let on = R.create_memo (fun () -> R.get shown) in
     R.create_effect (fun () ->
         made := [];
         if R.get on then (
-          let outer = !making in
-          making := Some made;
+          let outer = ui.making in
+          ui.making <- Some made;
           Fun.protect
-            ~finally:(fun () -> making := outer)
+            ~finally:(fun () -> ui.making <- outer)
             (fun () -> R.untrack make)))
 
   let to_front shown =
@@ -256,7 +259,7 @@ module Window = struct
       (fun (other, made) ->
         if other == shown then
           List.iter (fun id -> Ui.push ui (Window_front id)) (List.rev !made))
-      !shown_windows
+      ui.shown_windows
 end
 
 let aligned : Drawing.align option -> Native.alignment = function
@@ -484,6 +487,22 @@ module Pixel_canvas = struct
         in
         keep_pictures ui view kept used;
         Ui.push ui (Set_pixels (view.id, List.map native marks)));
+    view
+end
+
+module Live_view = struct
+  let make ~frame ?(cursor = R.Const Live.Arrow) ~on_event () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let view = control ui (fun id -> Live_create id) in
+    Ui.handle ui view.id (On_live on_event);
+    R.create_effect (fun () ->
+        Ui.push ui
+          (match R.get frame with
+          | Some { Live.memory; stride; width; height } ->
+              Set_live (view.id, memory, stride, width, height)
+          | None -> Clear_live view.id));
+    R.create_effect (fun () -> Ui.push ui (Set_cursor (view.id, R.get cursor)));
     view
 end
 
@@ -781,12 +800,13 @@ module Media_buttons = struct
 end
 
 module Palette = struct
-  let make ?(margin = fixed Window_spacing) ?(top = fixed 0.2) ~shown
-      ~on_dismiss ~children () =
+  let make ?(margin = fixed Window_spacing) ?(top = fixed 0.2)
+      ?(radius = fixed 0.) ~shown ~on_dismiss ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
     let id = Ui.fresh ui in
-    Ui.push ui (Palette_create (id, native_spacing (once margin), once top));
+    Ui.push ui
+      (Palette_create (id, native_spacing (once margin), once top, once radius));
     Ui.handle ui id (On_close on_dismiss);
     let content = one ui children in
     Ui.push ui (Insert (id, 0, content.id));
@@ -844,6 +864,8 @@ module Canvas = struct
   let same_picture (file, kept) (file', kept') =
     String.equal file file' && Float.equal kept kept'
 
+  let picture_key file kept = Int.to_string (Int.of_float kept) ^ ":" ^ file
+
   let paint ui (view : View.t) ?fit ~draw ?visible ?(on_press = fun _ -> ())
       ?on_release ?on_double_press ?on_hover ?on_pointer ?on_key ?on_focus
       ?on_scroll ?on_size ?tip () =
@@ -851,6 +873,7 @@ module Canvas = struct
       R.create_signal ~equals:(Option.equal same_size) None
     in
     let pictures = Hashtbl.create 8 in
+    let last_read = Hashtbl.create 8 in
     let wanted = ref [] in
     let read, set_read = R.create_signal ~equals:Int.equal 0 in
     let same_part (a, b) (c, d) = Float.equal a c && Float.equal b d in
@@ -863,8 +886,14 @@ module Canvas = struct
       let read ?(height = 0.) file =
         let kept = Float.round height in
         ignore (R.get read : int);
-        asked := (file, kept) :: !asked;
-        Hashtbl.find_opt pictures (file, Int.of_float kept)
+        let ask kept =
+          asked := (file, kept) :: !asked;
+          Hashtbl.find_opt pictures (picture_key file kept)
+        in
+        let has kept = Hashtbl.mem pictures (picture_key file kept) in
+        match (ask kept, Hashtbl.find_opt last_read file) with
+        | None, Some last when has last -> ask last
+        | picture, _ -> picture
       in
       let seen () =
         match R.get part with
@@ -957,9 +986,9 @@ module Canvas = struct
          | Pressed_secondary (x, y) -> point Secondary_pressed { x; y }
          | Read (file, kept, width, height) ->
              if List.exists (same_picture (file, kept)) !wanted then (
-               Hashtbl.replace pictures
-                 (file, Int.of_float kept)
+               Hashtbl.replace pictures (picture_key file kept)
                  { Drawing.file; kept; width; height };
+               Hashtbl.replace last_read file kept;
                R.update set_read succ)
          | Seen (top, bottom) -> R.set set_part (Some (top, bottom))
          | Moved (x, y) when Option.is_some !held ->
@@ -1011,7 +1040,7 @@ module Canvas = struct
                        Ids.add picture.id picture used
                    | Shape
                        ( Fill _ | Stroke _ | Text _ | Field _ | Button _
-                       | Image _ | Icon _ | Gradient _ )
+                       | Image _ | Icon _ | Gradient _ | Tab_row _ )
                    | Area _ ->
                        used)
                  Ids.empty drawing);
@@ -1715,6 +1744,547 @@ module Backdrop = struct
     view
 end
 
+module Search_panel = struct
+  type picture =
+    | Icon of Icon.source
+    | Drawn of { draw : 'area. Drawing.rect -> 'area Drawing.t list }
+
+  type 'a item = {
+    picture : picture;
+    name : string;
+    detail : string;
+    note : string;
+    group : string;
+    value : 'a;
+  }
+
+  let item ?(detail = "") ?(note = "") ?(group = "") ~picture ~name value =
+    { picture; name; detail; note; group; value }
+
+  type 'a content = Items of 'a item list | Body of (unit -> View.t)
+  type 'a row = Heading of string | Item of int * 'a item | Note of string
+  type 'a under = Closed | Listed | Holding of (unit -> View.t)
+
+  let rows ~note items =
+    let row group (i, item) =
+      ( item.group,
+        if String.equal item.group "" || String.equal item.group group then
+          [ Item (i, item) ]
+        else [ Heading item.group; Item (i, item) ] )
+    in
+    let (_ : string), rows =
+      List.fold_left_map row "" (List.mapi (fun i item -> (i, item)) items)
+    in
+    List.concat rows @ if String.equal note "" then [] else [ Note note ]
+
+  let grid length = Float.round (length /. 4.) *. 4.
+  let gap em = Float.round (em /. 2.)
+  let line size = Float.ceil (size *. 1.36)
+  let name_size em = em *. 1.1
+  let detail_size em = em *. 0.9
+  let heading_size em = em *. 0.85
+  let picture_size em = Float.round (em *. 7. /. 3.)
+  let detailed_height em = Float.round (em *. 3.4)
+
+  let plain_height em =
+    grid
+      (Float.max (picture_size em) (line (name_size em))
+      +. Float.round (gap em *. 1.5))
+
+  let row_height em = function
+    | Heading _ -> grid (line (heading_size em) +. (gap em *. 2.))
+    | Item (_, { detail = ""; _ }) -> plain_height em
+    | Item _ | Note _ -> detailed_height em
+
+  let side = 5.
+  let list_top = 5.
+  let list_bottom = 7.
+  let outer em = grid (em *. 0.7)
+  let field_height em = detailed_height em +. Float.round (em /. 4.)
+  let field_left = field_height
+  let text_left em = field_left em +. em -. side
+
+  let picture_left em =
+    Float.round ((text_left em +. (gap em /. 2.) -. picture_size em) /. 2.)
+
+  let corner em = em *. 0.55
+  let radius () = corner (Drawing.font_size ())
+  let edge : Drawing.color = Mixed (Panel, Panel_text, 0.38)
+  let muted ~on text : Drawing.color = Mixed (text, on, 0.39)
+
+  let draw_picture picture frame =
+    match picture with
+    | Icon source -> [ Drawing.icon source frame ]
+    | Drawn { draw } -> draw frame
+
+  let draw_return ~em ~right ~middle color =
+    let size = Float.round em in
+    let left = right -. (size *. 1.3) and arm = size /. 3. in
+    let at x y : Drawing.point = { x; y } in
+    ( left,
+      Drawing.stroke color
+        ~width:(Float.max 1. (Float.round (em /. 8.)))
+        [
+          Move_to (at right (middle -. (size /. 2.)));
+          Line_to (at right middle);
+          Line_to (at left middle);
+          Move_to (at (left +. arm) (middle -. arm));
+          Line_to (at left middle);
+          Line_to (at (left +. arm) (middle +. arm));
+        ] )
+
+  let draw_item ~em ~numbered ~cut ~selected
+      ({ left; top; right; bottom } as frame : Drawing.rect) i item =
+    let gap = gap em and center = (top +. bottom) /. 2. in
+    let muted = muted ~on:Panel Document_text in
+    let name = name_size em and small = detail_size em in
+    let picture = picture_size em in
+    let picture_left = left +. picture_left em in
+    let picture_top = Float.round (center -. (picture /. 2.)) in
+    let text_left = left +. text_left em in
+    let written_at y right text =
+      if String.equal text "" then (right, [])
+      else
+        ( right -. Drawing.text_width ~size:small text -. (gap *. 3.),
+          [ Drawing.text ~align:Right muted ~size:small { x = right; y } text ]
+        )
+    in
+    let edge = right -. picture_left +. left in
+    let edge, key =
+      if not numbered then (edge, [])
+      else if selected then
+        let left, arrow =
+          draw_return ~em ~right:edge ~middle:(Float.round center) muted
+        in
+        (left -. (gap *. 3.), [ arrow ])
+      else if i < 9 then
+        written_at center edge
+          (Key.name (Command (Char (Char.chr (Char.code '1' + i)))))
+      else (edge, [])
+    in
+    let has_detail = not (String.equal item.detail "") in
+    let first =
+      center -. ((line name +. if has_detail then line small else 0.) /. 2.)
+    in
+    let capitals = 0.71 in
+    let name_at = first +. (name *. capitals) in
+    let name_edge, note = written_at name_at edge item.note in
+    let within edge = Float.max 0. (edge -. text_left) in
+    let ring : Drawing.rect =
+      let aside = gap /. 2. and above = gap /. 3. in
+      {
+        left = left +. aside;
+        top = top +. above;
+        right = right -. aside;
+        bottom = bottom -. above;
+      }
+    in
+    List.concat
+      [
+        (if selected then
+           [
+             Drawing.stroke Link ~width:(em /. 8.)
+               (Drawing.rounded ~radius:(em *. 0.4) ring);
+           ]
+         else []);
+        draw_picture item.picture
+          {
+            left = picture_left;
+            top = picture_top;
+            right = picture_left +. picture;
+            bottom = picture_top +. picture;
+          };
+        [
+          Drawing.text ~bold:selected ~within:(within name_edge) Document_text
+            ~size:name
+            { x = text_left; y = name_at }
+            item.name;
+        ];
+        (if has_detail then
+           [
+             Drawing.text ~within:(within edge) ~cut muted ~size:small
+               { x = text_left; y = first +. line name +. (small *. capitals) }
+               item.detail;
+           ]
+         else []);
+        note;
+        key;
+        [ Drawing.area frame item.value ];
+      ]
+
+  let draw_rows ~rows ~selected ~numbered ~cut ({ width; em; _ } : Drawing.size)
+      =
+    let draw_row top row =
+      let bottom = top +. row_height em row in
+      ( bottom,
+        match row with
+        | Heading text ->
+            let y = bottom -. (gap em /. 2.) -. (em *. 0.55) in
+            [
+              Drawing.text ~bold:true
+                (Mixed (Document_text, Panel, 0.5))
+                ~size:(heading_size em)
+                { x = picture_left em; y }
+                text;
+            ]
+        | Note text ->
+            [
+              Drawing.text
+                ~within:(Float.max 0. (width -. text_left em -. em))
+                (muted ~on:Panel Document_text)
+                ~size:em
+                { x = text_left em; y = (top +. bottom) /. 2. }
+                text;
+            ]
+        | Item (i, item) ->
+            draw_item ~em ~numbered ~cut
+              ~selected:(Option.equal Int.equal selected (Some i))
+              { left = 0.; top; right = width; bottom }
+              i item )
+    in
+    let (_ : float), drawn = List.fold_left_map draw_row 0. rows in
+    List.concat drawn
+
+  let rows_height em rows =
+    List.fold_left (fun height row -> height +. row_height em row) 0. rows
+
+  let reach ~rows ~selected ({ width; em; _ } : Drawing.size) =
+    let rec find ~heading top = function
+      | [] -> None
+      | row :: rest -> (
+          let bottom = top +. row_height em row in
+          match row with
+          | Item (i, _) when Option.equal Int.equal selected (Some i) ->
+              let top = Option.value heading ~default:top in
+              Some ({ left = 0.; top; right = width; bottom } : Drawing.rect)
+          | Heading _ -> find ~heading:(Some top) bottom rest
+          | Item _ | Note _ -> find ~heading:None bottom rest)
+    in
+    find ~heading:None 0. rows
+
+  let clear_width em = em *. 2.4
+
+  let draw_shape ~picture ~is_open ~clears
+      ({ width; height; em; _ } : Drawing.size) =
+    let at x y : Drawing.point = { x; y } in
+    let left = field_left em +. 1. and step = field_height em +. 1. in
+    let top = 1. and right = width -. 2. and bottom = height -. 2. in
+    let shape =
+      Drawing.polygon ~radius:(corner em)
+        (at left top :: at right top :: at right bottom
+        ::
+        (if is_open then [ at 1. bottom; at 1. step; at left step ]
+         else [ at left bottom ]))
+    in
+    let corner_picture =
+      let size = Float.round (em *. 8. /. 3.) in
+      let heavier_below_and_right = Float.round (em /. 6.) in
+      let first =
+        Float.round
+          (((field_left em -. outer em -. size) /. 2.)
+          +. heavier_below_and_right)
+      in
+      draw_picture picture
+        {
+          left = first;
+          top = first;
+          right = first +. size;
+          bottom = first +. size;
+        }
+    in
+    let clear =
+      let arm = em *. 0.28 in
+      let x = width -. side -. em -. arm and y = field_height em /. 2. in
+      let across dy =
+        Drawing.stroke
+          (Mixed (Document_text, Document, 0.4))
+          ~width:1.6
+          [
+            Move_to (at (x -. arm) (y -. dy)); Line_to (at (x +. arm) (y +. dy));
+          ]
+      in
+      [
+        across arm;
+        across (-.arm);
+        Drawing.area
+          { left = right -. clear_width em; top; right; bottom = step }
+          ();
+      ]
+    in
+    List.concat
+      [
+        corner_picture;
+        [ Drawing.fill Document shape ];
+        (if is_open then
+           [
+             Drawing.stroke Panel ~width:1.
+               [
+                 Move_to (at (left -. corner em) step); Line_to (at right step);
+               ];
+           ]
+         else []);
+        [ Drawing.stroke edge ~width:1. shape ];
+        (if clears then clear else []);
+      ]
+
+  let draw_frame ({ width; height; em; _ } : Drawing.size) =
+    let within inset : Drawing.rect =
+      {
+        left = inset;
+        top = inset;
+        right = width -. inset;
+        bottom = height -. inset;
+      }
+    in
+    let rounded inset = Drawing.rounded ~radius:(corner em) (within inset) in
+    [
+      Drawing.fill Panel (rounded 0.);
+      Drawing.stroke edge ~width:1. (rounded 0.5);
+    ]
+
+  let footer_height em = grid (line em +. (gap em *. 3.)) -. 1.
+
+  let draw_footer said ({ em; width; height; _ } : Drawing.size) =
+    let y = height /. 2. and size = detail_size em in
+    let muted = muted ~on:Panel Panel_text in
+    let words (says, key) =
+      Option.fold key ~none:says ~some:(fun key -> says ^ "  " ^ Key.name key)
+    in
+    match said with
+    | [] -> []
+    | first :: rest ->
+        [
+          Drawing.text ~align:Right muted ~size
+            { x = width -. 2.; y }
+            (words first);
+          Drawing.text muted ~size { x = 1.; y }
+            (String.concat "    " (List.map words rest));
+        ]
+
+  let same_under a b =
+    match (a, b) with
+    | Closed, Closed | Listed, Listed -> true
+    | Holding a, Holding b -> (
+        ((a == b)
+         [@litany.allow
+           "suspicious-physical-equality: a function has no other equality"]))
+    | (Closed | Listed | Holding _), _ -> false
+
+  let make ?(width = fixed 40.) ?(framed = fixed false) ~picture
+      ?(hint = fixed "") ~query ~on_query ~content ~same ?(note = R.Const "")
+      ?(detail_cut = fixed Drawing.End) ?list_height ?(numbered = fixed false)
+      ?(footer = R.Const []) ~on_open ?on_alternate ?(on_unfold = ignore)
+      ?on_clear () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let em = Drawing.font_size () in
+    let points points : spacing R.fixed = Const (Ems (points /. em)) in
+    let numbered = once numbered and cut = once detail_cut in
+    let same = once same in
+    let query = R.create_memo ~equals:String.equal (fun () -> R.get query) in
+    let content = R.create_memo (fun () -> R.get content) in
+    let items =
+      R.create_memo (fun () ->
+          match R.get content with Items items -> items | Body _ -> [])
+    in
+    let rows =
+      R.create_memo (fun () ->
+          match R.get content with
+          | Items items -> rows ~note:(R.get note) items
+          | Body _ -> [])
+    in
+    let under =
+      R.create_memo ~equals:same_under (fun () ->
+          match R.get content with
+          | Body view -> Holding view
+          | Items _ -> if List.is_empty (R.get rows) then Closed else Listed)
+    in
+    let is_open () =
+      match R.get under with Closed -> false | Listed | Holding _ -> true
+    in
+    let chosen, choose = R.create_signal None in
+    let has_items =
+      R.create_memo ~equals:Bool.equal (fun () ->
+          not (List.is_empty (R.get items)))
+    in
+    R.create_effect (fun () ->
+        ignore (R.get query : string);
+        ignore (R.get has_items : bool);
+        R.set choose None);
+    let selected =
+      R.create_memo ~equals:(Option.equal Int.equal) (fun () ->
+          let items = R.get items in
+          let place is = List.find_index (fun item -> is item.value) items in
+          let first = if List.is_empty items then None else Some 0 in
+          match R.get chosen with
+          | None -> first
+          | Some value -> (
+              match place (( == ) value) with
+              | Some i -> Some i
+              | None -> (
+                  match place (same value) with
+                  | Some i -> Some i
+                  | None -> first)))
+    in
+    let value_at i =
+      Option.map (fun item -> item.value) (List.nth_opt (R.get items) i)
+    in
+    let go by =
+      Option.iter
+        (fun i ->
+          let last = List.length (R.get items) - 1 in
+          let i = Int.max 0 (Int.min last (i + by)) in
+          Option.iter (fun value -> R.set choose (Some value)) (value_at i))
+        (R.get selected)
+    in
+    let on_selected f = Option.iter f (Option.bind (R.get selected) value_at) in
+    let on_key : Key.t -> unit = function
+      | Up -> go (-1)
+      | Down -> if R.get has_items then go 1 else on_unfold ()
+      | Enter -> on_selected on_open
+      | Command Enter -> Option.iter on_selected on_alternate
+      | Command (Char ('1' .. '9' as c)) when numbered ->
+          Option.iter on_open (value_at (Char.code c - Char.code '1'))
+      | Left | Right | Page_up | Page_down | Home | End | Escape | Backspace
+      | Delete | Char _ | Command _ ->
+          ()
+    in
+    let field =
+      Search_field.make ~hint ~size:(fixed 1.5) ~border:(fixed false)
+        ~text:query ~on_change:on_query ~on_key
+        ~on_press:(fun () -> if not (R.get has_items) then on_unfold ())
+        ()
+    in
+    let field_row =
+      let inset = em -. gap em in
+      let after = if Option.is_some on_clear then clear_width em else inset in
+      Frame.make
+        ~height:(Const (Frame.Exactly (field_height em /. em)))
+        ~children:
+          [
+            Const
+              (Row.make ~spacing:(fixed No_spacing)
+                 ~margin_left:(points (field_left em +. inset))
+                 ~margin_right:(points after) ~margin_top:(points 3.)
+                 ~margin_bottom:(points 3.) ~children:[ Const field ] ());
+          ]
+        ()
+    in
+    let list () =
+      let keys = numbered || Option.is_some on_alternate in
+      let canvas =
+        Canvas.make ~width:(Const 8.)
+          ~height:
+            (Derived
+               (fun () ->
+                 let rows = R.get rows in
+                 fun ({ em; _ } : Drawing.size) -> rows_height em rows /. em))
+          ~draw:
+            (Derived
+               (fun () ->
+                 draw_rows ~rows:(R.get rows) ~selected:(R.get selected)
+                   ~numbered ~cut))
+          ~visible:
+            (Derived
+               (fun () -> reach ~rows:(R.get rows) ~selected:(R.get selected)))
+          ~on_press:(fun value ->
+            R.set choose (Some value);
+            on_open value)
+          ?on_key:(if keys then Some on_key else None)
+          ()
+      in
+      let scroll =
+        Scroll.make ~fitted:(fixed true) ~children:[ Const canvas ] ()
+      in
+      match list_height with
+      | None -> scroll
+      | Some most ->
+          Frame.make
+            ~height:
+              (Derived
+                 (fun () ->
+                   let whole = rows_height em (R.get rows) /. em in
+                   Frame.Exactly
+                     (Float.max (1. /. em) (Float.min (R.get most) whole))))
+            ~children:[ Const scroll ] ()
+    in
+    let holder = group ui ~vertical:true No_spacing in
+    let hold make =
+      R.untrack (fun () ->
+          let view =
+            Column.make ~spacing:(fixed No_spacing) ~margin_left:(points side)
+              ~margin_right:(points side) ~margin_top:(points list_top)
+              ~margin_bottom:(points list_bottom)
+              ~children:[ Const (make ()) ]
+              ()
+          in
+          Ui.push ui (Insert (holder.id, 0, view.id)))
+    in
+    R.create_effect (fun () ->
+        match R.get under with
+        | Closed -> ()
+        | Listed -> hold list
+        | Holding view -> hold view);
+    let clears () =
+      Option.is_some on_clear && not (String.equal (R.get query) "")
+    in
+    let shape =
+      Backdrop.make
+        ~draw:
+          (Derived
+             (fun () ->
+               draw_shape ~picture:(R.get picture) ~is_open:(is_open ())
+                 ~clears:(clears ())))
+        ?on_press:on_clear
+        ~children:
+          [
+            Const
+              (Column.make ~spacing:(fixed No_spacing)
+                 ~children:[ Const field_row; Const holder ]
+                 ());
+          ]
+        ()
+    in
+    let said () =
+      match R.get under with
+      | Holding _ -> R.get footer
+      | Listed when R.get has_items -> R.get footer
+      | Listed | Closed -> []
+    in
+    let foot =
+      Canvas.make ~width:(Const 8.)
+        ~height:
+          (Derived
+             (fun () ->
+               let height =
+                 if List.is_empty (said ()) then outer else footer_height
+               in
+               fun ({ em; _ } : Drawing.size) -> height em /. em))
+        ~draw:(Derived (fun () -> draw_footer (said ())))
+        ()
+    in
+    let around = points (outer em) in
+    let panel =
+      Column.make ~spacing:(fixed No_spacing) ~margin_left:around
+        ~margin_right:around ~margin_top:around
+        ~children:[ Const shape; Const foot ]
+        ()
+    in
+    let panel =
+      if once framed then
+        Backdrop.make ~draw:(Const draw_frame)
+          ~on_pointer:(fun _ _ -> ())
+          ~children:[ Const panel ] ()
+      else panel
+    in
+    let held =
+      Frame.make
+        ~width:(Const (Frame.Exactly (once width)))
+        ~children:[ Const panel ] ()
+    in
+    { held with focused = field.id }
+end
+
 module Show = struct
   let make ~when_ ~children () =
     component @@ fun () ->
@@ -1758,7 +2328,7 @@ module For = struct
 
   type 'a row = { set : 'a R.setter; view : View.t; dispose : unit -> unit }
 
-  let rec place ui (holder : View.t) rows index order = function
+  let[@tail_mod_cons] rec place ui (holder : View.t) rows index order = function
     | [] -> []
     | key :: keys ->
         let order =
@@ -1930,6 +2500,12 @@ module Navigator = struct
 
   module Up = struct
     let make = arrow Up
+  end
+
+  module Menu = struct
+    let make () =
+      component @@ fun () ->
+      control (Ui.current ()) (fun id -> Menu_button_create id)
   end
 
   module Place = struct

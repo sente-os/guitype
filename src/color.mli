@@ -13,7 +13,10 @@ val of_hex : int -> t
     @raise Invalid_argument if it is outside 0x000000 to 0xffffff. *)
 
 val black : t
+(** Black, [0x000000]. *)
+
 val white : t
+(** White, [0xffffff]. *)
 
 val packed : t -> int
 (** The colour as {!of_hex} takes it: [0xrrggbb]. *)

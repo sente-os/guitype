@@ -54,4 +54,4 @@ let rec name : t -> string = function
   | Delete -> "Delete"
   | Char ' ' -> "Space"
   | Char c -> String.make 1 (Char.uppercase_ascii c)
-  | Command k -> Wording.command (name k)
+  | Command k -> System.command (name k)

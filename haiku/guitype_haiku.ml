@@ -70,6 +70,8 @@ module File_type = struct
     | Some rule -> storage (S.set_rule name rule)
 
   let claim name ~app = storage (S.claim_type name app)
+  let opener = S.type_opener
+  let set_opener name ~app = storage (S.set_type_opener name app)
   let of_file = S.type_of_file
   let set ~type_ path = storage (S.set_type path type_)
 end

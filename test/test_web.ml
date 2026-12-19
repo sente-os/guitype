@@ -138,6 +138,48 @@ let failed ~url path web =
   | Ok _ -> Alcotest.fail "it ended"
   | Error e -> Web.error_to_string e
 
+let a_secret_is_not_told () =
+  with_web @@ fun ~sw ~net ~mono_clock:_ web ->
+  with_folder @@ fun _folder path ->
+  let url =
+    serve ~sw ~net
+      (say "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
+  in
+  let scheme = "http://" in
+  let host =
+    String.sub url (String.length scheme)
+      (String.length url - String.length scheme)
+  in
+  Alcotest.(check string)
+    "the address without them"
+    ("the download failed: the server answered 500, from " ^ url ^ "file")
+    (failed ~url:(scheme ^ "me:s3cret@" ^ host ^ "file?token=abc") path web)
+
+let redirected () =
+  with_web @@ fun ~sw ~net ~mono_clock:_ web ->
+  with_folder @@ fun folder path ->
+  let asked = ref [] in
+  let url =
+    serve ~sw ~net (fun client head ->
+        asked := List.filteri (fun i _ -> i = 0) head @ !asked;
+        say
+          (if List.length !asked < 2 then
+             "HTTP/1.1 302 Found\r\n\
+              Location: /there\r\n\
+              Content-Length: 0\r\n\
+              \r\n"
+           else "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\na")
+          client head)
+  in
+  Alcotest.(check bool)
+    "fetched" true
+    (Result.is_ok (Web.download web ~url path));
+  Alcotest.(check names)
+    "asked where it was sent"
+    [ "GET /there HTTP/1.1"; "GET / HTTP/1.1" ]
+    !asked;
+  Alcotest.(check names) "the file alone" [ "file" ] (files folder)
+
 let busy () =
   with_web @@ fun ~sw ~net ~mono_clock:_ web ->
   with_folder @@ fun _folder path ->
@@ -247,6 +289,8 @@ let () =
                 \r\n\
                 oops");
           Alcotest.test_case "not found" `Quick not_found;
+          Alcotest.test_case "a secret is not told" `Quick a_secret_is_not_told;
+          Alcotest.test_case "redirected" `Quick redirected;
           Alcotest.test_case "busy" `Quick busy;
           Alcotest.test_case "too busy" `Quick too_busy;
           Alcotest.test_case "unwritable" `Quick unwritable;

@@ -1,7 +1,13 @@
 (** Questions put to the person in a window of their own. Each waits for the
     answer, so it is asked from a handler or a fiber of {!App.fork}: from an
     effect, or while a view is made, it raises [Invalid_argument]. Cancelling
-    the fiber takes the question away. *)
+    the fiber takes the question away.
+
+    An alert and a file panel belong to the window the question came from: the
+    one whose button, menu or key the handler answers, whatever fibers it forked
+    and however long it waited since. A system shows them as that window's, a
+    sheet or a window over it. One asked from no window, as when a message from
+    another program is heard, is the window's last used. *)
 
 (** The icon an alert shows: information, an idea, a warning, or a stop. *)
 type kind = Info | Idea | Warning | Stop

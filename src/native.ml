@@ -95,6 +95,7 @@ type op =
   | Add_tab of id * string * id * spacing
   | Toolbar_create of id
   | Tool_button_create of id * arrow
+  | Menu_button_create of id
   | Set_toolbar of id * id
   | Add_shortcut of id * Key.shortcut * id
   | Focus of id
@@ -112,11 +113,11 @@ type op =
   | Details_create of id
   | Details_add of id * id * id
   | Set_pictures of id * (string * float) list
-  | Alert_show of id * alert * string * string list
-  | Panel_show of id * bool * string * string
+  | Alert_show of id * id * alert * string * string list
+  | Panel_show of id * id * bool * string * string
   | Accept_drops of id * id
   | Set_margin of id * spacing * spacing * spacing * spacing
-  | Palette_create of id * spacing * float
+  | Palette_create of id * spacing * float * float
   | Palette_show of id * bool
   | Popover_create of id * spacing
   | Popover_show of id * float * float * float * float
@@ -142,7 +143,7 @@ type op =
   | Drop_picture of id * int
   | Set_pixels of id * mark list
   | Slider_create of id * bool * int * float
-  | Save_panel_show of id * string * string * string
+  | Save_panel_show of id * id * string * string * string
   | Menu_ask of id * string list
   | Window_full_screen of id * bool
   | Text_area_create of id * bool * id * bool * string * int
@@ -160,11 +161,15 @@ type op =
   | Grid_columns of id * int
   | Split_create of id * bool * float list
   | Wrap_create of id * spacing
+  | Live_create of id
+  | Set_live of id * int * int * int * int
+  | Clear_live of id
+  | Set_cursor of id * Live.cursor
 
 let shortcut_name : Key.shortcut -> string = function
   | Escape -> Key.name Escape
-  | Command key -> Wording.command (Key.name key)
-  | Shift_command key -> Wording.command ("Shift+" ^ Key.name key)
+  | Command key -> System.command (Key.name key)
+  | Shift_command key -> System.command ("Shift+" ^ Key.name key)
 
 let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 
@@ -196,6 +201,7 @@ let describe = function
   | Toolbar_create id -> Some (Printf.sprintf "%d toolbar" id)
   | Tool_button_create (id, arrow) ->
       Some (Printf.sprintf "%d tool button %s" id (arrow_name arrow))
+  | Menu_button_create id -> Some (Printf.sprintf "%d menu button" id)
   | Add_shortcut (_, shortcut, id) ->
       Some (Printf.sprintf "%d shortcut %s" id (shortcut_name shortcut))
   | List_create (id, _, _) -> Some (Printf.sprintf "%d list" id)
@@ -226,16 +232,17 @@ let describe = function
   | Details_add _ -> None
   | Set_pictures (id, files) ->
       Some (Printf.sprintf "%d pictures %d" id (List.length files))
-  | Alert_show (id, _, text, buttons) ->
+  | Alert_show (id, _, _, text, buttons) ->
       Some
         (Printf.sprintf "%d alert %S %s" id text (String.concat ", " buttons))
-  | Panel_show (id, _, title, _) -> Some (Printf.sprintf "%d panel %S" id title)
-  | Save_panel_show (id, title, _, _) ->
+  | Panel_show (id, _, _, title, _) ->
+      Some (Printf.sprintf "%d panel %S" id title)
+  | Save_panel_show (id, _, title, _, _) ->
       Some (Printf.sprintf "%d save panel %S" id title)
   | Menu_ask (id, items) ->
       Some (Printf.sprintf "%d menu %s" id (String.concat ", " items))
   | Accept_drops (_, id) -> Some (Printf.sprintf "%d drops" id)
-  | Palette_create (id, _, _) -> Some (Printf.sprintf "%d palette" id)
+  | Palette_create (id, _, _, _) -> Some (Printf.sprintf "%d palette" id)
   | Search_field_create (id, _, _, _, _) -> Some (Printf.sprintf "%d query" id)
   | Palette_show (id, shown) ->
       Some
@@ -267,13 +274,13 @@ let describe = function
       let text : Drawing.shape -> string option = function
         | Text { text; _ } -> Some text
         | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _ | Gradient _
-        | Pixels _ ->
+        | Pixels _ | Tab_row _ ->
             None
       in
       let moves : Drawing.shape -> bool = function
         | Pixels _ -> true
         | Text _ | Fill _ | Stroke _ | Field _ | Button _ | Image _ | Icon _
-        | Gradient _ ->
+        | Gradient _ | Tab_row _ ->
             false
       in
       if List.exists moves shapes then None
@@ -295,6 +302,8 @@ let describe = function
   | Set_spans _ | Text_command _ | Set_tips _ -> None
   | Split_create (id, _, _) -> Some (Printf.sprintf "%d split" id)
   | Wrap_create (id, _) -> Some (Printf.sprintf "%d wrap" id)
+  | Live_create id -> Some (Printf.sprintf "%d live view" id)
+  | Set_live _ | Clear_live _ | Set_cursor _ -> None
   | Window_full_screen _ | Window_front _ | Set_toolbar _ | Focus _
   | Make_default _ | Set_selected _ | Set_margin _ | Set_frame _ ->
       None
@@ -306,6 +315,7 @@ let describe = function
       None
 
 let slider_steps = 1000.
+let no_window : id = -1
 let opened : id = 0
 let reopened : id = -1
 let settings_asked : id = -2
@@ -345,6 +355,8 @@ type event =
   | Edited of id * int * string * int * int
   | Applied
   | Received of id * received
+  | In_window of id
+  | Live of id * Live.event
 
 type about = {
   name : string;

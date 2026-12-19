@@ -64,3 +64,6 @@ let open_url url = start "/bin/open" [ url ]
 
 external log : Logs.level -> string -> unit = "gui_log"
 external start_log : unit -> unit = "gui_log_start"
+
+let command key = "Alt+" ^ key
+let systems = "Haiku"

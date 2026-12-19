@@ -1,11 +1,18 @@
 module App = Guitype.App
+module Backdrop = Guitype.Backdrop
+module Column = Guitype.Column
+module Details = Guitype.Details
+module Drawing = Guitype.Drawing
 module Files = Guitype.Files
+module Frame = Guitype.Frame
 module Haiku = Guitype_haiku
 module Message = Guitype.Message
 module Log = Guitype.Log
+module Paragraph = Guitype.Paragraph
 module Program = Guitype.Program
 module Reactive = Guitype.Reactive
 module Setting = Guitype.Setting
+module Window = Guitype.Window
 
 let with_file f =
   let path = Filename.temp_file "guitype" ".test" in
@@ -529,6 +536,86 @@ let a_query_is_followed () =
             Alcotest.(check bool) "come" true (until ~clock (shows [ file ])));
         Alcotest.(check bool) "gone" true (until ~clock (shows [])))
 
+let long = "long enough a text that it wraps in a narrow frame, twice"
+
+let a_frame_holds_what_wraps () =
+  while_running (fun ~clock ->
+      let narrow = ref None and beside_room = ref None in
+      let within width heard child =
+        Frame.make ~width:(Const (Frame.Exactly width))
+          ~align:(Const Frame.Left) ~valign:(Const Frame.Top)
+          ~children:
+            [
+              Const
+                (Backdrop.make
+                   ~draw:(Const (fun (_ : Drawing.size) -> []))
+                   ~on_size:(fun size -> heard := Some size.height)
+                   ~children:[ Const child ] ());
+            ]
+          ()
+      in
+      let paragraph () = Paragraph.make ~children:[ Const long ] () in
+      Window.make ~title:(Const "Frames") ~on_close:ignore
+        ~children:
+          [
+            Const (within 12. narrow (paragraph ()));
+            Const
+              (within 40. beside_room
+                 (Frame.make ~width:(Const (Frame.Exactly 12.))
+                    ~align:(Const Frame.Right)
+                    ~children:
+                      [
+                        Const
+                          (Column.make ~children:[ Const (paragraph ()) ] ());
+                      ]
+                    ()));
+          ]
+        ();
+      fun () ->
+        Alcotest.(check bool)
+          "both are shown" true
+          (until ~clock (fun () ->
+               Option.is_some !narrow && Option.is_some !beside_room));
+        Alcotest.(check (option (float 1.)))
+          "as tall with room beside it" !narrow !beside_room)
+
+let details_leave_no_row_for_nothing () =
+  while_running (fun ~clock ->
+      let full = ref None and with_empty = ref None in
+      let item name value : _ Reactive.fixed =
+        Const
+          (Details.Item.make ~name:(Const name) ~children:[ Const value ] ())
+      in
+      let within heard items =
+        Reactive.Const
+          (Frame.make ~width:(Const (Frame.Exactly 17.))
+             ~align:(Const Frame.Left) ~valign:(Const Frame.Top)
+             ~children:
+               [
+                 Const
+                   (Backdrop.make
+                      ~draw:(Const (fun (_ : Drawing.size) -> []))
+                      ~on_size:(fun size -> heard := Some size.height)
+                      ~children:[ Const (Details.make ~children:items ()) ]
+                      ());
+               ]
+             ())
+      in
+      let rows () = [ item "Developer" "Sente"; item "Genre" long ] in
+      Window.make ~title:(Const "Details") ~on_close:ignore
+        ~children:
+          [
+            within full (rows ());
+            within with_empty (item "Console" "" :: rows ());
+          ]
+        ();
+      fun () ->
+        Alcotest.(check bool)
+          "both are shown" true
+          (until ~clock (fun () ->
+               Option.is_some !full && Option.is_some !with_empty));
+        Alcotest.(check (option (float 1.))) "as tall" !full !with_empty)
+
 let tests () =
   Alcotest.run "haiku"
     [
@@ -588,6 +675,13 @@ let tests () =
             (a_program_answers "ask!");
           Alcotest.test_case "answered, by a longer name" `Quick
             (a_program_answers "a question");
+        ] );
+      ( "frames",
+        [
+          Alcotest.test_case "as tall as what wraps in it" `Quick
+            a_frame_holds_what_wraps;
+          Alcotest.test_case "a long value under an empty one" `Quick
+            details_leave_no_row_for_nothing;
         ] );
       ( "log",
         [

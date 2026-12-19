@@ -14,11 +14,12 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BView`, custom drawing | `Canvas`, `Backdrop`, `Empty` | done |
 | `BShape`, `BPicture`, `BGradient`, `BPolygon` | `Canvas` | partial |
 | `BView`, pixel drawing | `Pixel_canvas` | partial |
+| `BView`, showing another program's drawing | `Live_view` | partial |
 | `BWindow`, skinned | `Skin_window` | partial |
 | `BScreen` | | not yet |
 | `BAlert` | `Dialog.alert`, `Dialog.tell` | done |
 | `BToolTip` | `Canvas` (`tip`) | partial |
-| `BCursor` | | not yet |
+| `BCursor` | `Live_view` (`cursor`) | partial |
 | `BDragger`, `BShelf` | | not yet |
 | `BPrintJob` | | not yet |
 | `BFont` | `Label`, `Heading`, `Title`, `Tile.Name`, `Navigator.Place` | partial |
@@ -32,6 +33,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BRadioButton` | | not yet |
 | `BTextControl` | `Text_field` | done |
 | `BTextControl`, for searching | `Search_field` | done |
+| `BTextControl`, over what it finds | `Search_panel` | done |
 | `BTextView`, read-only | `Paragraph` | done |
 | `BTextView`, editable | `Text_area` | done |
 | `BStringView` | `Label`, `Heading`, `Title` | done |
@@ -103,7 +105,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 |---|---|---|
 | `BFilePanel` | `Dialog.open_files`, `Dialog.choose_folder`, `Dialog.save_file` | done |
 | `BNode` attributes | `Guitype_haiku.Attribute.read`, `Guitype_haiku.Attribute.write`, `Guitype_haiku.Attribute.remove`, `Guitype_haiku.Attribute.copy`, `Guitype_haiku.error_to_string` | partial |
-| `BMimeType`, `BNodeInfo` | `Guitype_haiku.File_type.install`, `Guitype_haiku.File_type.claim`, `Guitype_haiku.File_type.of_file`, `Guitype_haiku.File_type.set` | partial |
+| `BMimeType`, `BNodeInfo` | `Guitype_haiku.File_type.install`, `Guitype_haiku.File_type.claim`, `Guitype_haiku.File_type.opener`, `Guitype_haiku.File_type.set_opener`, `Guitype_haiku.File_type.of_file`, `Guitype_haiku.File_type.set` | partial |
 | Thumbnails | `Guitype_haiku.Thumbnail.set`, `Guitype_haiku.Thumbnail.valid` | done |
 | `fs_create_index` | `Guitype_haiku.File_type.install` | done |
 | `BAppFileInfo` | `Guitype_haiku.App_file.set_signature`, `Guitype_haiku.App_file.is_background` | partial |
@@ -175,4 +177,5 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | Shown on a condition | `Show` | done |
 | View of a value | `Match` | done |
 | Back, forward and place | `Navigator`, `Navigator.Back`, `Navigator.Forward`, `Navigator.Up`, `Navigator.Place` | done |
+| Program menu in a button | `Navigator.Menu` | done |
 | Toolbar | `Tools` | done |

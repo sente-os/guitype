@@ -24,10 +24,10 @@ let construct ~loc name argument =
     { txt = Ppxlib.Longident.parse ("Guitype.Reactive." ^ name); loc }
     (Some argument)
 
-let const e = construct ~loc:e.Ppxlib.pexp_loc "Const" e
+let const (e : Ppxlib.expression) = construct ~loc:e.pexp_loc "Const" e
 
-let derived e =
-  let loc = e.Ppxlib.pexp_loc in
+let derived (e : Ppxlib.expression) =
+  let loc = e.pexp_loc in
   construct ~loc "Derived" (B.eabstract ~loc [ B.punit ~loc ] e)
 
 let accessor ~original e = if is_fixed original then const e else derived e
@@ -40,6 +40,12 @@ let rec items (e : Ppxlib.expression) =
         Some { pexp_desc = Pexp_tuple [ item; rest ]; _ } ) ->
       Option.map (List.cons item) (items rest)
   | _ -> None
+
+let capitalised name =
+  match List.rev (String.split_on_char '.' name) with
+  | last :: path ->
+      String.concat "." (List.rev (String.capitalize_ascii last :: path))
+  | [] -> name
 
 let make ~loc (tag : Ppxlib.expression) =
   let name =
@@ -54,8 +60,7 @@ let make ~loc (tag : Ppxlib.expression) =
       Ppxlib.Location.raise_errorf ~loc
         "<%s> is not a component: a component is a module, so its tag starts \
          with a capital, as <%s>"
-        name
-        (String.capitalize_ascii name)
+        name (capitalised name)
 
 let rewrite =
   object (self)

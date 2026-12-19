@@ -9,7 +9,7 @@ module View : sig
   type t
 
   val focus : t -> unit
-  (** Gives the view the keyboard.
+  (** Gives the view the keyboard, or the field of one made around a field.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -145,26 +145,30 @@ module Window : sig
       program menu (About, Quit) and [menus]. Every window's place, and its size
       if the person can change it, is kept between runs: another's than the main
       one's under the title it first shows with. [program_menu]'s items go in
-      the program menu, and [on_settings] adds its Settings… item,
-      Command+comma. A [shortcuts] key calls its function. [toolbar] sits under
-      the menu bar, and [on_drop] is given the files dropped on the window. It
-      has a window's margin, is resizable, and fills the screen while
-      [full_screen], unless told otherwise. A [document] window, for what is
-      browsed or edited in it, has a resize knob at its bottom right corner, and
-      a scroll bar that reaches the corner stops short of it. [on_close] is
-      called when the person closes it, or the program is asked to quit; the
-      window stays until it is disposed.
+      the program menu, which {!Navigator.Menu} moves into a button, and
+      [on_settings] adds its Settings… item, Command+comma. A [shortcuts] key
+      calls its function. [toolbar] sits under the menu bar, and [on_drop] is
+      given the files dropped on the window. It has a window's margin, is
+      resizable, and fills the screen while [full_screen], unless told
+      otherwise. A [document] window, for what is browsed or edited in it, has a
+      resize knob at its bottom right corner, and a scroll bar that reaches the
+      corner stops short of it. Only it and the main one have a zoom button.
+      [on_close] is called when the person closes it, or the program is asked to
+      quit; the window stays until it is disposed.
 
       @raise Invalid_argument outside {!App.run}. *)
 
   val while_ : bool Reactive.accessor -> (unit -> unit) -> unit
   (** Calls [make] whenever [shown] turns true, to make windows, and disposes
-      them when it turns false. *)
+      them when it turns false.
+
+      @raise Invalid_argument outside {!App.run}. *)
 
   val to_front : bool Reactive.accessor -> unit
   (** Brings the windows {!while_} made for [shown] to the front and makes them
       active, as a menu item that opens a window does when it is open already:
-      setting [shown] to true again changes nothing.
+      setting [shown] to true again changes nothing. [shown] is the accessor
+      {!while_} was given, itself: another that answers alike brings none.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -307,6 +311,27 @@ module Pixel_canvas : sig
       anywhere, opens the window's menu; [minimize] minimises every skin window;
       and dragging [resize] calls [on_resize] with the size asked for, in
       pixels. [on_drop] is given the files dropped, and where.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
+(** What a program draws elsewhere, shown as it changes, as a web page is from
+    its engine. *)
+module Live_view : sig
+  val make :
+    frame:Live.frame option Reactive.accessor ->
+    ?cursor:Live.cursor Reactive.accessor ->
+    on_event:(Live.event -> unit) ->
+    unit ->
+    View.t
+  (** A view that takes all the room it is given and shows [frame] from its top
+      left, a pixel of it to a pixel of the screen, on the document's colour.
+      Each frame given is shown, the same memory drawn in again too, if the
+      record is a new one; a frame its memory has no room for is not. [on_event]
+      hears all that the pointer and the keyboard do to it, which it takes when
+      it is pressed or given the focus, Tab among the keys. A key with the
+      Command key held is the window's, if one of its shortcuts or menus has it,
+      and else the view's, cut, copy, paste and select all too.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -571,6 +596,7 @@ module Palette : sig
   val make :
     ?margin:spacing Reactive.fixed ->
     ?top:float Reactive.fixed ->
+    ?radius:float Reactive.fixed ->
     shown:bool Reactive.accessor ->
     on_dismiss:(unit -> unit) ->
     children:children ->
@@ -581,6 +607,11 @@ module Palette : sig
       and down arrows, Enter, and Command with Enter or 1 to 9, go to its canvas
       that takes keys. [on_dismiss] is called when it loses the focus, or on
       Escape once its search field is empty; Escape empties it first.
+
+      Its corners are rounded by [radius] points, square unless given. Where the
+      system cannot show through a window, they show what was behind them when
+      it opened, and [on_dismiss] is called when another workspace is shown.
+      Nothing of the children is to be nearer a corner than [radius].
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -945,6 +976,91 @@ module Backdrop : sig
       @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** A search, and under it, in the same outline, what it found, as a launcher
+    has it: for a {!Palette}, or [framed] over a drawing. *)
+module Search_panel : sig
+  (** What stands for an item or the search: an icon, or what [draw] gives in a
+      square frame. *)
+  type picture =
+    | Icon of Icon.source
+    | Drawn of { draw : 'area. Drawing.rect -> 'area Drawing.t list }
+
+  type 'a item
+
+  val item :
+    ?detail:string ->
+    ?note:string ->
+    ?group:string ->
+    picture:picture ->
+    name:string ->
+    'a ->
+    'a item
+  (** An item that stands for the value: [name] over [detail], and [note] at the
+      end of the name's line. [group] is written over the first of the items one
+      after another that have the same one. What is not given is left out. *)
+
+  (** What is under the search: the items found, or a view of the program's, in
+      their place. A [Body] is made anew only when its function is another one
+      in memory. *)
+  type 'a content = Items of 'a item list | Body of (unit -> View.t)
+
+  val radius : unit -> float
+  (** The radius of its corners in pixels, for the {!Palette} it is in. *)
+
+  val picture_left : float -> float
+  (** Where the pictures of the items begin at an em of so many pixels, from the
+      left of the list or the [Body], for a [Body] to be in line with them. *)
+
+  val picture_size : float -> float
+  (** How large they are. *)
+
+  val text_left : float -> float
+  (** Where the items' names begin, which is where the query does. *)
+
+  val make :
+    ?width:float Reactive.fixed ->
+    ?framed:bool Reactive.fixed ->
+    picture:picture Reactive.accessor ->
+    ?hint:string Reactive.fixed ->
+    query:string Reactive.accessor ->
+    on_query:(string -> unit) ->
+    content:'a content Reactive.accessor ->
+    same:('a -> 'a -> bool) Reactive.fixed ->
+    ?note:string Reactive.accessor ->
+    ?detail_cut:Drawing.cut Reactive.fixed ->
+    ?list_height:float Reactive.accessor ->
+    ?numbered:bool Reactive.fixed ->
+    ?footer:(string * Key.t option) list Reactive.accessor ->
+    on_open:('a -> unit) ->
+    ?on_alternate:('a -> unit) ->
+    ?on_unfold:(unit -> unit) ->
+    ?on_clear:(unit -> unit) ->
+    unit ->
+    View.t
+  (** A {!Search_field} showing [query], or [hint], beside [picture], and the
+      [content] under it: the field alone while there are no items and no
+      [note], which is a line under the items, as ["No results"]. It is [width]
+      ems wide, 40 unless given. Unless [framed], it is drawn on the panel's
+      colour around it; [framed], it has a panel of its own, and hears the
+      presses on it. {!View.focus} gives the keyboard to its field.
+
+      The first item is selected until the arrow keys select another, which
+      stays so while there is an item the [same] and the query does not change.
+      [on_open] is given an item pressed, or the selected one on Enter. In a
+      {!Palette}, [on_alternate] is given the selected one on Command with
+      Enter, and if [numbered], Command with 1 to 9 opens the first nine, which
+      say so at their end. [on_unfold] is called when the field is pressed, or
+      on the down arrow, while there are no items. Given [on_clear], a query has
+      a cross after it, which calls it.
+
+      [list_height] is the most ems the list takes before it scrolls, all the
+      room there is unless given. A detail too long is cut at [detail_cut], its
+      [End] unless given. [footer] is said under the items or the [Body], each
+      with the key that does it: the first at the right, the rest at the left.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
 module Show : sig
   val make :
     when_:bool Reactive.accessor ->
@@ -1064,6 +1180,15 @@ module Navigator : sig
       unit ->
       View.t
     (** The button up to the place holding this one.
+
+        @raise Invalid_argument outside {!App.run}. *)
+  end
+
+  module Menu : sig
+    val make : unit -> View.t
+    (** The button that opens the main window's program menu under it. The
+        window has no menu bar then, unless it has [menus]; the menu's shortcuts
+        work as they do in the bar. It is shown as long as its window is.
 
         @raise Invalid_argument outside {!App.run}. *)
   end

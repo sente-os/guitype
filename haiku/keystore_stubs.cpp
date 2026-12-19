@@ -28,6 +28,12 @@ struct Key {
   std::string data;
 };
 
+class CertificateKey : public BKey {
+ public:
+  using BKey::BKey;
+  BKeyType Type() const override { return B_KEY_TYPE_CERTIFICATE; }
+};
+
 const BKeyType kTypes[] = {B_KEY_TYPE_PASSWORD, B_KEY_TYPE_GENERIC, B_KEY_TYPE_CERTIFICATE};
 
 int kind_of(BKeyType type) {
@@ -85,7 +91,12 @@ status_t change(const std::string& keyring, const Key& k, bool adding) {
     BPasswordKey key(k.data.c_str(), purpose, k.identifier.c_str(), secondary);
     return adding ? store.AddKey(keyring.c_str(), key) : store.RemoveKey(keyring.c_str(), key);
   }
-  BKey key(purpose, k.identifier.c_str(), secondary, (const uint8*)k.data.data(), k.data.size());
+  const uint8* data = (const uint8*)k.data.data();
+  if (k.kind == kCertificate) {
+    CertificateKey key(purpose, k.identifier.c_str(), secondary, data, k.data.size());
+    return adding ? store.AddKey(keyring.c_str(), key) : store.RemoveKey(keyring.c_str(), key);
+  }
+  BKey key(purpose, k.identifier.c_str(), secondary, data, k.data.size());
   return adding ? store.AddKey(keyring.c_str(), key) : store.RemoveKey(keyring.c_str(), key);
 }
 
@@ -128,8 +139,11 @@ extern "C" value gui_keystore_keys(value keyring) {
     uint32 cookie = 0;
     for (;;) {
       BPasswordKey password;
+      CertificateKey certificate;
       BKey other;
-      BKey& key = type == B_KEY_TYPE_PASSWORD ? (BKey&)password : other;
+      BKey& key = type == B_KEY_TYPE_PASSWORD      ? (BKey&)password
+                  : type == B_KEY_TYPE_CERTIFICATE ? (BKey&)certificate
+                                                   : other;
       status = store.GetNextKey(name.c_str(), type, B_KEY_PURPOSE_ANY, cookie, key);
       if (status != B_OK) break;
       std::string bytes = type == B_KEY_TYPE_PASSWORD

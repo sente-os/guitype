@@ -73,6 +73,31 @@ let stays_inside =
            (Drawing.rounded ~radius
               { left = 0.; top = 0.; right = width; bottom = height })))
 
+module Color = Guitype.Color
+
+let parts () =
+  let packed = Alcotest.(check int) in
+  packed "black" 0 Color.(packed black);
+  packed "white" 0xffffff Color.(packed white);
+  packed "each in its place" 0x3d9c3d
+    (Color.packed (Color.rgb ~red:0x3d ~green:0x9c ~blue:0x3d));
+  packed "the most" 0xffffff
+    (Color.packed (Color.rgb ~red:255 ~green:255 ~blue:255));
+  let refused name f =
+    match f () with
+    | (_ : Color.t) -> Alcotest.failf "%s: a colour" name
+    | exception Invalid_argument _ -> ()
+  in
+  refused "a part under" (fun () -> Color.rgb ~red:(-1) ~green:0 ~blue:0);
+  refused "a part over" (fun () -> Color.rgb ~red:0 ~green:256 ~blue:0);
+  refused "under" (fun () -> Color.of_hex (-1));
+  refused "over" (fun () -> Color.of_hex 0x1000000)
+
+let written_as_read =
+  QCheck.Test.make ~name:"written as it was read"
+    QCheck.(int_range 0 0xffffff)
+    (fun hex -> Color.packed (Color.of_hex hex) = hex)
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "drawing"
@@ -85,4 +110,6 @@ let () =
           QCheck_alcotest.to_alcotest stays_inside;
         ] );
       ("areas", [ case "contains" contains ]);
+      ( "colours",
+        [ case "parts" parts; QCheck_alcotest.to_alcotest written_as_read ] );
     ]

@@ -28,20 +28,24 @@ let alert ?(kind = Info) ~text ~buttons () =
       let index =
         ask
           (fun f -> On_answer f)
-          (fun id -> Alert_show (id, kind, text, List.map fst buttons))
+          (fun id ->
+            Alert_show
+              (id, Ui.asking_window (), kind, text, List.map fst buttons))
       in
       Option.fold ~none:first ~some:snd (List.nth_opt buttons index)
 
 let tell ?(kind = Info) text = alert ~kind ~text ~buttons:[ ("OK", ()) ] ()
 
 let open_files ~title ?(button = "Open") () =
-  ask (fun f -> On_chosen f) (fun id -> Panel_show (id, false, title, button))
+  ask
+    (fun f -> On_chosen f)
+    (fun id -> Panel_show (id, Ui.asking_window (), false, title, button))
 
 let choose_folder ~title () =
   match
     ask
       (fun f -> On_chosen f)
-      (fun id -> Panel_show (id, true, title, "Choose"))
+      (fun id -> Panel_show (id, Ui.asking_window (), true, title, "Choose"))
   with
   | folder :: _ -> Some folder
   | [] -> None
@@ -50,7 +54,7 @@ let save_file ~title ?(folder = "") ~name () =
   match
     ask
       (fun f -> On_chosen f)
-      (fun id -> Save_panel_show (id, title, folder, name))
+      (fun id -> Save_panel_show (id, Ui.asking_window (), title, folder, name))
   with
   | path :: _ -> Some path
   | [] -> None
