@@ -26,6 +26,8 @@ type color =
   | Contrast of color
   | Faded of color * float
 
+let muted ~on color = Mixed (color, on, 0.4)
+
 type step =
   | Move_to of point
   | Line_to of point
@@ -36,6 +38,12 @@ type path = step list
 type cut = End | Middle
 type align = Left | Center | Right
 type face = System.face = Regular | Italic | Fixed
+
+type font_height = System.font_height = {
+  ascent : float;
+  descent : float;
+  capitals : float;
+}
 
 type text = {
   text : string;
@@ -76,7 +84,7 @@ let polygon ?(radius = 0.) corners =
   let count = Array.length corners in
   let towards from to_ =
     let length = Float.hypot (to_.x -. from.x) (to_.y -. from.y) in
-    if length > 0. then
+    if Float.compare length 0. > 0 then
       between from to_ (Float.min radius (length /. 2.) /. length)
     else from
   in
@@ -85,7 +93,7 @@ let polygon ?(radius = 0.) corners =
     let start : point -> step =
      fun p -> if i = 0 then Move_to p else Line_to p
     in
-    if radius > 0. then
+    if Float.compare radius 0. > 0 then
       let before = towards here corners.((i + count - 1) mod count) in
       let after = towards here corners.((i + 1) mod count) in
       [
@@ -140,6 +148,9 @@ let text ?(align : align = Left) ?(bold = false) ?(face = Regular) ?within
 
 let font_size = System.font_size
 
+let font_height ?(bold = false) ?(face = Regular) ~size () =
+  System.font_height size bold face
+
 let text_width ?(bold = false) ?(face = Regular) ~size text =
   System.text_width text size bold face
 
@@ -175,7 +186,10 @@ let tab_row ?front frame tabs = Shape (Tab_row { frame; tabs; front })
 let area rect value = Area (rect, value)
 
 let contains { left; top; right; bottom } { x; y } =
-  x >= left && x <= right && y >= top && y <= bottom
+  let within low high v =
+    Float.compare v low >= 0 && Float.compare v high <= 0
+  in
+  within left right x && within top bottom y
 
 let same_rect a b =
   Float.equal a.left b.left && Float.equal a.top b.top

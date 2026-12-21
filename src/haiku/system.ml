@@ -1,4 +1,5 @@
 type face = Regular | Italic | Fixed
+type font_height = { ascent : float; descent : float; capitals : float }
 type clock = System | Twelve_hours | Twenty_four_hours
 type part = Hour | Minute | Half
 
@@ -14,7 +15,9 @@ external font_size : unit -> float = "gui_font_size"
 external text_width : string -> float -> bool -> face -> float
   = "gui_text_width"
 
+external font_height : float -> bool -> face -> font_height = "gui_font_height"
 external field_height : unit -> float = "gui_field_height"
+external field_border : unit -> float = "gui_field_border"
 external copy : string -> unit = "gui_clipboard_copy"
 external flag : string -> bool -> bool = "gui_setting_get"
 external set_flag : string -> bool -> (unit, string) result = "gui_setting_set"
@@ -50,7 +53,7 @@ external reply : string -> string -> Message.t -> (unit, string) result
 
 type folder = Settings | Cache | Data | System_data | Home
 
-external find_folder : folder -> string = "gui_folder_find"
+external find_folder : folder -> (string, string) result = "gui_folder_find"
 external move_to_trash : string -> (unit, string) result = "gui_trash_move"
 external reveal : string -> (unit, string) result = "gui_tracker_show"
 

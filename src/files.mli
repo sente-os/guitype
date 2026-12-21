@@ -14,8 +14,9 @@ val free_space : string -> int option
     as a program that is to write a large file asks first; [None] where it
     cannot be told, as when [path] does not exist. *)
 
-val folder : folder -> string
-(** The folder's path. Settings, Cache and Data are made if they are missing. *)
+val folder : folder -> (string, [> error ]) result
+(** The folder's path. Settings, Cache and Data are made if they are missing,
+    which fails where the person's home cannot be written. *)
 
 val trash : string -> (unit, [> error ]) result
 (** Moves the file or folder to the Trash. *)

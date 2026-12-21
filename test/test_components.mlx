@@ -54,7 +54,7 @@ let a_text_is_edited () =
           (Printf.sprintf
              "window \"Write\"\n\
              \  column\n\
-             \    text area \"%s\"\n\
+             \    text area \"%s\" [column 38 ems]\n\
              \    label \"%s %d\"\n\
              \    button \"Shout\""
              text text place)
@@ -488,10 +488,10 @@ let media_buttons_are_pressed () =
           [
             "column";
             "  row";
-            "    button \"Previous\"";
-            "    button \"" ^ playing ^ "\"";
-            "    button \"Stop\"";
-            "    button \"Next\"" ^ next;
+            "    button \"Previous\" [lit #74e000]";
+            "    button \"" ^ playing ^ "\" [lit #74e000]";
+            "    button \"Stop\" [lit #74e000]";
+            "    button \"Next\"" ^ next ^ " [lit #74e000]";
             "  label \"" ^ Int.to_string at ^ "\"";
           ]
       in
@@ -518,7 +518,13 @@ let media_buttons_are_the_apps () =
       />
   in
   headless app
-    (fun t -> shown t [ "row"; "  button \"Pause\""; "  button \"Stop\"" ])
+    (fun t ->
+      shown t
+        [
+          "row";
+          "  button \"Pause\" [lit #74e000]";
+          "  button \"Stop\" [lit #74e000]";
+        ])
     ()
 
 let a_frame_sizes_any_view () =
@@ -675,6 +681,88 @@ let a_backdrop_is_pointed_at () =
         "heard" [ "3,4"; "key"; "button" ] (List.rev !said))
     ()
 
+let a_backdrop_that_hears_no_pointer_passes_it_on () =
+  let said = ref [] in
+  let app () =
+    window
+      <Backdrop draw=(fun (_ : Drawing.size) -> [])>
+        <Canvas
+          width=4.
+          height=(fun _ -> 2.)
+          draw=(fun (_ : Drawing.size) -> [])
+          on_pointer=(fun _ ({ x; y } : Drawing.point) ->
+                       said := Printf.sprintf "%g,%g" x y :: !said)
+        />
+      </Backdrop>
+  in
+  headless app
+    (fun t ->
+      Headless.point_at t Pressed ~x:3. ~y:4.;
+      Alcotest.(check (list string)) "the canvas heard" [ "3,4" ] !said)
+    ()
+
+let a_program_sets_sizes_and_colours () =
+  let thumb = Color.of_hex 0x123456 and lit = Color.of_hex 0xabcdef in
+  let link_outline = Some Drawing.Link in
+  let app () =
+    let field =
+      <Search_field
+        text=""
+        on_change=ignore
+        background=Drawing.Panel
+        color=Drawing.Link
+        hint_color=Drawing.Panel_text
+      />
+    in
+    window
+      <Column>
+        <Heading size=1.5>"Heading"</Heading>
+        <Title size=2.>"Title"</Title>
+        <Details width=20. names=8.>
+          <Details.Item name="Size:">"1"</Details.Item>
+        </Details>
+        <Text_area
+          value={ text = ""; from = 0; upto = 0 } on_change=ignore column=50.
+        />
+        <Tile icon=(Icon.Type "text/plain") icon_size=32. on_click=ignore>
+          <Tile.Name>"Tile"</Tile.Name>
+        </Tile>
+        <Slider thumb_color=thumb value=0.5 on_change=ignore />
+        <Media_buttons
+          state=Media_buttons.Stopped
+          buttons=[ Stop ]
+          color=lit
+          on_press=(fun (_ : Media_buttons.button) -> ())
+        />
+        field
+      </Column>;
+    <Dropdown
+      under=field
+      outline=link_outline
+      outline_width=2.
+      shown=true
+      on_dismiss=ignore>
+      <Label>"Haiku"</Label>
+    </Dropdown>
+  in
+  headless app
+    (fun t ->
+      let screen = Headless.screen t in
+      List.iter
+        (fun part -> Alcotest.(check bool) part true (holds screen part))
+        [
+          "heading \"Heading\" [size 1.5]";
+          "title \"Title\" [size 2]";
+          "details [20 ems, names 8 at the least]";
+          "text area [column 50 ems]";
+          "icon \"text/plain\" [32 pixels]";
+          "[thumb #123456]";
+          "button \"Stop\" [lit #abcdef]";
+          "query \"\" [link on panel, hint panel text]";
+          "dropdown [radius 0, outline link, 2]";
+        ])
+    ()
+
 let a_search_is_chosen_from () =
   let text, set_text = R.create_signal "" in
   let app () =
@@ -758,7 +846,11 @@ let a_palette_is_searched () =
       Headless.settle t;
       Headless.edit t "Al";
       check "searched"
-        "palette\n  column\n    query \"Al\"\n    label \"Found Al\""
+        "palette\n\
+        \  column\n\
+        \    query \"Al\" [document text on document, hint document text and \
+         0.55 of document]\n\
+        \    label \"Found Al\""
         (Headless.screen t);
       Headless.close t "";
       check "dismissed" "" (Headless.screen t))
@@ -873,6 +965,208 @@ let a_search_panel_unfolds () =
       let screen = Headless.screen t in
       Alcotest.(check bool) "the body" true (holds screen "A card");
       Alcotest.(check bool) "no item" false (holds screen "One"))
+    ()
+
+let styles =
+  let wide (style : Search_panel.style) = { style with padding = 1.4 } in
+  let large_mark (style : Search_panel.style) =
+    { style with query_picture = 6. }
+  in
+  let tight (style : Search_panel.style) =
+    { style with item_height = 0.; plain_height = 0.; field_height = 0. }
+  in
+  let inside (style : Search_panel.style) =
+    { style with picture_at = Search_panel.Inside }
+  in
+  List.concat_map
+    (fun style ->
+      [
+        style;
+        wide style;
+        large_mark style;
+        tight style;
+        inside style;
+        inside (large_mark style);
+      ])
+    [ Search_panel.normal; Search_panel.compact ]
+
+let a_search_stays_in_line () =
+  let pixel = Alcotest.float 1.001 and exact = Alcotest.float 0.001 in
+  List.iter
+    (fun style ->
+      List.iter
+        (fun em ->
+          let before = Search_panel.picture_left ~style em in
+          let size = Search_panel.picture_size ~style em in
+          let text = Search_panel.text_left ~style em in
+          Alcotest.check pixel "as much after a picture as before it" before
+            (text -. before -. size);
+          Alcotest.check exact "on whole pixels" (Float.round text) text)
+        [ 9.; 10.; 12.; 13.; 15.; 18.; 24. ])
+    styles
+
+let a_search_has_a_square_for_its_picture () =
+  List.iter
+    (fun (style : Search_panel.style) ->
+      List.iter
+        (fun em ->
+          let pixels ems = Float.round (ems *. em) in
+          let frame = pixels style.frame in
+          let across =
+            frame
+            +. Search_panel.text_left ~style em
+            +. pixels style.gap -. pixels style.padding
+          in
+          Alcotest.check (Alcotest.float 1.501) "as wide as it is tall"
+            (pixels style.field_height +. frame)
+            across)
+        [ 9.; 10.; 12.; 13.; 15.; 18.; 24. ])
+    [ Search_panel.normal ]
+
+let frame_of frames : Search_panel.picture =
+  Drawn
+    {
+      draw =
+        (fun frame ->
+          frames := frame :: !frames;
+          []);
+    }
+
+let a_search_is_centred style () =
+  let query, set_query = R.create_signal "" in
+  let plain = ref [] and ending = ref [] in
+  let selected_end = Search_panel.Picture (frame_of ending) in
+  let app () =
+    window
+      <Search_panel
+        style
+        picture=(Search_panel.Icon (Type "text/plain"))
+        query=(R.get query)
+        on_query=(R.set set_query)
+        content=(Search_panel.Items
+                   [ Search_panel.item ~picture:(frame_of plain) ~name:"One" 1 ])
+        selected_end
+        same=Int.equal
+        on_open=ignore
+      />
+  in
+  headless app
+    (fun (_ : Headless.t) ->
+      match (!plain, !ending) with
+      | (picture : Drawing.rect) :: _, (last : Drawing.rect) :: _ ->
+          let middle ({ top; bottom; _ } : Drawing.rect) =
+            (top +. bottom) /. 2.
+          in
+          Alcotest.check (Alcotest.float 0.501) "in one line" (middle picture)
+            (middle last);
+          Alcotest.check (Alcotest.float 0.001) "where it says"
+            (Search_panel.picture_left ~style 10.)
+            picture.left;
+          Alcotest.check (Alcotest.float 0.501) "as far from the end"
+            (Search_panel.text_right ~style 10.)
+            (80. -. last.right)
+      | _, _ -> Alcotest.fail "a picture was not drawn")
+    ()
+
+let a_search_stays_where_it_is ~in_bar style () =
+  let query, set_query = R.create_signal "" in
+  let found, find = R.create_signal [] in
+  let frames = ref [] in
+  let picture = frame_of frames in
+  let item name =
+    Search_panel.item ~picture:(Icon (Type "text/plain")) ~name name
+  in
+  let on_query text =
+    R.set set_query text;
+    R.set find (if String.equal text "" then [] else [ text ])
+  in
+  let app () =
+    let items () = List.map item (R.get found) in
+    if in_bar then
+      window
+        <Search_bar
+          style
+          picture
+          query=(R.get query)
+          on_query
+          items=(items ())
+          same=String.equal
+          on_open=ignore
+          on_dismiss=ignore
+        />
+    else
+      window
+        <Search_panel
+          style
+          picture
+          query=(R.get query)
+          on_query
+          content=(Search_panel.Items (items ()))
+          same=String.equal
+          on_open=ignore
+        />
+  in
+  headless app
+    (fun t ->
+      let shut = Headless.screen t in
+      Headless.edit t "One";
+      Alcotest.(check bool)
+        "opened" false
+        (String.equal shut (Headless.screen t));
+      match !frames with
+      | [] -> Alcotest.fail "no picture was drawn"
+      | first :: rest ->
+          Alcotest.(check bool)
+            "the picture is where it was" true
+            (List.for_all (fun frame -> frame = first) rest))
+    ()
+
+let a_search_panel_says_what_is_selected () =
+  let query, set_query = R.create_signal "" in
+  let names, set_names = R.create_signal [ "One"; "Two" ] in
+  let said = ref [] in
+  let say text = said := text :: !said in
+  let item name =
+    Search_panel.item ~picture:(Icon (Type "text/plain")) ~name name
+  in
+  let app () =
+    let after = <Button on_click=(fun () -> say "star")>"Star"</Button> in
+    let style =
+      {
+        Search_panel.compact with
+        selected_fill = Some Selected;
+        selected_text = Selected_text;
+      }
+    in
+    window
+      <Search_panel
+        style
+        picture=(Search_panel.Icon (Type "text/plain"))
+        on_picture=(fun () -> say "picture")
+        picture_tip="About"
+        after
+        query=(R.get query)
+        on_query=(R.set set_query)
+        content=(Search_panel.Items (List.map item (R.get names)))
+        same=String.equal
+        on_open=say
+        on_enter=(fun () -> say "nothing")
+        on_select=(fun name -> say ("at " ^ Option.value name ~default:"none"))
+      />
+  in
+  headless app
+    (fun t ->
+      Headless.key t Down;
+      Headless.press t "Two";
+      Headless.press t "About";
+      Headless.press t "Star";
+      R.set set_names [];
+      Headless.settle t;
+      Headless.key t Enter;
+      Alcotest.(check (list string))
+        "each as it was"
+        [ "at Two"; "Two"; "picture"; "star"; "at none"; "nothing" ]
+        (List.rev !said))
     ()
 
 let a_choice_gives_its_value () =
@@ -1423,7 +1717,7 @@ let parts_follow () =
       "  title \"T" ^ n ^ "\"";
       "  paragraph \"P" ^ n ^ "\"";
       "  progress \"" ^ (if String.equal n "1" then "0.25" else "0.5") ^ "\"";
-      "  details";
+      "  details [17 ems, names 5.5 at the least]";
       "    label \"Size:\"";
       "    paragraph \"" ^ n ^ "\"";
       "    label \"Kept:\"";
@@ -1500,7 +1794,7 @@ let a_navigator_navigates () =
       "    label \"" ^ place ^ "\"";
       "  scroll";
       "    column";
-      "      icon \"text/plain\"";
+      "      icon \"text/plain\" [16 pixels]";
       "      separator \"Rest\"";
       "      glue";
     ]
@@ -1528,6 +1822,103 @@ let a_popover_is_dismissed () =
       check "shown" "popover\n  label \"Here\"" (Headless.screen t);
       Headless.close t "";
       check "dismissed" "" (Headless.screen t))
+    ()
+
+let a_dropdown_is_dismissed () =
+  let shown, show = R.create_signal false in
+  let escaped = ref 0 in
+  let app () =
+    let field = <Search_field text="" on_change=ignore /> in
+    <Window
+      title="Find"
+      on_close=ignore
+      shortcuts=[ (Escape, fun () -> incr escaped) ]>
+      field
+    </Window>;
+    <Dropdown
+      under=field
+      radius=6.
+      shown=(R.get shown)
+      on_dismiss=(fun () -> R.set show false)>
+      <Label>"Haiku"</Label>
+    </Dropdown>
+  in
+  let drops t = holds (Headless.screen t) "dropdown" in
+  headless app
+    (fun t ->
+      Alcotest.(check bool) "hidden" false (drops t);
+      R.set show true;
+      Headless.settle t;
+      Alcotest.(check bool) "shown" true (drops t);
+      Headless.shortcut t "Escape";
+      Alcotest.(check bool) "dismissed" false (drops t);
+      Alcotest.(check int) "Escape is its own" 0 !escaped;
+      Headless.shortcut t "Escape";
+      Alcotest.(check int) "then the window's" 1 !escaped)
+    ()
+
+let a_bar_drops_what_it_finds () =
+  let query, set_query = R.create_signal "" in
+  let found, find = R.create_signal [] in
+  let opened = ref [] in
+  let say text = opened := text :: !opened in
+  let item name =
+    Search_panel.item ~picture:(Icon (Type "text/plain")) ~name name
+  in
+  let app () =
+    window
+      <Search_bar
+        picture=(Search_panel.Icon (Type "text/plain"))
+        query=(R.get query)
+        on_query=(fun text ->
+                   R.set set_query text;
+                   R.set find [ text ^ ".org"; text ^ ".net" ])
+        items=(List.map item (R.get found))
+        same=String.equal
+        on_open=say
+        on_enter=(fun () -> say "nothing found")
+        on_picture=(fun () -> say "picture")
+        picture_tip="About"
+        on_dismiss=(fun () -> R.set find [])
+      />
+  in
+  let drops t = holds (Headless.screen t) "dropdown" in
+  headless app
+    (fun t ->
+      Alcotest.(check bool) "closed" false (drops t);
+      Headless.key t Enter;
+      Headless.edit t "a";
+      Alcotest.(check bool) "dropped" true (drops t);
+      Headless.key t Enter;
+      Headless.key t Down;
+      Headless.key t Down;
+      Headless.key t Enter;
+      Alcotest.(check (list string))
+        "by the keys"
+        [ "a.net"; "a.org"; "nothing found" ]
+        !opened;
+      Headless.press t "About";
+      check "the picture" "picture"
+        (match !opened with said :: _ -> said | [] -> "");
+      Headless.shortcut t "Escape";
+      Alcotest.(check bool) "dismissed" false (drops t))
+    ()
+
+let a_search_holds_views () =
+  let pressed = ref "" in
+  let button name =
+    <Button on_click=(fun () -> pressed := name)>name</Button>
+  in
+  let app () =
+    let before = button "Lock" and after = button "Star" in
+    window <Search_field before after text="a.org" on_change=ignore />
+  in
+  headless app
+    (fun t ->
+      Headless.press t "Lock";
+      check "before" "Lock" !pressed;
+      Headless.press t "Star";
+      check "after" "Star" !pressed)
     ()
 
 let settings_keep_numbers_as_text () =
@@ -1918,7 +2309,8 @@ let a_slider_gives_its_value () =
       Alcotest.(check bool)
         "it follows its value" true
         (List.exists
-           (fun line -> String.equal (String.trim line) "slider \"0.5\"")
+           (fun line ->
+             String.equal (String.trim line) "slider \"0.5\" [thumb #ff3434]")
            (String.split_on_char '\n' (Headless.screen t))))
     ()
 
@@ -1987,6 +2379,11 @@ let () =
             a_navigator_navigates;
           Alcotest.test_case "a popover is dismissed" `Quick
             a_popover_is_dismissed;
+          Alcotest.test_case "a dropdown is dismissed" `Quick
+            a_dropdown_is_dismissed;
+          Alcotest.test_case "a search holds views" `Quick a_search_holds_views;
+          Alcotest.test_case "a bar drops what it finds" `Quick
+            a_bar_drops_what_it_finds;
           Alcotest.test_case "a canvas gives what was pressed" `Quick
             a_canvas_gives_what_was_pressed;
           Alcotest.test_case "settings keep numbers as text" `Quick
@@ -1996,6 +2393,10 @@ let () =
           Alcotest.test_case "a canvas says where" `Quick a_canvas_says_where;
           Alcotest.test_case "a backdrop is pointed at" `Quick
             a_backdrop_is_pointed_at;
+          Alcotest.test_case "a backdrop that hears no pointer passes it on"
+            `Quick a_backdrop_that_hears_no_pointer_passes_it_on;
+          Alcotest.test_case "a program sets sizes and colours" `Quick
+            a_program_sets_sizes_and_colours;
           Alcotest.test_case "a search is chosen from" `Quick
             a_search_is_chosen_from;
           Alcotest.test_case "a canvas keeps a picture" `Quick
@@ -2034,6 +2435,20 @@ let () =
             (a_search_panel_is_gone_through true);
           Alcotest.test_case "a search panel unfolds" `Quick
             a_search_panel_unfolds;
+          Alcotest.test_case "a search stays in line" `Quick
+            a_search_stays_in_line;
+          Alcotest.test_case "a search has a square for its picture" `Quick
+            a_search_has_a_square_for_its_picture;
+          Alcotest.test_case "a search is centred" `Quick (fun () ->
+              List.iter (fun style -> a_search_is_centred style ()) styles);
+          Alcotest.test_case "a search stays where it is" `Quick (fun () ->
+              List.iter
+                (fun style ->
+                  a_search_stays_where_it_is ~in_bar:false style ();
+                  a_search_stays_where_it_is ~in_bar:true style ())
+                styles);
+          Alcotest.test_case "a search panel says what is selected" `Quick
+            a_search_panel_says_what_is_selected;
           Alcotest.test_case "a canvas is pointed at" `Quick
             a_canvas_is_pointed_at;
           Alcotest.test_case "pixels are of their size" `Quick

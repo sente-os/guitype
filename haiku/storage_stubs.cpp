@@ -1,16 +1,21 @@
 #include <AppFileInfo.h>
+#include <Autolock.h>
 #include <Bitmap.h>
 #include <BitmapStream.h>
 #include <DataIO.h>
 #include <Deskbar.h>
 #include <Entry.h>
 #include <File.h>
+#include <FindDirectory.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <Looper.h>
 #include <Mime.h>
 #include <Node.h>
 #include <NodeInfo.h>
+#include <NodeMonitor.h>
 #include <OS.h>
+#include <Path.h>
 #include <Roster.h>
 #include <String.h>
 #include <TranslationUtils.h>
@@ -26,8 +31,11 @@
 #include <time.h>
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
+
+#include <storage/PathMonitor.h>
 
 #include "answer.h"
 #include "fields.h"
@@ -158,14 +166,74 @@ value gui_thumbnail_set(value path, value picture) {
   CAMLreturn(ok_unit());
 }
 
+// The tray's items added, each kept while its program runs. Deskbar drops an
+// item when the add-on it was made from is replaced, as an update of the
+// program's package replaces it, and the program runs on without it: when the
+// file at an item's path is another, the item is made again from it, the old
+// one first taken out by name, so the end is the same whichever of the two
+// Deskbar hears of first.
+class TrayKeeper : public BLooper {
+ public:
+  static TrayKeeper* Get() {
+    static TrayKeeper* keeper = [] {
+      TrayKeeper* made = new TrayKeeper();
+      made->Run();
+      return made;
+    }();
+    return keeper;
+  }
+
+  void Keep(const std::string& name, const std::string& path, const node_ref& node) {
+    BAutolock lock(this);
+    auto known = items_.find(name);
+    if (known != items_.end() && known->second.path != path)
+      BPrivate::BPathMonitor::StopWatching(known->second.path.c_str(), BMessenger(this));
+    items_[name] = {path, node};
+    BPrivate::BPathMonitor::StartWatching(path.c_str(), B_WATCH_NAME, BMessenger(this));
+  }
+
+  void Forget(const std::string& name) {
+    BAutolock lock(this);
+    auto known = items_.find(name);
+    if (known == items_.end()) return;
+    BPrivate::BPathMonitor::StopWatching(known->second.path.c_str(), BMessenger(this));
+    items_.erase(known);
+  }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what != B_PATH_MONITOR) return BLooper::MessageReceived(message);
+    for (auto& [name, item] : items_) {
+      node_ref now;
+      if (BEntry(item.path.c_str()).GetNodeRef(&now) != B_OK || now == item.node) continue;
+      BDeskbar deskbar;
+      if (deskbar.HasItem(name.c_str())) deskbar.RemoveItem(name.c_str());
+      entry_ref ref;
+      if (get_ref_for_path(item.path.c_str(), &ref) == B_OK && deskbar.AddItem(&ref) == B_OK)
+        item.node = now;
+    }
+  }
+
+ private:
+  TrayKeeper() : BLooper("Deskbar items") {}
+
+  struct Item {
+    std::string path;
+    node_ref node;
+  };
+  std::map<std::string, Item> items_;
+};
+
 value gui_deskbar_add(value name, value path) {
   CAMLparam2(name, path);
+  std::string item = String_val(name), file = String_val(path);
   BDeskbar deskbar;
-  if (deskbar.HasItem(String_val(name))) CAMLreturn(ok_unit());
   entry_ref ref;
-  status_t status = get_ref_for_path(String_val(path), &ref);
-  if (status == B_OK) status = deskbar.AddItem(&ref);
-  if (status != B_OK) CAMLreturn(failure(String_val(path), status));
+  node_ref node;
+  status_t status = get_ref_for_path(file.c_str(), &ref);
+  if (status == B_OK) status = BEntry(&ref).GetNodeRef(&node);
+  if (status == B_OK && !deskbar.HasItem(item.c_str())) status = deskbar.AddItem(&ref);
+  if (status != B_OK) CAMLreturn(failure(file, status));
+  TrayKeeper::Get()->Keep(item, file, node);
   CAMLreturn(ok_unit());
 }
 
@@ -181,6 +249,7 @@ value gui_attribute_remove(value path, value name) {
 
 value gui_deskbar_remove(value name) {
   CAMLparam1(name);
+  TrayKeeper::Get()->Forget(String_val(name));
   BDeskbar deskbar;
   if (!deskbar.HasItem(String_val(name))) CAMLreturn(ok_unit());
   status_t status = deskbar.RemoveItem(String_val(name));
@@ -349,7 +418,10 @@ value gui_type_install(value name, value description, value long_description, va
   }
   status = type.SetAttrInfo(&info);
   if (status != B_OK) CAMLreturn(failure(String_val(name), status));
-  dev_t device = dev_for_path("/boot/home");
+  BPath home;
+  status = find_directory(B_USER_DIRECTORY, &home);
+  if (status != B_OK) CAMLreturn(failure("the home folder", status));
+  dev_t device = dev_for_path(home.Path());
   for (mlsize_t i = 0; i < count; i++) {
     value a = Field(attributes, i);
     if (!Bool_val(Field(a, 5))) continue;

@@ -1,4 +1,5 @@
 type face = Regular | Italic | Fixed
+type font_height = { ascent : float; descent : float; capitals : float }
 type clock = System | Twelve_hours | Twenty_four_hours
 type part = Hour | Minute | Half
 
@@ -18,10 +19,14 @@ let letters text =
 
 let font_size () = 10.
 
+let font_height size _bold (_ : face) =
+  { ascent = size; descent = size /. 4.; capitals = size *. 0.7 }
+
 let text_width text size _bold (_ : face) =
   Float.of_int (letters text) *. size /. 2.
 
 let field_height () = 2.
+let field_border () = 2.
 let copy (_ : string) = ()
 
 let settings =
@@ -105,14 +110,15 @@ let reply _sender _name (_ : Message.t) = absent
 type folder = Settings | Cache | Data | System_data | Home
 
 let find_folder folder =
-  Filename.concat
-    (Filename.get_temp_dir_name ())
-    (match folder with
-    | Settings -> "settings"
-    | Cache -> "cache"
-    | Data -> "data"
-    | System_data -> "system data"
-    | Home -> "home")
+  Ok
+    (Filename.concat
+       (Filename.get_temp_dir_name ())
+       (match folder with
+       | Settings -> "settings"
+       | Cache -> "cache"
+       | Data -> "data"
+       | System_data -> "system data"
+       | Home -> "home"))
 
 let move_to_trash _path = absent
 let reveal _path = absent

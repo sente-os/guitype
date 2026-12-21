@@ -192,18 +192,27 @@ end
 
 module Heading : sig
   val make :
-    ?align:Drawing.align Reactive.fixed -> children:text -> unit -> View.t
-  (** The text in the system's heading font, kept to [align] in the width it is
-      given, left unless given.
+    ?align:Drawing.align Reactive.fixed ->
+    ?size:float Reactive.fixed ->
+    children:text ->
+    unit ->
+    View.t
+  (** The text in the system's bold font, [size] times as large as the person
+      has it, 1.2 unless given, kept to [align] in the width it is given, left
+      unless given.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
 
 module Title : sig
   val make :
-    ?align:Drawing.align Reactive.fixed -> children:text -> unit -> View.t
-  (** The text in the system's title font, cut with an ellipsis if it is too
-      long, kept to [align] in the width it is given, left unless given.
+    ?align:Drawing.align Reactive.fixed ->
+    ?size:float Reactive.fixed ->
+    children:text ->
+    unit ->
+    View.t
+  (** The text as a {!Heading}, 1.8 times as large unless [size] is given, cut
+      with an ellipsis if it is too long.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -362,8 +371,15 @@ end
 module Details : sig
   type item
 
-  val make : children:item Reactive.fixed list -> unit -> View.t
-  (** The items, their names in a column and their values beside them.
+  val make :
+    ?width:float Reactive.fixed ->
+    ?names:float Reactive.fixed ->
+    children:item Reactive.fixed list ->
+    unit ->
+    View.t
+  (** The items, their names in a column and their values beside them: [width]
+      ems across, 17 unless given, and the names' column [names] at the least,
+      5.5 unless given, or as wide as the longest.
 
       @raise Invalid_argument outside {!App.run}. *)
 
@@ -478,17 +494,19 @@ module Text_area : sig
     ?border:bool Reactive.fixed ->
     ?placeholder:string Reactive.fixed ->
     ?lines:int Reactive.fixed ->
+    ?column:float Reactive.fixed ->
     unit ->
     View.t
   (** An editable text showing [value], styled by [spans], which follow each
       other from its start, styling all of it. [on_change] is given the value
       whenever the text or the selection changes; a value given while the
       person's edit is unheard is passed over. It is a page with the text in a
-      column in its middle, or, if [field], a framed field [lines] tall, 4
-      unless given, as wide as it is let be, with no scroll bar, scrolled to the
-      cursor. Given [on_submit], Enter calls it, after [on_change] has the text,
-      in place of a new line, which Shift+Enter makes. A field is framed unless
-      [border] is false. [placeholder] is written, faint, while it is empty.
+      column in its middle, [column] ems wide, 38 unless given, or, if [field],
+      a framed field [lines] tall, 4 unless given, as wide as it is let be, with
+      no scroll bar, scrolled to the cursor. Given [on_submit], Enter calls it,
+      after [on_change] has the text, in place of a new line, which Shift+Enter
+      makes. A field is framed unless [border] is false. [placeholder] is
+      written, faint, while it is empty.
 
       @raise Invalid_argument outside {!App.run}. *)
 
@@ -556,6 +574,7 @@ module Slider : sig
 
   val make :
     ?thumb:thumb Reactive.fixed ->
+    ?thumb_color:Color.t Reactive.fixed ->
     ?color:Color.t Reactive.fixed ->
     ?thickness:float Reactive.fixed ->
     ?enabled:bool Reactive.accessor ->
@@ -565,7 +584,8 @@ module Slider : sig
     View.t
   (** A slider at the value, 0 to 1, unless the person is dragging it. Its bar
       is [thickness] ems, 0.65 unless given, filled with [color] up to its
-      [thumb], a [Block] unless given. [on_change] is given each value as it is
+      [thumb], a [Block] unless given; a [Triangle] is in [thumb_color],
+      MediaPlayer's red unless given. [on_change] is given each value as it is
       dragged, in thousandths.
 
       @raise Invalid_argument outside {!App.run}. *)
@@ -579,12 +599,14 @@ module Media_buttons : sig
   val make :
     state:state Reactive.accessor ->
     buttons:button list Reactive.fixed ->
+    ?color:Color.t Reactive.fixed ->
     ?enabled:(button -> bool) Reactive.accessor ->
     on_press:(button -> unit) ->
     unit ->
     View.t
   (** The [buttons], in their order, joined, as MediaPlayer's are: play shows
-      pause while [Playing] and play otherwise. A button is enabled while
+      pause while [Playing] and play otherwise, the one that holds lit in
+      [color], MediaPlayer's green unless given. A button is enabled while
       [enabled] says so, every one unless given. [on_press] is given the button
       pressed.
 
@@ -629,6 +651,35 @@ module Popover : sig
       or above it if there is no room below. [on_dismiss] is called on Escape,
       or when it loses the focus other than to a press on [at]. Command+comma
       asks for the settings, as {!App.on_settings} hears.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
+(** What drops down from a view, as what a field suggests or what a button tells
+    of, over all else in the window. *)
+module Dropdown : sig
+  val make :
+    under:View.t Reactive.fixed ->
+    ?radius:float Reactive.fixed ->
+    ?outline:Drawing.color option Reactive.fixed ->
+    ?outline_width:float Reactive.fixed ->
+    shown:bool Reactive.accessor ->
+    on_dismiss:(unit -> unit) ->
+    children:children ->
+    unit ->
+    unit
+  (** The children, while [shown], under the view, their left sides in line, or
+      above it if there is no room below. The keyboard stays where it was, so
+      what picks one of them by a key is the view's to say. [on_dismiss] is
+      called on Escape, before any shortcut of the window's, on a press in the
+      window other than on the view, and when the window is no longer the active
+      one.
+
+      Given a [radius], in points, they go on from the view as one panel: as
+      wide as it, right under it whatever the room, their lower corners rounded
+      by as much, and round them a line in [outline], of [outline_width] points,
+      the panel's own grey and 1 unless given, or none if it is [None].
+      [on_dismiss] is then called when the view moves too.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -713,6 +764,11 @@ module Search_field : sig
     ?hint:string Reactive.fixed ->
     ?size:float Reactive.fixed ->
     ?border:bool Reactive.fixed ->
+    ?background:Drawing.color Reactive.fixed ->
+    ?color:Drawing.color Reactive.fixed ->
+    ?hint_color:Drawing.color Reactive.fixed ->
+    ?before:View.t Reactive.fixed ->
+    ?after:View.t Reactive.fixed ->
     text:string Reactive.accessor ->
     on_change:(string -> unit) ->
     ?on_key:(Key.t -> unit) ->
@@ -721,9 +777,11 @@ module Search_field : sig
     View.t
   (** A one-line field showing [text], or [hint] while it is empty, its font
       [size] times the plain one, 1 unless given, framed unless [border] is
-      false. [on_change] is given the text after each edit. Given [on_key], the
-      up and down arrows and Enter go to it rather than the field. [on_press] is
-      called when it is pressed.
+      false. It is written in [color] on [background], the document's unless
+      given, and its hint in [hint_color], between the two. [before] and [after]
+      are in the frame with it, right at its two ends. [on_change] is given the
+      text after each edit. Given [on_key], the up and down arrows and Enter go
+      to it rather than the field. [on_press] is called when it is pressed.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -1004,59 +1062,219 @@ module Search_panel : sig
       in memory. *)
   type 'a content = Items of 'a item list | Body of (unit -> View.t)
 
-  val radius : unit -> float
-  (** The radius of its corners in pixels, for the {!Palette} it is in. *)
+  (** Where the search's picture is: in a notch beside the field, or inside the
+      field, over the items' pictures. The notch is a frame less tall open than
+      the panel is shut, and the picture stays between the middles of the two,
+      so that it does not move. A shape that looks off the middle of its square
+      is moved in it by the program, which draws it. *)
+  type place = Notch | Inside
 
-  val picture_left : float -> float
+  type style = {
+    query_size : float;
+    name_size : float;
+    detail_size : float;  (** Of the notes, the keys and the footer too. *)
+    heading_size : float;
+    query_picture : float;  (** The side of the search's picture. *)
+    item_picture : float;
+    end_picture : float;  (** The side of what the selected item ends with. *)
+    field_height : float;
+    item_height : float;  (** Of an item with a detail. *)
+    plain_height : float;  (** Of an item with none. *)
+    heading_height : float;
+    footer_height : float;
+    padding : float;
+        (** The room before a picture, between it and the text, and at the end
+            of the line. *)
+    gap : float;  (** The room around the selected item's ring. *)
+    apart : float;  (** The least room between a text and what ends its line. *)
+    frame : float;  (** How wide the panel is around the field and the items. *)
+    corner : float;  (** The radius of the field's corners. *)
+    leading : float;  (** The room between a name and its detail. *)
+    ring_width : float;  (** None is drawn if it is 0. *)
+    ring_corner : float;
+    ring : Drawing.color;
+    selected_fill : Drawing.color option;
+    selected_text : Drawing.color;
+    selected_muted : Drawing.color;  (** As [muted], of the selected item. *)
+    selected_bold : bool;  (** Whether the selected item's name is bold. *)
+    item_text : Drawing.color;  (** Of the other items' names. *)
+    muted : Drawing.color;  (** Of the details, the notes and the keys. *)
+    heading : Drawing.color;
+    heading_bold : bool;
+    footer : Drawing.color;
+    sheet : Drawing.color;  (** Behind the field and the items. *)
+    around : Drawing.color;  (** Of the panel round them. *)
+    typed : Drawing.color;  (** Of the query. *)
+    hint : Drawing.color;  (** Of the hint, while the query is empty. *)
+    outline : Drawing.color option;
+        (** Of the line round the field and the items; none if [None]. *)
+    outline_width : float;
+    panel_outline : Drawing.color option;
+        (** Of the line round the panel; none if [None]. *)
+    panel_outline_width : float;
+    divider : Drawing.color option;
+        (** Of a line under the field, on from the notch's lower edge. *)
+    divider_width : float;
+    under_picture : Drawing.color;
+        (** Behind a search's picture that is a button, while the pointer is on
+            it. *)
+    under_picture_size : float;  (** Its side, at the most. *)
+    under_picture_corner : float;
+    cross : Drawing.color;  (** Of the cross that clears the query. *)
+    cross_over : Drawing.color;  (** Of the cross while the pointer is on it. *)
+    cross_size : float;
+    cross_width : float;  (** Of its lines. *)
+    under_cross : Drawing.color;
+        (** Behind the cross while the pointer is on it. *)
+    under_cross_size : float;
+    under_cross_corner : float;
+    picture_at : place;
+  }
+  (** How a search looks, its lengths in ems: a program gives one of the two
+      below, or either [with] what it has otherwise, as
+      [{ Search_panel.compact with padding = 1. }].
+
+      Where things are follows from it, so that they stay in line whatever it
+      says. The query is over the items' names, and the cross, the notes and the
+      keys end in one line. The field begins one [padding] before the query, and
+      the notch is what that leaves. The panel's corners go round the field's.
+      The query is in the middle of its field, and nothing moves as the items
+      come and go. Lengths are whole pixels, and texts are placed by what the
+      system's font measures. A height too small for what it holds is as large
+      as that, and a search's picture too large for its notch widens the items'
+      column. A line that is drawn is a pixel wide at the least. *)
+
+  val normal : style
+  (** For a search that is what the window is for, as a launcher's. *)
+
+  val compact : style
+  (** For a search beside a window's content: the query is of the system's font
+      size, and all else is smaller. *)
+
+  (** What the selected item ends with: the sign of the Enter key, or a picture
+      of the program's. *)
+  type selected_end = Nothing | Arrow | Picture of picture
+
+  val radius : ?style:style -> unit -> float
+  (** The radius of its corners in pixels, for the {!Palette} it is in. The
+      [style], here and below, is {!normal} unless given. *)
+
+  val picture_left : ?style:style -> float -> float
   (** Where the pictures of the items begin at an em of so many pixels, from the
       left of the list or the [Body], for a [Body] to be in line with them. *)
 
-  val picture_size : float -> float
+  val picture_size : ?style:style -> float -> float
   (** How large they are. *)
 
-  val text_left : float -> float
+  val text_left : ?style:style -> float -> float
   (** Where the items' names begin, which is where the query does. *)
+
+  val text_right : ?style:style -> float -> float
+  (** How far from the right of the list or the [Body] the items' lines end. *)
 
   val make :
     ?width:float Reactive.fixed ->
     ?framed:bool Reactive.fixed ->
-    picture:picture Reactive.accessor ->
+    ?style:style Reactive.fixed ->
+    ?picture:picture Reactive.accessor ->
+    ?on_picture:(unit -> unit) ->
+    ?picture_tip:string Reactive.accessor ->
     ?hint:string Reactive.fixed ->
+    ?before:View.t Reactive.fixed ->
+    ?after:View.t Reactive.fixed ->
     query:string Reactive.accessor ->
     on_query:(string -> unit) ->
     content:'a content Reactive.accessor ->
     same:('a -> 'a -> bool) Reactive.fixed ->
     ?note:string Reactive.accessor ->
     ?detail_cut:Drawing.cut Reactive.fixed ->
+    ?selected_end:selected_end Reactive.fixed ->
     ?list_height:float Reactive.accessor ->
     ?numbered:bool Reactive.fixed ->
     ?footer:(string * Key.t option) list Reactive.accessor ->
     on_open:('a -> unit) ->
     ?on_alternate:('a -> unit) ->
+    ?on_enter:(unit -> unit) ->
+    ?on_select:('a option -> unit) ->
+    ?on_hover:('a option -> unit) ->
     ?on_unfold:(unit -> unit) ->
+    ?on_press:(unit -> unit) ->
     ?on_clear:(unit -> unit) ->
     unit ->
     View.t
-  (** A {!Search_field} showing [query], or [hint], beside [picture], and the
-      [content] under it: the field alone while there are no items and no
-      [note], which is a line under the items, as ["No results"]. It is [width]
-      ems wide, 40 unless given. Unless [framed], it is drawn on the panel's
-      colour around it; [framed], it has a panel of its own, and hears the
-      presses on it. {!View.focus} gives the keyboard to its field.
+  (** A {!Search_field} showing [query], or [hint], with [before] and [after] in
+      it at its two ends, and the [content] under it: the field alone while
+      there are no items and no [note], which is a line under the items, as
+      ["No results"]. It is [width] ems wide, 40 unless given, and looks as
+      [style] says, {!normal} unless given. Unless [framed], it is drawn on the
+      panel's colour around it; [framed], it has a panel of its own, and hears
+      the presses on it. {!View.focus} gives the keyboard to its field.
+
+      [picture] is the search's, where the style's [picture_at] says; with none,
+      the field is the whole width, and the query over the items' pictures.
+      Given [on_picture], it is a button that calls it, [picture_tip] its tool
+      tip.
 
       The first item is selected until the arrow keys select another, which
       stays so while there is an item the [same] and the query does not change.
-      [on_open] is given an item pressed, or the selected one on Enter. In a
-      {!Palette}, [on_alternate] is given the selected one on Command with
-      Enter, and if [numbered], Command with 1 to 9 opens the first nine, which
-      say so at their end. [on_unfold] is called when the field is pressed, or
-      on the down arrow, while there are no items. Given [on_clear], a query has
-      a cross after it, which calls it.
+      It ends with [selected_end], an [Arrow] unless given. [on_select] is told
+      of the item selected, or of none, each time that changes, and [on_hover]
+      of the one the pointer is over. [on_open] is given an item pressed, or the
+      selected one on Enter. In a {!Palette}, [on_alternate] is given the
+      selected one on Command with Enter, and if [numbered], Command with 1 to 9
+      opens the first nine, which say so at their end. While there are no items,
+      [on_enter] is called on Enter, and [on_unfold] on the down arrow or when
+      the field is pressed. [on_press] is called whenever it is pressed. Given
+      [on_clear], a query has a cross after it, which calls it.
 
       [list_height] is the most ems the list takes before it scrolls, all the
       room there is unless given. A detail too long is cut at [detail_cut], its
       [End] unless given. [footer] is said under the items or the [Body], each
       with the key that does it: the first at the right, the rest at the left.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
+(** A {!Search_panel} that is part of a window, as a browser's address bar: its
+    picture and field stay in a toolbar, and what is found drops down from them
+    in the same outline, over the rest of the window. *)
+module Search_bar : sig
+  val make :
+    ?height:float Reactive.fixed ->
+    ?style:Search_panel.style Reactive.fixed ->
+    ?picture:Search_panel.picture Reactive.accessor ->
+    ?on_picture:(unit -> unit) ->
+    ?picture_tip:string Reactive.accessor ->
+    ?hint:string Reactive.fixed ->
+    ?before:View.t Reactive.fixed ->
+    ?after:View.t Reactive.fixed ->
+    query:string Reactive.accessor ->
+    on_query:(string -> unit) ->
+    items:'a Search_panel.item list Reactive.accessor ->
+    same:('a -> 'a -> bool) Reactive.fixed ->
+    ?note:string Reactive.accessor ->
+    ?detail_cut:Drawing.cut Reactive.fixed ->
+    ?selected_end:Search_panel.selected_end Reactive.fixed ->
+    ?list_height:float Reactive.accessor ->
+    on_open:('a -> unit) ->
+    ?on_enter:(unit -> unit) ->
+    ?on_select:('a option -> unit) ->
+    ?on_hover:('a option -> unit) ->
+    ?on_unfold:(unit -> unit) ->
+    ?on_press:(unit -> unit) ->
+    ?on_clear:(unit -> unit) ->
+    on_dismiss:(unit -> unit) ->
+    unit ->
+    View.t
+  (** What {!Search_panel.make} says of each argument holds here, but that the
+      [style] is {!Search_panel.compact} unless given, and that [on_unfold] is
+      called on the down arrow alone.
+
+      It is [height] ems tall, which is to be all of its toolbar's, and the
+      field as tall as that and the style's [frame] over and under it leave,
+      whatever its [field_height]; not given, it is as tall as the style makes
+      it. The items begin at its lower edge. [on_dismiss] is called as
+      {!Dropdown} says, for the program to take the items away.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -1120,12 +1338,13 @@ end
 module Tile : sig
   val make :
     ?icon:Icon.source Reactive.accessor ->
+    ?icon_size:float Reactive.fixed ->
     on_click:(unit -> unit) ->
     children:children ->
     unit ->
     View.t
-  (** The children, beside the icon, 48 pixels, if given. [on_click] is called
-      when it is clicked.
+  (** The children, beside the icon, if given, [icon_size] as {!Icon.make} takes
+      its size, 48 unless given. [on_click] is called when it is clicked.
 
       @raise Invalid_argument outside {!App.run}. *)
 
@@ -1211,14 +1430,15 @@ module Icon_button : sig
   val make :
     sign:(hovered:bool -> Drawing.size -> unit Drawing.t list) Reactive.accessor ->
     tip:string Reactive.accessor ->
+    ?size:float Reactive.fixed ->
     ?progress:progress Reactive.accessor ->
     on_click:(unit -> unit) ->
     unit ->
     View.t
-  (** The [sign], on a faint disc while the pointer is over it, [hovered]; or,
-      while its work goes on, a ring that fills. What [sign] reads is followed.
-      [on_click] is called when it is pressed and let go over it while it is
-      [Ready].
+  (** The [sign] in a square of [size] ems, 1.6 unless given, on a faint disc
+      while the pointer is over it, [hovered]; or, while its work goes on, a
+      ring that fills. What [sign] reads is followed. [on_click] is called when
+      it is pressed and let go over it while it is [Ready].
 
       @raise Invalid_argument outside {!App.run}. *)
 end

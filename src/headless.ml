@@ -18,7 +18,9 @@ type node = {
   mutable frame : string;
   mutable margin : string;
   mutable hidden : bool;
+  mutable look : string;
   hears_keys : bool;
+  points : bool;
   keys : Native.id;
   asked_in : Native.id;
 }
@@ -34,7 +36,7 @@ type t = {
 }
 
 let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1)
-    ?(hears_keys = true) ?(asked_in = Native.no_window) kind =
+    ?(hears_keys = true) ?(points = true) ?(asked_in = Native.no_window) kind =
   {
     kind;
     text;
@@ -52,7 +54,9 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1)
     frame = "";
     margin = "";
     hidden = false;
+    look = "";
     hears_keys;
+    points;
     read = [];
     keys;
     asked_in;
@@ -70,7 +74,7 @@ let length name least most =
   let ems = Printf.sprintf "%s %s%g" name in
   if Float.equal most Float.infinity then [ name ^ " fill" ]
   else
-    match (least >= 0., most >= 0.) with
+    match (Float.compare least 0. >= 0, Float.compare most 0. >= 0) with
     | false, false -> []
     | true, true when Float.equal least most -> [ ems "" least ]
     | true, true -> [ Printf.sprintf "%s %g to %g" name least most ]
@@ -84,6 +88,21 @@ let spacing : Native.spacing -> string = function
   | No_spacing -> "0"
   | Window_spacing -> "window"
   | Ems ems -> Printf.sprintf "%g" ems
+
+let rec color_name : Drawing.color -> string = function
+  | Panel -> "panel"
+  | Panel_text -> "panel text"
+  | Document -> "document"
+  | Document_text -> "document text"
+  | Link -> "link"
+  | Selected -> "selected"
+  | Selected_text -> "selected text"
+  | Highlight -> "highlight"
+  | Rgb color -> Printf.sprintf "#%06x" (Color.packed color)
+  | Mixed (a, b, part) ->
+      Printf.sprintf "%s and %g of %s" (color_name a) part (color_name b)
+  | Contrast color -> "against " ^ color_name color
+  | Faded (color, part) -> Printf.sprintf "%s at %g" (color_name color) part
 
 let margin left top right bottom =
   match List.map spacing [ left; top; right; bottom ] with
@@ -128,15 +147,18 @@ let apply t (op : Native.op) =
       on id (fun n -> n.text <- text)
   | Window_show (id, _, _) -> on id (fun n -> n.shown <- true)
   | Window_destroy id | Remove id | Dialog_dismiss id -> gone id
-  | Label_create (id, font, _, _, _) ->
+  | Label_create (id, font, _, _, _, size) ->
       add id
         (node
            (match font with
            | Heading -> "heading"
            | Title -> "title"
-           | Plain | Bold | Fixed -> "label"))
+           | Plain | Bold | Fixed -> "label"));
+      Option.iter
+        (fun size -> on id (fun n -> n.look <- Printf.sprintf "size %g" size))
+        size
   | Button_create (id, text) -> add id (node ~text "button")
-  | Media_button_create (id, symbol, _, _) ->
+  | Media_button_create (id, symbol, _, _, lit) ->
       add id
         (node
            ~text:
@@ -145,7 +167,8 @@ let apply t (op : Native.op) =
              | Play_pause -> "Play"
              | Stop_symbol -> "Stop"
              | Skip_forward -> "Next")
-           "button")
+           "button");
+      on id (fun n -> n.look <- Printf.sprintf "lit #%06x" lit)
   | Set_media_state (id, state) ->
       on id (fun n ->
           n.text <-
@@ -168,7 +191,9 @@ let apply t (op : Native.op) =
   | Pages_create id -> add id (node "pages")
   | Set_page (id, index) | Set_selected (id, index) ->
       on id (fun n -> n.selected <- index)
-  | Slider_create (id, _, _, _) -> add id (node "slider")
+  | Slider_create (id, _, _, _, thumb) ->
+      add id (node "slider");
+      on id (fun n -> n.look <- Printf.sprintf "thumb #%06x" thumb)
   | Progress_create id -> add id (node "progress")
   | Set_value (id, value) ->
       on id (fun n -> n.text <- Printf.sprintf "%g" value)
@@ -177,7 +202,9 @@ let apply t (op : Native.op) =
   | Grid_create (id, _, _) -> add id (node "grid")
   | Grid_columns (id, most) ->
       on id (fun n -> n.note <- Printf.sprintf "at most %d columns" most)
-  | Icon_create (id, _) -> add id (node "icon")
+  | Icon_create (id, size) ->
+      add id (node "icon");
+      on id (fun n -> n.look <- Printf.sprintf "%g pixels" size)
   | Set_icon (id, _, source) -> on id (fun n -> n.text <- source)
   | Tabs_create id -> add id (node "tabs")
   | Add_tab (id, title, child, _) ->
@@ -209,7 +236,10 @@ let apply t (op : Native.op) =
   | Add_settings (window, id) ->
       add id (node ~text:"Settings…" "item");
       append window id
-  | Details_create id -> add id (node "details")
+  | Details_create (id, width, names) ->
+      add id (node "details");
+      on id (fun n ->
+          n.look <- Printf.sprintf "%g ems, names %g at the least" width names)
   | Details_add (id, name, value) ->
       append id name;
       append id value
@@ -233,16 +263,34 @@ let apply t (op : Native.op) =
       add id (node ~text ~asked_in "panel")
   | Menu_ask (id, lines) -> add id (node ~lines "asked menu")
   | Palette_create (id, _, _, _) -> add id (node ~shown:false "palette")
-  | Search_field_create (id, _, _, _, _) -> add id (node "query")
+  | Search_field_create (id, _, _, _, _, before, after) ->
+      add id (node "query");
+      Option.iter (append id) before;
+      Option.iter (append id) after
   | Palette_show (id, shown) -> on id (fun n -> n.shown <- shown)
   | Popover_create (id, _) -> add id (node ~shown:false "popover")
   | Popover_show (id, _, _, _, _) -> on id (fun n -> n.shown <- true)
   | Popover_dismiss id -> on id (fun n -> n.shown <- false)
+  | Dropdown_create (id, _, radius, outline, width) ->
+      add id (node ~shown:false "dropdown");
+      on id (fun n ->
+          n.look <-
+            Printf.sprintf "radius %g, %s" radius
+              (match outline with
+              | Some color ->
+                  Printf.sprintf "outline %s, %g" (color_name color) width
+              | None -> "no outline"))
+  | Dropdown_show (id, shown) -> on id (fun n -> n.shown <- shown)
+  | Set_field_colors (id, background, text, hint) ->
+      on id (fun n ->
+          n.look <-
+            Printf.sprintf "%s on %s, hint %s" (color_name text)
+              (color_name background) (color_name hint))
   | Canvas_scroll _ | Window_full_screen _ -> ()
   | Window_front id -> t.front <- Some id
   | Canvas_create (id, { keys; _ }) -> add id (node ~hears_keys:keys "canvas")
-  | Backdrop_create (id, { keys; _ }) ->
-      add id (node ~hears_keys:keys "backdrop");
+  | Backdrop_create (id, { keys; points; _ }) ->
+      add id (node ~hears_keys:keys ~points "backdrop");
       t.unsized <- (id, 40., 20.) :: t.unsized
   | Set_canvas_size (id, width, height) ->
       on id (fun n -> n.size <- (width, height));
@@ -288,8 +336,10 @@ let apply t (op : Native.op) =
   | Pixel_canvas_create id -> add id (node "pixels")
   | Set_pixel_canvas (id, width, height, _) ->
       on id (fun n -> n.note <- Printf.sprintf "%d by %d" width height)
-  | Text_area_create (id, _, submit, _, _, _) ->
-      add id (node ~keys:submit "text area")
+  | Text_area_create (id, field, submit, _, _, _, column) ->
+      add id (node ~keys:submit "text area");
+      if not field then
+        on id (fun n -> n.look <- Printf.sprintf "column %g ems" column)
   | Split_create (id, _, _) -> add id (node "split")
   | Wrap_create (id, _) -> add id (node "wrap")
   | Live_create id -> add id (node "live view")
@@ -338,6 +388,7 @@ let roots t =
           "skin window";
           "palette";
           "popover";
+          "dropdown";
           "alert";
           "panel";
           "asked menu";
@@ -392,7 +443,7 @@ let rec lines_of t ~indent id =
           @ List.filter_map
               (fun said ->
                 if String.equal said "" then None else Some ("[" ^ said ^ "]"))
-              [ n.margin; n.frame ]
+              [ n.margin; n.frame; n.look ]
         in
         ((indent ^ String.concat " " parts) :: List.mapi list_line n.lines)
         @ held
@@ -431,7 +482,7 @@ let rec settle t =
     t.unread <- [];
     List.iter
       (fun (id, (file, kept)) ->
-        let side = if kept > 0. then kept else 100. in
+        let side = if Float.compare kept 0. > 0 then kept else 100. in
         Ui.dispatch t.ui (Canvas (id, Read (file, kept, side, side))))
       (List.rev unread);
     settle t)
@@ -500,9 +551,18 @@ let press t text =
   | None -> send t (find t (Printf.sprintf "%S to press" text) pressed)
 
 let shortcut t name =
-  match List.assoc_opt name t.shortcuts with
-  | Some id -> send t (Click id)
-  | None -> absent t ("shortcut " ^ name)
+  let dropped =
+    if String.equal name (Key.name Escape) then
+      Ids.fold
+        (fun id n found ->
+          if n.shown && String.equal n.kind "dropdown" then Some id else found)
+        t.nodes None
+    else None
+  in
+  match (dropped, List.assoc_opt name t.shortcuts) with
+  | Some id, _ -> send t (Close id)
+  | None, Some id -> send t (Click id)
+  | None, None -> absent t ("shortcut " ^ name)
 
 let key t key =
   let takes kind (id, n) =
@@ -530,7 +590,8 @@ let point_at t (what : Components.Canvas.pointer) ~x ~y =
   send t
     (find t "canvas" (fun (id, n) ->
          if
-           (String.equal n.kind "canvas" || String.equal n.kind "backdrop")
+           (String.equal n.kind "canvas"
+           || (String.equal n.kind "backdrop" && n.points))
            && n.enabled
          then Some (Native.Canvas (id, event))
          else None))
@@ -642,7 +703,7 @@ let close t title =
   send t
     (find t (Printf.sprintf "window %S" title) (fun (id, n) ->
          match n.kind with
-         | ("window" | "skin window" | "palette" | "popover")
+         | ("window" | "skin window" | "palette" | "popover" | "dropdown")
            when String.equal n.text title ->
              Some (Native.Close id)
          | _ -> None))

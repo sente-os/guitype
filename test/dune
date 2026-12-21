@@ -33,12 +33,29 @@
  (preprocess
   (pps ppx_guitype)))
 
+(foreign_library
+ (archive_name search_field)
+ (enabled_if
+  (= %{system} beos))
+ (language cxx)
+ (names search_field_stubs)
+ (flags
+  (:standard -std=c++17 -Wall)))
+
+(foreign_library
+ (archive_name search_field)
+ (enabled_if
+  (<> %{system} beos))
+ (language c)
+ (names no_search_field))
+
 (test
  (package guitype)
  (name test_haiku)
  (enabled_if
   (= %{system} beos))
  (modules test_haiku)
+ (foreign_archives search_field)
  (libraries
   guitype
   guitype.haiku

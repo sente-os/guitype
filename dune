@@ -1,3 +1,10 @@
+; 4: a dependency's variant is matched with a catch-all, for what it adds.
+; 40, 41, 42: a constructor or a field is named by the type it is used at.
+; 44, 45: an open of a module made to be opened may shadow a name.
+; 48: an optional argument of a function passed on is erased.
+; 67: a functor's unused parameter is written as the signature says.
+; 70: an .mli is held by review, as Hypha's OCAML.md says.
+
 (env
  (_
   (flags

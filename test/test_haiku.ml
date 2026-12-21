@@ -11,6 +11,7 @@ module Log = Guitype.Log
 module Paragraph = Guitype.Paragraph
 module Program = Guitype.Program
 module Reactive = Guitype.Reactive
+module Search_field = Guitype.Search_field
 module Setting = Guitype.Setting
 module Window = Guitype.Window
 
@@ -40,6 +41,11 @@ let ok =
       (testable
          (fun ppf e -> Format.pp_print_string ppf (Haiku.error_to_string e))
          (fun (`Storage a) (`Storage b) -> String.equal a b)))
+
+let folder which =
+  match Files.folder which with
+  | Ok path -> path
+  | Error error -> Alcotest.fail (Files.error_to_string error)
 
 let round_trip () =
   with_file @@ fun path ->
@@ -178,7 +184,9 @@ let message_missing () =
 let folders () =
   List.iter
     (fun (folder, expected) ->
-      Alcotest.(check string) expected expected (Files.folder folder))
+      Alcotest.(check (result string string))
+        expected (Ok expected)
+        (Result.map_error Files.error_to_string (Files.folder folder)))
     [
       (Files.Settings, "/boot/home/config/settings");
       (Cache, "/boot/home/config/cache");
@@ -188,7 +196,7 @@ let folders () =
     ]
 
 let trash () =
-  let path = Filename.concat (Files.folder Cache) "guitype-trash-test" in
+  let path = Filename.concat (folder Cache) "guitype-trash-test" in
   Out_channel.with_open_bin path (fun out -> output_string out "x");
   Alcotest.check ok "moved" (Ok ()) (Files.trash path);
   Alcotest.(check bool) "gone from its folder" false (Sys.file_exists path);
@@ -325,7 +333,7 @@ let an_unknown_package_fails () =
 let settings_name = "guitype-test"
 
 let settings_path =
-  Filename.concat (Files.folder Settings) (settings_name ^ " settings")
+  Filename.concat (folder Settings) (settings_name ^ " settings")
 
 let with_app f =
   let about =
@@ -516,7 +524,7 @@ let a_program_answers name () =
               (equal_message fields answered))
 
 let a_query_is_followed () =
-  let home = Files.folder Home in
+  let home = folder Home in
   let name = Printf.sprintf "guitype-query-%d" (Unix.getpid ()) in
   let file = Filename.concat home name in
   while_running (fun ~clock ->
@@ -578,6 +586,23 @@ let a_frame_holds_what_wraps () =
                Option.is_some !narrow && Option.is_some !beside_room));
         Alcotest.(check (option (float 1.)))
           "as tall with room beside it" !narrow !beside_room)
+
+external uncovered_edges : string -> int = "test_search_field_uncovered_edges"
+
+let a_search_field_keeps_its_frame () =
+  while_running (fun ~clock ->
+      Window.make ~title:(Const "Search field") ~on_close:ignore
+        ~children:
+          [
+            Const
+              (Search_field.make ~hint:(Const "Search") ~text:(Const "")
+                 ~on_change:ignore ());
+          ]
+        ();
+      fun () ->
+        Alcotest.(check bool)
+          "its frame shows above and below it" true
+          (until ~clock (fun () -> uncovered_edges "Search field" = 0)))
 
 let details_leave_no_row_for_nothing () =
   while_running (fun ~clock ->
@@ -682,6 +707,8 @@ let tests () =
             a_frame_holds_what_wraps;
           Alcotest.test_case "a long value under an empty one" `Quick
             details_leave_no_row_for_nothing;
+          Alcotest.test_case "a search field keeps its frame" `Quick
+            a_search_field_keeps_its_frame;
         ] );
       ( "log",
         [

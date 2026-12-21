@@ -107,10 +107,13 @@ value gui_folder_find(value kind) {
   static const directory_which folders[] = {B_USER_SETTINGS_DIRECTORY, B_USER_CACHE_DIRECTORY,
                                             B_USER_NONPACKAGED_DATA_DIRECTORY,
                                             B_SYSTEM_DATA_DIRECTORY, B_USER_DIRECTORY};
+  static const char* const names[] = {"the settings folder", "the cache folder", "the data folder",
+                                      "the system's data folder", "the home folder"};
   int which = Int_val(kind);
   BPath path;
-  find_directory(folders[which], &path, which < 3);
-  CAMLreturn(caml_copy_string(path.Path() != nullptr ? path.Path() : ""));
+  status_t status = find_directory(folders[which], &path, which < 3);
+  if (status != B_OK) CAMLreturn(failure(names[which], status));
+  CAMLreturn(ok(caml_copy_string(path.Path())));
 }
 
 value gui_trash_move(value path) {

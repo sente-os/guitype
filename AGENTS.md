@@ -81,16 +81,19 @@ examples/  never released
 - A window is no larger than its content: `size` is only where it opens,
   and `max_width` and `max_height` the most it grows.
 - Use the system's controls; draw what it lacks with `Canvas`, in OCaml.
-- No comments in an `.ml`, a `dune` file or the C++, but a licence's notice;
-  an `.mli` says each value's contract in odoc, and its `@raise`. Prose short.
-- `(lang dune 3.19)`, above Hypha's 3.18: the first to build one
-  `foreign_library` per system, as `src/dune` does. `make lint` refuses less.
+- No comments in an `.ml`, a `dune` file or the C++, but a licence's notice
+  and the root `dune`'s reason for each warning it turns off; an `.mli` says
+  each value's contract in odoc, and its `@raise`. Prose short.
 
 ## Differences kept
 
 - No package installs a catalogue, `llms.txt`, or pages for agents, and no
   `.mli` names one: guitype has no documentation site to write them from. The
   README links to the interfaces, which are its documents. A site ends this.
+
+- `(lang dune 3.19)`, above Hypha's 3.18: the first to build one
+  `foreign_library` per system, as `src/dune` does, and `make lint` refuses
+  less. It ends when Hypha's baseline reaches 3.19.
 
 - guitype asks for `eio_main`, `mlx` and `ppx_guitype`, which its own code
   does not name: every program on it runs in Eio's loop and writes its views
@@ -110,5 +113,7 @@ examples/  never released
   argument Haiku alone used.
 - `src/log.ml`: `Log.setup` sets the log's reporter and level, because it is
   what a program calls to configure its log, as Spindle's `Log.setup` is.
+- `src/components.ml`: `Search_panel.same_under` compares two views' makers
+  with `==`, because a function has no other equality.
 - `examples/`, `test_components.mlx` and `test_time_field.mlx` open `Guitype`,
   because its tags name the components.
