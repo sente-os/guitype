@@ -641,6 +641,60 @@ let details_leave_no_row_for_nothing () =
                Option.is_some !full && Option.is_some !with_empty));
         Alcotest.(check (option (float 1.))) "as tall" !full !with_empty)
 
+external is_active : string -> bool = "test_front_is_active"
+external minimize : string -> unit = "test_front_minimize"
+external give : string -> unit = "test_front_give"
+
+let covering_id = "application/x-vnd.guitype-test-covering"
+
+let cover () =
+  Eio_main.run @@ fun _env ->
+  match
+    App.run ~id:covering_id ~about:(about "guitype-covering") (fun () ->
+        Program.on_message (fun _sender ~name:_ _fields -> App.quit ());
+        Window.make ~title:(Const "Covering") ~on_close:App.quit
+          ~children:[ Const (Paragraph.make ~children:[ Const long ] ()) ]
+          ())
+  with
+  | Ok () -> ()
+  | Error e -> prerr_endline (App.error_to_string e)
+
+let what_is_opened_comes_to_the_front ~minimized () =
+  let title = "Opening"
+  and second = "Second"
+  and address = "https://example.org/" in
+  while_running (fun ~clock ->
+      let opened = ref [] in
+      App.on_open (fun given -> opened := given);
+      let window title =
+        Window.make ~title:(Const title) ~on_close:ignore
+          ~children:[ Const (Paragraph.make ~children:[ Const long ] ()) ]
+          ()
+      in
+      window title;
+      window second;
+      fun () ->
+        Alcotest.(check bool)
+          "its second window in front" true
+          (until ~clock (fun () -> is_active second));
+        (match Program.start Sys.executable_name ~arguments:[ "--cover" ] with
+        | Ok () -> ()
+        | Error e -> Alcotest.fail (Program.error_to_string e));
+        Fun.protect
+          ~finally:(fun () ->
+            match Program.send covering_id ~name:"quit" [] with
+            | Ok () | Error (`Undelivered _) -> ())
+          (fun () ->
+            Alcotest.(check bool)
+              "behind the other program" true
+              (until ~clock (fun () -> not (is_active second)));
+            if minimized then minimize title;
+            give address;
+            Alcotest.(check bool)
+              "its main window in front" true
+              (until ~clock (fun () -> is_active title));
+            Alcotest.(check (list string)) "opened" [ address ] !opened))
+
 let tests () =
   Alcotest.run "haiku"
     [
@@ -710,6 +764,13 @@ let tests () =
           Alcotest.test_case "a search field keeps its frame" `Quick
             a_search_field_keeps_its_frame;
         ] );
+      ( "opened while it runs",
+        [
+          Alcotest.test_case "comes to the front" `Quick
+            (what_is_opened_comes_to_the_front ~minimized:false);
+          Alcotest.test_case "comes back from Deskbar" `Quick
+            (what_is_opened_comes_to_the_front ~minimized:true);
+        ] );
       ( "log",
         [
           Alcotest.test_case "a line reaches the system log" `Quick
@@ -717,4 +778,7 @@ let tests () =
         ] );
     ]
 
-let () = if Array.mem "--answer" Sys.argv then answer () else tests ()
+let () =
+  if Array.mem "--answer" Sys.argv then answer ()
+  else if Array.mem "--cover" Sys.argv then cover ()
+  else tests ()

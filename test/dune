@@ -38,7 +38,7 @@
  (enabled_if
   (= %{system} beos))
  (language cxx)
- (names search_field_stubs)
+ (names search_field_stubs front_stubs)
  (flags
   (:standard -std=c++17 -Wall)))
 
