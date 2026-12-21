@@ -637,10 +637,12 @@ enum {
   kPanelChosen = 'gpch',
   kPanelDismissed = 'gpdi',
   kPanelOpen = 'gpop',
-  kAlertOpen = 'gaop'
+  kAlertOpen = 'gaop',
+  kToFront = 'gfrt'
 };
 
 bool ask_window(int32 asked, BMessage& message);
+void main_window_to_front();
 
 void open_alert(int32 id) {
   BAlert* alert = nullptr;
@@ -679,6 +681,7 @@ class App : public BApplication {
     Event event{kChosen, kOpened, {}, false};
     event.files = paths_of(message);
     push(std::move(event));
+    main_window_to_front();
   }
 
   void ArgvReceived(int32 argc, char** argv) override {
@@ -690,7 +693,9 @@ class App : public BApplication {
       else if (BEntry(argv[i]).GetPath(&path) == B_OK)
         event.files.push_back(path.Path());
     }
-    if (!event.files.empty()) push(std::move(event));
+    if (event.files.empty()) return;
+    push(std::move(event));
+    main_window_to_front();
   }
 
   void MessageReceived(BMessage* message) override {
@@ -1294,6 +1299,7 @@ class Window : public BWindow {
   void MessageReceived(BMessage* message) override {
     if (message->what == kRefit) return Refit();
     if (message->what == kLeadDrops) return LeadDrops();
+    if (message->what == kToFront) return Activate(true);
     if (message->what == kAlertOpen) return open_alert(message->GetInt32("gui:id", 0));
     if (message->what == kPanelOpen)
       return static_cast<App*>(be_app)->OpenPanel(message->GetInt32("gui:id", 0));
@@ -1407,6 +1413,13 @@ bool ask_window(int32 asked, BMessage& message) {
     if (window != nullptr && window->PostMessage(&message) == B_OK) return true;
   }
   return false;
+}
+
+void main_window_to_front() {
+  std::lock_guard<std::mutex> guard(shared);
+  auto found = windows.find(main_window);
+  if (found == windows.end()) return;
+  if (auto window = dynamic_cast<Window*>(found->second)) window->PostMessage(kToFront);
 }
 
 class SkinWindow : public Window {

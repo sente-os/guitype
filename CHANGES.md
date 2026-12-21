@@ -1,5 +1,11 @@
 # Changes
 
+## 0.8.1 (2026-12-21)
+
+- A program given a file or an address while it runs brings its main window to
+  the front: it stayed behind the program that gave it, so a link followed
+  seemed to do nothing.
+
 ## 0.8.0 (2026-12-21)
 
 - `Haiku.Deskbar.add` keeps the item in the tray: Deskbar dropped it when an
