@@ -1,0 +1,16 @@
+(test
+ (package guitype)
+ (name test_deskbar)
+ (enabled_if
+  (= %{system} beos))
+ (modules test_deskbar)
+ (deps tray_item)
+ (libraries guitype.haiku alcotest eio eio_main mtime unix))
+
+(rule
+ (enabled_if
+  (= %{system} beos))
+ (targets tray_item)
+ (deps tray_item.cpp)
+ (action
+  (system "%{cxx} -shared -fPIC -o %{targets} %{deps} -lbe")))

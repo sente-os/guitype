@@ -6,6 +6,8 @@
     font. *)
 type face = Regular | Italic | Fixed
 
+type font_height = { ascent : float; descent : float; capitals : float }
+
 (** How a time of day is written: as the person's settings say, or always in
     twelve or in twenty-four hours. *)
 type clock = System | Twelve_hours | Twenty_four_hours
@@ -37,8 +39,15 @@ val text_width : string -> float -> bool -> face -> float
 (** [text_width text size bold face] is how many pixels [text] takes across,
     written in [face] at [size] pixels, bold if [bold]. *)
 
+val font_height : float -> bool -> face -> font_height
+(** [font_height size bold face] is how tall a line in [face] is, as the font
+    itself says, in pixels. *)
+
 val field_height : unit -> float
 (** The height of the system's one-line text field, in ems. *)
+
+val field_border : unit -> float
+(** How thick the border of the system's text field is, in pixels. *)
 
 val copy : string -> unit
 (** Puts the text on the clipboard as plain text, in place of what was there. *)
@@ -105,8 +114,9 @@ val reply : string -> string -> Message.t -> (unit, string) result
     data, the system's shared data, and the person's home. *)
 type folder = Settings | Cache | Data | System_data | Home
 
-val find_folder : folder -> string
-(** The folder's path. Settings, Cache and Data are made if they are missing. *)
+val find_folder : folder -> (string, string) result
+(** The folder's path. Settings, Cache and Data are made if they are missing;
+    the error says why the system has none. *)
 
 val move_to_trash : string -> (unit, string) result
 (** Moves the file or folder to the Trash, where the file manager can put it

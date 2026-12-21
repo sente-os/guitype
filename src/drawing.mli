@@ -46,6 +46,11 @@ type color =
   | Contrast of color
   | Faded of color * float
 
+val muted : on:color -> color -> color
+(** [muted ~on color] is the colour of a text that matters less than one in
+    [color], both written on [on]: the details, the notes and the names that
+    guitype writes so itself. *)
+
 (** A step of a path. [Curve_to (a, b, to_)] is a Bézier curve to [to_], drawn
     towards [a] and [b]. *)
 type step =
@@ -149,6 +154,14 @@ val text :
 
 val font_size : unit -> float
 (** The system's plain font size, in pixels: an em. *)
+
+type font_height = { ascent : float; descent : float; capitals : float }
+(** How far a font goes over its baseline and under it, and how tall its
+    capitals are, in pixels. *)
+
+val font_height : ?bold:bool -> ?face:face -> size:float -> unit -> font_height
+(** Of the system's font at [size] pixels, [Regular] and not bold unless told:
+    what a program measures a line by, whichever font the person has. *)
 
 val text_width : ?bold:bool -> ?face:face -> size:float -> string -> float
 (** How many pixels the text takes across at [size] pixels, [Regular] and not

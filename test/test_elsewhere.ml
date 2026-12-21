@@ -122,8 +122,8 @@ let what_needs_haiku_fails () =
         "no Trash" true
         (Result.is_error (Files.trash "/none"));
       Alcotest.(check bool)
-        "a folder" false
-        (String.equal "" (Files.folder Settings)))
+        "a folder" true
+        (Result.is_ok (Files.folder Settings)))
 
 let no_key_store () =
   Eio_main.run @@ fun _env ->

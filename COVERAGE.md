@@ -10,6 +10,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | Shortcuts, `BMessageFilter` | `Window` (`shortcuts`) | done |
 | `BWindow`, floating launcher | `Palette` | done |
 | `BWindow`, under a Deskbar item | `Popover`, `App.on_tray` | done |
+| `BWindow`, as auto-completion's list | `Dropdown` | done |
 | `BView::MakeFocus` | `View.focus` | done |
 | `BView`, custom drawing | `Canvas`, `Backdrop`, `Empty` | done |
 | `BShape`, `BPicture`, `BGradient`, `BPolygon` | `Canvas` | partial |
@@ -33,7 +34,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BRadioButton` | | not yet |
 | `BTextControl` | `Text_field` | done |
 | `BTextControl`, for searching | `Search_field` | done |
-| `BTextControl`, over what it finds | `Search_panel` | done |
+| `BTextControl`, over what it finds | `Search_panel`, `Search_bar` | done |
 | `BTextView`, read-only | `Paragraph` | done |
 | `BTextView`, editable | `Text_area` | done |
 | `BStringView` | `Label`, `Heading`, `Title` | done |

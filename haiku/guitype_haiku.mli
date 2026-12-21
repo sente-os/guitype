@@ -104,7 +104,10 @@ end
 module Deskbar : sig
   val add : name:string -> string -> (unit, [> error ]) result
   (** [add ~name path] puts the item of the program at [path] in the tray,
-      unless an item [name] is there already. *)
+      unless an item [name] is there already, and keeps it there until
+      [remove name]: Deskbar drops an item when its file is replaced, as an
+      update of its package replaces it, and the item is then made again from
+      the new file. *)
 
   val remove : string -> (unit, [> error ]) result
   (** Takes the item of that name out of the tray; [Ok] if it is not there. *)

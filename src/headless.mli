@@ -12,9 +12,9 @@ val run : (unit -> unit) -> (t -> 'a) -> 'a
 
 val screen : t -> string
 (** What is shown, a line a view, indented as they hold each other: each window,
-    palette, popover, alert, file panel and asked menu that is open, in the
-    order they were made; the window last brought to the front says so, and an
-    alert or a file panel says [of] which window it was asked. *)
+    palette, popover, dropdown, alert, file panel and asked menu that is open,
+    in the order they were made; the window last brought to the front says so,
+    and an alert or a file panel says [of] which window it was asked. *)
 
 val settle : t -> unit
 (** Lets every fiber run, and applies what changed, until nothing more does.
@@ -31,7 +31,7 @@ val press : t -> string -> unit
 
 val shortcut : t -> string -> unit
 (** Presses the window's shortcut of that name, as {!Key.name} writes it:
-    [Alt+W] or [Escape].
+    [Alt+W] or [Escape], which a dropdown shown takes first.
 
     @raise Invalid_argument if no window has one. *)
 
@@ -47,7 +47,8 @@ val double_press : t -> string -> unit
     @raise Invalid_argument if none has it. *)
 
 val point_at : t -> Components.Canvas.pointer -> x:float -> y:float -> unit
-(** Points at the first enabled canvas or backdrop at [x], [y] pixels.
+(** Points at the first enabled canvas, or backdrop that hears the pointer, at
+    [x], [y] pixels.
 
     @raise Invalid_argument if there is none. *)
 
@@ -95,8 +96,8 @@ val menu_on : t -> string -> unit
     @raise Invalid_argument if no list that has a menu has it. *)
 
 val close : t -> string -> unit
-(** Closes the window, palette or popover of that title, as its close button
-    would.
+(** Closes the window, palette, popover or dropdown of that title, as its close
+    button would.
 
     @raise Invalid_argument if there is none. *)
 

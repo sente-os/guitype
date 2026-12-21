@@ -222,6 +222,9 @@ enum Op_tag {
   kSetLive,
   kClearLive,
   kSetCursor,
+  kDropdownCreate,
+  kDropdownShow,
+  kSetFieldColors,
 };
 
 enum Canvas_event { kSized, kPressed, kMoved, kKey, kFocused, kScrolled, kRead, kSeen, kPressedSecondary, kLeftIt, kLetGo };
@@ -384,6 +387,7 @@ struct Op {
   };
   std::vector<Span> spans;
   std::vector<float> weights;
+  std::vector<Color> colors;
   std::vector<std::pair<BRect, std::string>> tips;
   int32 from = 0, upto = 0;
 };
@@ -418,6 +422,8 @@ std::unordered_map<BView*, Sizings> sizings;
 class FittedScroll;
 bool is_fitted(BView* view);
 bool shows_backdrop(BView* view);
+BWindow* window_of(int32 id);
+BView* view_of(int32 id);
 
 void yield_to(float wanted_least, float wanted_most, float natural, float* least,
               float* preferred, float* most) {
@@ -850,6 +856,15 @@ struct Declared_key {
   int32 id;
 };
 
+BSize item_size(const std::vector<std::string>& items) {
+  BPopUpMenu column("measured", false, false);
+  for (const std::string& item : items) column.AddItem(new BMenuItem(item.c_str(), nullptr));
+  BSize size(0, 0);
+  column.GetPreferredSize(&size.width, &size.height);
+  if (BMenuItem* first = column.ItemAt(0)) size.height = first->Frame().Height();
+  return size;
+}
+
 void ask_menu(int32 id, const std::vector<std::string>& items) {
   std::thread([id, items] {
     BPopUpMenu menu("asked", false, false);
@@ -906,6 +921,201 @@ void report(BMessage* message) {
   }
 }
 
+class RoundedPanel : public BGroupView {
+ public:
+  explicit RoundedPanel(float radius) : BGroupView(B_VERTICAL, 0), radius_(roundf(radius)) {
+    if (Rounded()) SetFlags(Flags() | B_WILL_DRAW | B_DRAW_ON_CHILDREN | B_FULL_UPDATE_ON_RESIZE);
+  }
+
+  bool Rounded() const { return radius_ > 0; }
+
+  void Join(float radius) {
+    joined_ = true;
+    radius_ = roundf(radius);
+    SetFlags(Flags() | B_WILL_DRAW | B_DRAW_ON_CHILDREN | B_FULL_UPDATE_ON_RESIZE);
+  }
+
+  void Capture(BRect window) {
+    if (!Rounded()) return;
+    BScreen screen(Window());
+    BRect strip(window.left, window.top, window.left + radius_ - 1, screen.Frame().bottom);
+    left_.Take(screen, strip);
+    right_.Take(screen, strip.OffsetByCopy(window.Width() + 1 - radius_, 0));
+  }
+
+  void Outline(Color line, float width) {
+    line_ = line;
+    line_width_ = line ? std::max(1.0f, roundf(width)) : 0;
+    Invalidate();
+  }
+
+  void DrawAfterChildren(BRect) override {
+    BRect bounds = Bounds();
+    PushState();
+    SetDrawingMode(B_OP_COPY);
+    rgb_color panel = ViewColor();
+    rgb_color line = line_ ? line_(this) : panel;
+    SetHighColor(line);
+    for (float in = 0; in < line_width_; in++) StrokeRect(Shape().InsetByCopy(in, in));
+    BRect corner(0, 0, radius_ - 1, radius_ - 1);
+    float right = bounds.right + 1 - radius_, bottom = bounds.bottom + 1 - radius_;
+    if (!joined_) {
+      DrawCorner(left_, corner, line, panel);
+      DrawCorner(right_, corner.OffsetToCopy(right, 0), line, panel);
+    }
+    DrawCorner(left_, corner.OffsetToCopy(0, bottom), line, panel);
+    DrawCorner(right_, corner.OffsetToCopy(right, bottom), line, panel);
+    PopState();
+  }
+
+ private:
+  BRect Shape() const {
+    BRect shape = Bounds();
+    if (joined_) shape.top -= 2 * radius_;
+    return shape;
+  }
+
+  struct Behind {
+    BRect place;
+    std::unique_ptr<BBitmap> pixels;
+
+    void Take(BScreen& screen, BRect strip) {
+      place = strip;
+      pixels.reset(new BBitmap(strip.OffsetToCopy(B_ORIGIN), B_RGB32));
+      if (pixels->InitCheck() != B_OK || screen.ReadBitmap(pixels.get(), false, &strip) != B_OK)
+        pixels.reset();
+    }
+  };
+
+  BRegion Inside(BRect corner) const {
+    BRegion inside;
+    float reach = radius_ - 1 - line_width_;
+    bool left = corner.left == Bounds().left, top = corner.top == Bounds().top;
+    for (float far = 1; far <= reach; far++) {
+      float across = floorf(sqrtf(reach * reach - far * far));
+      if (across < 1) continue;
+      float y = top ? corner.bottom + 1 - far : corner.top - 1 + far;
+      inside.Include(left ? BRect(corner.right + 1 - across, y, corner.right, y)
+                          : BRect(corner.left, y, corner.left - 1 + across, y));
+    }
+    return inside;
+  }
+
+  void DrawCorner(const Behind& behind, BRect corner, rgb_color line, rgb_color panel) {
+    if (behind.pixels == nullptr) return;
+    BRegion clip(corner);
+    BRegion inside = Inside(corner);
+    clip.Exclude(&inside);
+    ConstrainClippingRegion(&clip);
+    DrawBitmap(behind.pixels.get(),
+               ConvertToScreen(corner).OffsetBySelf(-behind.place.left, -behind.place.top), corner);
+    BRect bounds = Shape();
+    SetHighColor(line);
+    FillRoundRect(bounds, radius_, radius_);
+    SetHighColor(panel);
+    FillRoundRect(bounds.InsetByCopy(line_width_, line_width_), radius_ - line_width_,
+                  radius_ - line_width_);
+    ConstrainClippingRegion(nullptr);
+  }
+
+  float radius_;
+  bool joined_ = false;
+  Color line_ = [](const BView* view) {
+    return mix_color(view->ViewColor(), ui_color(B_PANEL_TEXT_COLOR), 97);
+  };
+  float line_width_ = 1;
+  Behind left_, right_;
+};
+
+class Dropdown : public BWindow {
+ public:
+  Dropdown(int32 id, int32 under, float radius)
+      : BWindow(BRect(0, 0, 100, 100), "",
+                radius > 0 ? B_NO_BORDER_WINDOW_LOOK : B_BORDERED_WINDOW_LOOK,
+                B_FLOATING_SUBSET_WINDOW_FEEL,
+                B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
+                    B_NOT_MINIMIZABLE | B_AVOID_FOCUS | B_WILL_ACCEPT_FIRST_CLICK |
+                    B_ASYNCHRONOUS_CONTROLS),
+        id_(id),
+        under_(under),
+        joined_(radius > 0) {
+    SetLayout(new BGroupLayout(B_VERTICAL, 0));
+    content_ = new RoundedPanel(0);
+    if (joined_) {
+      content_->Join(radius);
+      content_->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+    }
+    GetLayout()->AddView(content_);
+  }
+
+  BGroupLayout* Content() const { return content_->GroupLayout(); }
+  int32 Under() const { return under_; }
+  void Outline(Color line, float width) { content_->Outline(line, width); }
+
+  void Present(BWindow* over, BRect anchor) {
+    if (over != over_) {
+      if (over_ != nullptr) RemoveFromSubset(over_);
+      AddToSubset(over);
+      over_ = over;
+    }
+    if (!IsHidden()) {
+      Follow(anchor);
+      return;
+    }
+    anchor_ = anchor;
+    Place(anchor);
+    if (joined_) content_->Capture(Frame());
+    Show();
+  }
+
+  void Dismiss() {
+    if (!IsHidden()) Hide();
+  }
+
+  void Follow(BRect anchor) {
+    if (joined_ && anchor != anchor_ && !IsHidden()) push({kClose, id_, {}, false});
+    anchor_ = anchor;
+    Place(anchor);
+  }
+
+  void Place(BRect anchor) {
+    BLayout* layout = GetLayout();
+    float border = joined_ ? 0 : kBorder, gap = joined_ ? 0 : kGap;
+    float width = joined_ ? anchor.Width() : layout->PreferredSize().Width();
+    float height = layout->PreferredSize().Height();
+    if (layout->HasHeightForWidth()) layout->GetHeightForWidth(width, nullptr, nullptr, &height);
+    ResizeTo(width, height);
+    BRect screen = BScreen(this).Frame();
+    float left = std::min(anchor.left + border, screen.right - width - border);
+    float top = anchor.bottom + 1 + gap + border;
+    float above = anchor.top - 1 - gap - border - height;
+    if (!joined_ && top + height > screen.bottom && above >= screen.top) top = above;
+    MoveTo(std::max(screen.left + border, left), top);
+  }
+
+  bool QuitRequested() override { return false; }
+
+  void MessageReceived(BMessage* message) override {
+    BRect anchor;
+    if (message->what == kEvent)
+      report(message);
+    else if (message->what == kFollow && message->FindRect("anchor", &anchor) == B_OK)
+      Follow(anchor);
+    else
+      BWindow::MessageReceived(message);
+  }
+
+  static constexpr uint32 kFollow = 'gflw';
+
+ private:
+  static constexpr float kBorder = 1, kGap = 2;
+  int32 id_, under_;
+  bool joined_;
+  BRect anchor_;
+  BWindow* over_ = nullptr;
+  RoundedPanel* content_;
+};
+
 class Window : public BWindow {
  public:
   Window(int32 id, bool main, float margin, bool resizable,
@@ -913,14 +1123,14 @@ class Window : public BWindow {
       : BWindow(BRect(0, 0, 320, 200), "", look, B_NORMAL_WINDOW_FEEL,
                 B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS |
                     (resizable ? 0 : B_NOT_RESIZABLE) |
-                    // A utility window is resized, but not zoomed, as the
-                    // guidelines say.
                     (resizable && (main || look == B_DOCUMENT_WINDOW_LOOK)
                          ? 0
                          : B_NOT_ZOOMABLE)),
         id_(id) {
     AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN,
                                        &Window::FilterKey));
+    AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_MOUSE_DOWN,
+                                       &Window::FilterPress));
     BGroupLayout* layout = new BGroupLayout(B_VERTICAL, 0);
     SetLayout(layout);
     if (main) {
@@ -1003,6 +1213,28 @@ class Window : public BWindow {
 
   void Declare(Declared_key key) { keys_.push_back(key); }
 
+  void Drop(int32 id, int32 under) {
+    Undrop(id);
+    drops_.push_back({id, under});
+  }
+
+  void Undrop(int32 id) {
+    drops_.erase(std::remove_if(drops_.begin(), drops_.end(),
+                                [id](const Dropped& drop) { return drop.id == id; }),
+                 drops_.end());
+  }
+
+  void LeadDrops() {
+    for (const Dropped& drop : drops_) {
+      BView* under = view_of(drop.under);
+      BWindow* window = window_of(drop.id);
+      if (under == nullptr || window == nullptr) continue;
+      BMessage follow(Dropdown::kFollow);
+      follow.AddRect("anchor", under->ConvertToScreen(under->Bounds()));
+      window->PostMessage(&follow);
+    }
+  }
+
   void SetToolbar(BView* bar) {
     if (bar->Parent() != nullptr) bar->RemoveSelf();
     static_cast<BGroupLayout*>(GetLayout())->AddView(bar_ != nullptr ? 1 : 0, bar);
@@ -1041,16 +1273,27 @@ class Window : public BWindow {
 
   bool Keeps() const { return !full_ && !PlaceField().empty(); }
 
-  void FrameMoved(BPoint) override { KeepPlaceSoon(); }
-  void FrameResized(float, float) override { KeepPlaceSoon(); }
+  void FrameMoved(BPoint) override {
+    KeepPlaceSoon();
+    if (!drops_.empty()) PostMessage(kLeadDrops);
+  }
+
+  void FrameResized(float, float) override {
+    KeepPlaceSoon();
+    if (!drops_.empty()) PostMessage(kLeadDrops);
+  }
 
   void WindowActivated(bool active) override {
     BWindow::WindowActivated(active);
-    if (active) used_window = id_;
+    if (active)
+      used_window = id_;
+    else
+      for (const Dropped& drop : drops_) push({kClose, drop.id, {}, false});
   }
 
   void MessageReceived(BMessage* message) override {
     if (message->what == kRefit) return Refit();
+    if (message->what == kLeadDrops) return LeadDrops();
     if (message->what == kAlertOpen) return open_alert(message->GetInt32("gui:id", 0));
     if (message->what == kPanelOpen)
       return static_cast<App*>(be_app)->OpenPanel(message->GetInt32("gui:id", 0));
@@ -1078,6 +1321,11 @@ class Window : public BWindow {
     bool command = (modifiers & B_COMMAND_KEY) != 0;
     bool shift = (modifiers & B_SHIFT_KEY) != 0;
     int32 raw_char = tolower(message->GetInt32("raw_char", 0));
+    if (raw_char == B_ESCAPE && !command && !shift && !window->drops_.empty()) {
+      if (!held_escape(message))
+        for (const Dropped& drop : window->drops_) push({kClose, drop.id, {}, false});
+      return B_SKIP_MESSAGE;
+    }
     for (const auto& [shortcut, id] : window->keys_) {
       if (shortcut.key == raw_char && shortcut.command == command && shortcut.shift == shift) {
         if (!held_escape(message)) push({kClick, id, {}, false});
@@ -1087,10 +1335,25 @@ class Window : public BWindow {
     return B_DISPATCH_MESSAGE;
   }
 
+  static filter_result FilterPress(BMessage*, BHandler** target, BMessageFilter* filter) {
+    Window* window = static_cast<Window*>(filter->Looper());
+    for (const Dropped& drop : window->drops_) {
+      BView* under = view_of(drop.under);
+      BView* pressed = dynamic_cast<BView*>(*target);
+      while (pressed != nullptr && pressed != under) pressed = pressed->Parent();
+      if (pressed == nullptr) push({kClose, drop.id, {}, false});
+    }
+    return B_DISPATCH_MESSAGE;
+  }
+
  protected:
   int32 id_;
 
  private:
+  struct Dropped {
+    int32 id, under;
+  };
+
   class Body : public BGroupView {
    public:
     explicit Body(std::function<void()> changed)
@@ -1117,7 +1380,7 @@ class Window : public BWindow {
   bool fits_ = false;
   bool refitting_ = false;
   BSize least_;
-  static constexpr uint32 kKeepPlace = 'gkpl', kRefit = 'grft';
+  static constexpr uint32 kKeepPlace = 'gkpl', kRefit = 'grft', kLeadDrops = 'gldr';
   static constexpr bigtime_t kStill = 500000;
 
   void KeepPlaceSoon() {
@@ -1132,6 +1395,7 @@ class Window : public BWindow {
   std::string place_;
   int32 drop_id_ = -1;
   std::vector<Declared_key> keys_;
+  std::vector<Dropped> drops_;
 };
 
 bool ask_window(int32 asked, BMessage& message) {
@@ -1934,6 +2198,17 @@ class Button : public BButton {
   }
 };
 
+constexpr float kMuted = 0.4f, kHint = 0.55f;
+
+rgb_color fainter(float part) {
+  return mix_color(ui_color(B_DOCUMENT_TEXT_COLOR), ui_color(B_DOCUMENT_BACKGROUND_COLOR),
+                   static_cast<uint8>(part * 255));
+}
+
+rgb_color color_of_packed(int32 color) {
+  return make_color((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
+}
+
 // The media buttons are MediaPlayer's SymbolButton and PlayPauseButton, and
 // its symbols, from Haiku: Copyright 2010, Stephan Aßmus
 // <superstippi@gmx.de>, distributed under the terms of the MIT License.
@@ -1942,8 +2217,8 @@ class MediaButton : public BButton {
   enum Symbol { kSkipBack, kPlayPause, kStop, kSkipForward };
   enum State { kPlaying, kPaused, kStopped };
 
-  MediaButton(int32 symbol, uint32 borders, BMessage* message)
-      : BButton(nullptr, nullptr, message), symbol_(symbol), borders_(borders) {
+  MediaButton(int32 symbol, uint32 borders, rgb_color lit, BMessage* message)
+      : BButton(nullptr, nullptr, message), symbol_(symbol), borders_(borders), lit_(lit) {
     Shape();
   }
 
@@ -2075,12 +2350,11 @@ class MediaButton : public BButton {
   }
 
   void Fill(BShape& symbol, BPoint offset, float height, bool active, rgb_color base) {
-    static const rgb_color green = {116, 224, 0, 255};
     MovePenTo(offset);
     BGradientLinear gradient;
     if (active) {
-      gradient.AddColor(green, 0);
-      gradient.AddColor(tint_color(green, B_LIGHTEN_1_TINT), 255);
+      gradient.AddColor(lit_, 0);
+      gradient.AddColor(tint_color(lit_, B_LIGHTEN_1_TINT), 255);
     } else {
       gradient.AddColor(tint_color(base, B_DARKEN_1_TINT), 0);
       gradient.AddColor(base, 255);
@@ -2089,7 +2363,7 @@ class MediaButton : public BButton {
     gradient.SetEnd(BPoint(offset.x, offset.y + height));
     FillShape(&symbol, gradient);
     if (active) {
-      SetHighColor(tint_color(green, B_DARKEN_3_TINT));
+      SetHighColor(tint_color(lit_, B_DARKEN_3_TINT));
       MovePenBy(0.5, 0.5);
       StrokeShape(&symbol);
     }
@@ -2119,6 +2393,7 @@ class MediaButton : public BButton {
 
   int32 symbol_;
   uint32 borders_;
+  rgb_color lit_;
   int32 state_ = kStopped;
   std::unique_ptr<BShape> first_, second_;
 };
@@ -2143,15 +2418,15 @@ class CheckBox : public BCheckBox {
 
 class Slider : public BSlider {
  public:
-  Slider(int32 id, bool triangle, int32 color, float thickness)
+  Slider(int32 id, bool triangle, int32 color, float thickness, rgb_color thumb)
       : BSlider("slider", nullptr, event_message(id, kSelect), 0, kSteps, B_HORIZONTAL,
-                triangle ? B_TRIANGLE_THUMB : B_BLOCK_THUMB) {
+                triangle ? B_TRIANGLE_THUMB : B_BLOCK_THUMB),
+        thumb_(thumb) {
     float em = be_plain_font->Size();
     SetModificationMessage(event_message(id, kSelect));
     SetBarThickness(roundf(thickness * em));
     rgb_color fill = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_3_TINT);
-    if (color >= 0)
-      fill = make_color((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
+    if (color >= 0) fill = color_of_packed(color);
     UseFillColor(true, &fill);
     own_size(this, BSize(ceilf(kWidth * em), B_SIZE_UNSET), kUnset,
              BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -2205,13 +2480,14 @@ class Slider : public BSlider {
     if (!IsEnabled()) return;
     if (Style() == B_BLOCK_THUMB) return BSlider::DrawThumb();
     BRect frame = ThumbFrame();
-    be_control_look->DrawSliderTriangle(this, frame, frame, make_color(255, 52, 52), 0,
+    be_control_look->DrawSliderTriangle(this, frame, frame, thumb_, 0,
                                         B_HORIZONTAL);
   }
 
  private:
   static const int32 kSteps = 1000;
   static constexpr float kWidth = 5;
+  rgb_color thumb_;
 };
 
 class Scrolled {
@@ -2224,6 +2500,15 @@ bool at_window_right(BView* view) {
   BWindow* window = view->Window();
   if (window == nullptr) return false;
   return view->ConvertToScreen(view->Bounds()).right >= window->Frame().right - 1;
+}
+
+bool line_above(BView* view) {
+  BWindow* window = view->Window();
+  if (window == nullptr) return false;
+  BPoint corner = window->ConvertFromScreen(view->ConvertToScreen(view->Bounds().LeftTop()));
+  if (corner.y < 1) return true;
+  BView* there = window->FindView(corner + BPoint(1, -1));
+  return dynamic_cast<BSeparatorView*>(there) != nullptr || dynamic_cast<BMenuBar*>(there) != nullptr;
 }
 
 constexpr float kKnobSize = 18;
@@ -2250,7 +2535,7 @@ class KnobScrollView : public BScrollView {
     if (bar == nullptr) return;
     float room = knob_room(this);
     if (ScrollBar(B_HORIZONTAL) == nullptr && room > 0) bar->ResizeBy(0, -room);
-    if (Border() == B_NO_BORDER) {
+    if (Border() == B_NO_BORDER && line_above(this)) {
       bar->MoveBy(0, -1);
       bar->ResizeBy(0, 1);
     }
@@ -2267,7 +2552,7 @@ class ScrollPane : public BView {
       : BView("scroll pane", 0),
         target_(target),
         scrolled_(target),
-        bar_(new BScrollBar(BRect(0, 0, 14, 40), nullptr, target, 0, 0, B_VERTICAL)) {
+        bar_(new BScrollBar(nullptr, target, 0, 0, B_VERTICAL)) {
     SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
     AddChild(target_);
     AddChild(bar_);
@@ -2297,8 +2582,9 @@ class ScrollPane : public BView {
     target_->MoveTo(0, 0);
     float past = past_edge(this);
     target_->ResizeTo(over ? room.Width() - bar - 1 + past : room.Width(), room.Height());
-    bar_->MoveTo(room.Width() - bar + past, -1);
-    bar_->ResizeTo(bar, room.Height() + 1 - knob_room(this));
+    float above = line_above(this) ? 1 : 0;
+    bar_->MoveTo(room.Width() - bar + past, -above);
+    bar_->ResizeTo(bar, room.Height() + above - knob_room(this));
   }
 
  private:
@@ -2421,7 +2707,7 @@ class FittedScroll : public BView {
   FittedScroll(bool document, float margin, bool follow)
       : BView("fitted scroll", 0),
         group_(new ScrollableGroup(document, margin, follow)),
-        bar_(new BScrollBar(BRect(0, 0, 14, 40), nullptr, group_, 0, 0, B_VERTICAL)) {
+        bar_(new BScrollBar(nullptr, group_, 0, 0, B_VERTICAL)) {
     SetViewUIColor(document ? B_DOCUMENT_BACKGROUND_COLOR : B_PANEL_BACKGROUND_COLOR);
     AddChild(group_);
     AddChild(bar_);
@@ -3386,6 +3672,27 @@ class Table : public BColumnListView {
   bool quiet_ = false;
 };
 
+float capital_height(const BFont& font) {
+  static std::mutex measuring;
+  static std::map<std::pair<uint32, uint16>, float> measured;
+  std::lock_guard<std::mutex> guard(measuring);
+  auto key = std::make_pair(font.FamilyAndStyle(), font.Face());
+  auto known = measured.find(key);
+  if (known == measured.end()) {
+    const float size = 100;
+    BFont large(font);
+    large.SetSize(size);
+    large.SetRotation(0);
+    BRect capital;
+    large.GetBoundingBoxesAsGlyphs("H", 1, B_PRINTING_METRIC, &capital);
+    font_height height;
+    large.GetHeight(&height);
+    float tall = capital.IsValid() && capital.top < 0 ? -capital.top : height.ascent;
+    known = measured.emplace(key, tall / size).first;
+  }
+  return known->second * font.Size();
+}
+
 class Query : public BTextView {
  public:
   Query(int32 id, const std::string& hint, float scale, bool keys)
@@ -3394,25 +3701,42 @@ class Query : public BTextView {
     SetStylable(false);
     DisallowChar('\n');
     DisallowChar(B_TAB);
-    SetInsets(0, 0, 0, 0);
     BFont font(be_plain_font);
     font.SetSize(be_plain_font->Size() * scale);
     SetFontAndColor(&font);
     font_height height;
     font.GetHeight(&height);
-    float line = ceilf(height.ascent + height.descent + height.leading);
-    SetExplicitMinSize(BSize(B_SIZE_UNSET, line));
-    SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, line));
+    line_ = ceilf(height.ascent + height.descent + height.leading);
+    base_ = height.ascent + 1;
+    uneven_ = 2 * base_ - capital_height(font) - line_;
+    spare_ = ceilf(2 + fabsf(uneven_));
+    Center(line_ + spare_);
+    SetExplicitMinSize(BSize(B_SIZE_UNSET, line_ + spare_ - 1));
+    SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, line_ + spare_ - 1));
+  }
+
+  void Fill() {
+    fills_ = true;
+    SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+  }
+
+  float Spare() const { return spare_; }
+
+  void Paint(Color back, Color text, Color hint) {
+    back_ = back;
+    text_ = text;
+    hint_color_ = hint;
+    if (Window() != nullptr) Apply();
   }
 
   void AttachedToWindow() override {
     BTextView::AttachedToWindow();
-    SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-    SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-    rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
-    BFont font;
-    GetFontAndColor(0, &font);
-    SetFontAndColor(&font, B_FONT_ALL, &text);
+    Apply();
+  }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what == B_COLORS_UPDATED) Apply();
+    BTextView::MessageReceived(message);
   }
 
   void Draw(BRect update) override {
@@ -3425,13 +3749,14 @@ class Query : public BTextView {
     PushState();
     SetFont(&font);
     SetDrawingMode(B_OP_OVER);
-    SetHighColor(mix_color(ViewColor(), ui_color(B_DOCUMENT_TEXT_COLOR), 115));
-    DrawString(hint_.c_str(), TextRect().LeftTop() + BPoint(2, ceilf(height.ascent)));
+    SetHighColor(hint_color_(this));
+    DrawString(hint_.c_str(), TextRect().LeftTop() + BPoint(0, base_));
     PopState();
   }
 
   void FrameResized(float width, float height) override {
     BTextView::FrameResized(width, height);
+    if (fills_) Center(height + 1);
     if (TextRect().right <= width) ScrollTo(0, Bounds().top);
   }
 
@@ -3487,6 +3812,21 @@ class Query : public BTextView {
     push(std::move(event));
   }
 
+  void Center(float tall) {
+    float spare = std::max(spare_, tall - line_);
+    SetInsets(0, (spare - uneven_) / 2, 0, (spare + uneven_) / 2);
+  }
+
+  void Apply() {
+    SetViewColor(back_(this));
+    SetLowColor(back_(this));
+    rgb_color text = text_(this);
+    BFont font;
+    GetFontAndColor(0, &font);
+    SetFontAndColor(&font, B_FONT_ALL, &text);
+    Invalidate();
+  }
+
   void Report() {
     if (quiet_) return;
     if (Window() != nullptr)
@@ -3503,25 +3843,58 @@ class Query : public BTextView {
   int32 id_;
   std::string hint_;
   bool keys_;
+  Color back_ = [](const BView*) { return ui_color(B_DOCUMENT_BACKGROUND_COLOR); };
+  Color text_ = [](const BView*) { return ui_color(B_DOCUMENT_TEXT_COLOR); };
+  Color hint_color_ = [](const BView*) { return fainter(kHint); };
   bool quiet_ = false;
+  bool fills_ = false;
+  float line_ = 0;
+  float base_ = 0;
+  float uneven_ = 0;
+  float spare_ = 0;
 };
 
 class SearchField : public BGroupView {
  public:
   SearchField(Query* query, bool border)
-      : BGroupView(B_VERTICAL, 0), query_(query), border_(border) {
-    SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
+      : BGroupView("search field", B_HORIZONTAL, 0),
+        query_(query),
+        border_(border) {
+    SetFlags(Flags() | B_WILL_DRAW | B_DRAW_ON_CHILDREN | B_FULL_UPDATE_ON_RESIZE);
     SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-    float side = roundf(be_plain_font->Size() / 2);
-    GroupLayout()->SetInsets(side, side / 2, side, side / 2);
-    query->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_MIDDLE));
+    float inset = roundf(be_plain_font->Size() / 2);
+    float side = border ? inset : 0;
+    float above = border ? std::max(0.0f, (inset - query->Spare()) / 2) : 0;
+    GroupLayout()->SetInsets(side, above, side, above);
+    if (!border) query->Fill();
+    query->SetExplicitAlignment(BAlignment(
+        B_ALIGN_USE_FULL_WIDTH, border ? B_ALIGN_MIDDLE : B_ALIGN_USE_FULL_HEIGHT));
     GroupLayout()->AddView(query);
   }
 
   Query* Input() const { return query_; }
 
-  void Draw(BRect update) override {
-    BGroupView::Draw(update);
+  void Hold(BView* before, BView* after) {
+    if (before != nullptr) GroupLayout()->AddView(0, before);
+    if (after != nullptr) GroupLayout()->AddView(after);
+  }
+
+  void Paint(Color back, Color text, Color hint) {
+    back_ = back;
+    SetViewColor(back_(this));
+    Invalidate();
+    query_->Paint(back, text, hint);
+  }
+
+  void MessageReceived(BMessage* message) override {
+    if (message->what == B_COLORS_UPDATED && back_) {
+      SetViewColor(back_(this));
+      Invalidate();
+    }
+    BGroupView::MessageReceived(message);
+  }
+
+  void DrawAfterChildren(BRect update) override {
     if (!border_) return;
     BRect bounds = Bounds();
     be_control_look->DrawTextControlBorder(this, bounds, update,
@@ -3532,6 +3905,7 @@ class SearchField : public BGroupView {
  private:
   Query* query_;
   bool border_;
+  Color back_;
 };
 
 class Popover : public BWindow {
@@ -3654,7 +4028,6 @@ class PictureReader {
     reader.more_.notify_one();
   }
 
-  // A canvas resized wants its pictures at each size only until the next.
   static void Forget(BMessenger target, const std::string& file, float height) {
     PictureReader& reader = TheReader();
     std::lock_guard<std::mutex> lock(reader.mutex_);
@@ -3731,9 +4104,11 @@ BFont faced(bool bold, int32 face) {
 
 class TextArea : public BTextView {
  public:
-  TextArea(int32 id, bool field, int32 submit, std::string placeholder, int32 lines)
+  TextArea(int32 id, bool field, int32 submit, std::string placeholder, int32 lines,
+           float column)
       : BTextView("text area"),
         lines_(lines),
+        column_(column),
         id_(id),
         submit_(submit),
         field_(field),
@@ -3824,7 +4199,7 @@ class TextArea : public BTextView {
     font_height height;
     be_plain_font->GetHeight(&height);
     SetFont(be_plain_font);
-    SetHighColor(mix_color(ui_color(B_DOCUMENT_TEXT_COLOR), ui_color(B_DOCUMENT_BACKGROUND_COLOR), 120));
+    SetHighColor(fainter(kHint));
     SetDrawingMode(B_OP_OVER);
     BRect text = TextRect();
     DrawString(placeholder_.c_str(), BPoint(text.left, text.top + ceilf(height.ascent)));
@@ -3914,7 +4289,7 @@ class TextArea : public BTextView {
   void Center() {
     if (field_) return;
     float em = be_plain_font->Size();
-    float side = std::max(em * 2, floorf((Bounds().Width() - em * kColumn) / 2));
+    float side = std::max(em * 2, floorf((Bounds().Width() - em * column_) / 2));
     if (side == side_) return;
     side_ = side;
     SetInsets(side, em * 2, side, em * 2);
@@ -3931,10 +4306,10 @@ class TextArea : public BTextView {
   static rgb_color Color(const Op::Span& span) {
     rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
     if (span.tone == 2) return ui_color(B_LINK_TEXT_COLOR);
-    return span.tone == 1 ? mix_color(text, ui_color(B_DOCUMENT_BACKGROUND_COLOR), 120) : text;
+    return span.tone == 1 ? fainter(kMuted) : text;
   }
 
-  static constexpr float kColumn = 38;
+  float column_;
   int32 id_, submit_;
   bool field_;
   std::string placeholder_;
@@ -3984,10 +4359,7 @@ class Canvas : public BView {
 
   void ShowMenu(int32 answer, int32 rows, const std::vector<std::string>& items, int32 marked) {
     BPopUpMenu* menu = new BPopUpMenu("canvas", false, false, B_ITEMS_IN_MATRIX);
-    float em = be_plain_font->Size();
-    BSize size(0, ceilf(em * 1.6f));
-    for (const std::string& item : items)
-      size.width = std::max(size.width, ceilf(be_plain_font->StringWidth(item.c_str()) + em * 2.4f));
+    BSize size = item_size(items);
     for (int32 i = 0; i < static_cast<int32>(items.size()); i++) {
       BMessage* message = new BMessage(kEvent);
       message->AddInt32("gui:id", answer);
@@ -4027,7 +4399,6 @@ class Canvas : public BView {
     for (auto& [key, icon] : icons_) delete icon;
     icons_ = icons;
     Cover();
-    // What only adds to what is shown is painted over it: the rest stands.
     if (adds) {
       Paint(*this, before, Bounds());
       Flush();
@@ -4102,16 +4473,30 @@ class Canvas : public BView {
     TellSeen();
     update = update & Bounds();
     if (!update.IsValid()) return;
+    BRegion open(update);
+    Uncover(this, &open);
+    ConstrainClippingRegion(CountChildren() > 0 ? &open : nullptr);
     if (grounded_ && !covered_) {
-      if (ShowStanding(update) || Compose(update)) return;
+      if (ShowStanding(update) || Compose(update)) return ConstrainClippingRegion(nullptr);
       SetDrawingMode(B_OP_COPY);
       SetHighColor(behind(this));
       FillRect(update);
     }
     Paint(*this, 0, update);
+    ConstrainClippingRegion(nullptr);
   }
 
-  // Paints another canvas's shapes, or its own, from the [first] on.
+  void Uncover(BView* view, BRegion* open) {
+    for (int32 i = 0; i < view->CountChildren(); i++) {
+      BView* child = view->ChildAt(i);
+      if (child->IsHidden(child)) continue;
+      if ((child->Flags() & kOverBackdrop) == kOverBackdrop)
+        Uncover(child, open);
+      else
+        open->Exclude(ConvertFromScreen(child->ConvertToScreen(child->Bounds())));
+    }
+  }
+
   void Paint(const Canvas& of, size_t first, BRect update) {
     SetDrawingMode(B_OP_ALPHA);
     SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
@@ -4275,8 +4660,6 @@ class Canvas : public BView {
     covered_ = covered;
   }
 
-  // Its colour behind the shapes is painted with them, not by the system as
-  // it is drawn again, which would show the canvas empty in between.
   void AdoptGround() {
     adopt_background(this);
     grounded_ = (Flags() & kOverBackdrop) != kOverBackdrop;
@@ -4290,8 +4673,6 @@ class Canvas : public BView {
     SetViewColor(B_TRANSPARENT_COLOR);
   }
 
-  // A frame with its last pixels whole: drawn at a scale, as on a sheet, a
-  // frame ends where its last pixel begins, which leaves a gap beside it.
   BRect Whole(BRect frame) const {
     float more = 1 - 1 / Scale();
     frame.right += more;
@@ -4299,8 +4680,6 @@ class Canvas : public BView {
     return frame;
   }
 
-  // Whether all it shows can be drawn at a scale: the system's own control
-  // frames are drawn pixel by pixel, and would come apart.
   bool Scales() const {
     return std::none_of(shapes_.begin(), shapes_.end(), [](const Shape& shape) {
       return shape.kind == Shape::kField || shape.kind == Shape::kButton ||
@@ -4308,13 +4687,8 @@ class Canvas : public BView {
     });
   }
 
-  // Draws what is to be drawn again away from the screen, then shows it at
-  // once, so that no shape is seen before those over it. A screen's density
-  // that is no whole number would blur it: it is drawn in place there.
   bool Compose(BRect update);
 
-  // A canvas that has grown to many shapes keeps them drawn, the ones from
-  // [first] on added, so that uncovering it does not draw them all again.
   void Stand(size_t first);
   bool ShowStanding(BRect update);
 
@@ -4417,8 +4791,7 @@ class Canvas : public BView {
     if (shape.within >= 0)
       TruncateString(&text, shape.cut_middle ? B_TRUNCATE_MIDDLE : B_TRUNCATE_END,
                      shape.within + 1);
-    const float kCapitalHeight = 0.714f;
-    float across = 0, down = shape.size * kCapitalHeight / 2;
+    float across = 0, down = capital_height(font) / 2;
     if (shape.align != 0) across = -StringWidth(text.String()) / (shape.align == 1 ? 2 : 1);
     float turn_x = cosf(shape.angle), turn_y = sinf(shape.angle);
     if (shape.angle != 0) {
@@ -4464,8 +4837,6 @@ BBitmap* new_sheet(BRect size) {
   return sheet.release();
 }
 
-// The canvas's shapes from the [first] on that meet [part], painted on the
-// sheet, whose corner is the part's, over its ground when from the start.
 bool paint_sheet(BBitmap* sheet, const Canvas& canvas, size_t first, BRect part, float density) {
   if (!sheet->Lock()) return false;
   auto painter = static_cast<Canvas*>(sheet->ChildAt(0));
@@ -4494,9 +4865,6 @@ BRect dense(BRect part, float density) {
 bool Canvas::Compose(BRect update) {
   float density = screen_density();
   if (density != floorf(density) || (density != 1 && !Scales())) return false;
-  // One for every canvas, as large as the largest part drawn, for a bitmap
-  // that is drawn in has a thread of its own. Each waits for its turn, and
-  // is on the screen before the next begins.
   static std::mutex turn;
   static BBitmap* sheet = nullptr;
   std::lock_guard<std::mutex> guard(turn);
@@ -4597,70 +4965,6 @@ Canvas* keyed_canvas(BView* view) {
 }
 
 bool is_canvas(BView* view) { return dynamic_cast<Canvas*>(view) != nullptr; }
-
-class RoundedPanel : public BGroupView {
- public:
-  explicit RoundedPanel(float radius) : BGroupView(B_VERTICAL, 0), radius_(roundf(radius)) {
-    if (Rounded()) SetFlags(Flags() | B_WILL_DRAW | B_DRAW_ON_CHILDREN | B_FULL_UPDATE_ON_RESIZE);
-  }
-
-  bool Rounded() const { return radius_ > 0; }
-
-  void Capture(BRect window) {
-    if (!Rounded()) return;
-    BScreen screen(Window());
-    BRect strip(window.left, window.top, window.left + radius_ - 1, screen.Frame().bottom);
-    left_.Take(screen, strip);
-    right_.Take(screen, strip.OffsetByCopy(window.Width() + 1 - radius_, 0));
-  }
-
-  void DrawAfterChildren(BRect) override {
-    BRect bounds = Bounds();
-    PushState();
-    SetDrawingMode(B_OP_COPY);
-    rgb_color panel = ViewColor();
-    rgb_color line = mix_color(panel, ui_color(B_PANEL_TEXT_COLOR), 97);
-    SetHighColor(line);
-    StrokeRect(bounds);
-    BRect corner(0, 0, radius_ - 1, radius_ - 1);
-    float right = bounds.right + 1 - radius_, bottom = bounds.bottom + 1 - radius_;
-    DrawCorner(left_, corner, line, panel);
-    DrawCorner(left_, corner.OffsetToCopy(0, bottom), line, panel);
-    DrawCorner(right_, corner.OffsetToCopy(right, 0), line, panel);
-    DrawCorner(right_, corner.OffsetToCopy(right, bottom), line, panel);
-    PopState();
-  }
-
- private:
-  struct Behind {
-    BRect place;
-    std::unique_ptr<BBitmap> pixels;
-
-    void Take(BScreen& screen, BRect strip) {
-      place = strip;
-      pixels.reset(new BBitmap(strip.OffsetToCopy(B_ORIGIN), B_RGB32));
-      if (pixels->InitCheck() != B_OK || screen.ReadBitmap(pixels.get(), false, &strip) != B_OK)
-        pixels.reset();
-    }
-  };
-
-  void DrawCorner(const Behind& behind, BRect corner, rgb_color line, rgb_color panel) {
-    if (behind.pixels == nullptr) return;
-    BRegion clip(corner);
-    ConstrainClippingRegion(&clip);
-    DrawBitmap(behind.pixels.get(),
-               ConvertToScreen(corner).OffsetBySelf(-behind.place.left, -behind.place.top), corner);
-    BRect bounds = Bounds();
-    SetHighColor(line);
-    FillRoundRect(bounds, radius_, radius_);
-    SetHighColor(panel);
-    FillRoundRect(bounds.InsetByCopy(1, 1), radius_ - 1, radius_ - 1);
-    ConstrainClippingRegion(nullptr);
-  }
-
-  float radius_;
-  Behind left_, right_;
-};
 
 class Palette : public BWindow {
  public:
@@ -5079,10 +5383,10 @@ class MenuButton : public BMenuBar {
 
 class Details : public BGridView {
  public:
-  Details() {
+  Details(float width, float least_names) : least_names_(least_names) {
     float em = be_plain_font->Size();
     SetLayout(new Held<BGridLayout>(em, roundf(em * 0.5f)));
-    BSize size(kWidth * be_plain_font->Size(), B_SIZE_UNSET);
+    BSize size(width * em, B_SIZE_UNSET);
     own_size(this, size, kUnset, size);
     own_align(this, B_ALIGN_RIGHT, B_ALIGN_TOP);
     GridLayout()->SetColumnWeight(0, 0);
@@ -5100,7 +5404,7 @@ class Details : public BGridView {
     name->Mute();
     own_align(name, B_ALIGN_LEFT, text != nullptr ? B_ALIGN_TOP : B_ALIGN_MIDDLE);
     if (text == nullptr) own_align(value, B_ALIGN_LEFT, B_ALIGN_MIDDLE);
-    names_ = std::max({names_, kNames * em, name->StringWidth(name->Text())});
+    names_ = std::max({names_, least_names_ * em, name->StringWidth(name->Text())});
     GridLayout()->SetMinColumnWidth(0, names_);
     rows_.push_back({name, value});
     if (text != nullptr) Reveal(rows_.back());
@@ -5139,13 +5443,9 @@ class Details : public BGridView {
       }
   }
 
-  static constexpr float kWidth = 17;
-  static constexpr float kNames = 5.5;
-  float names_ = 0;
+  float least_names_, names_ = 0;
   std::vector<Line> rows_;
 };
-
-BView* view_of(int32 id);
 
 class Paragraph : public BTextView, public Placed {
  public:
@@ -5626,6 +5926,8 @@ Op decode(value v) {
       op.width = Double_val(Field(v, 2));
       op.flag = Bool_val(Field(v, 3));
       op.child = Bool_val(Field(v, 4));
+      op.from = Is_block(Field(v, 5)) ? Int_val(Field(Field(v, 5), 0)) : -1;
+      op.upto = Is_block(Field(v, 6)) ? Int_val(Field(Field(v, 6), 0)) : -1;
       break;
     case kSetFrame:
       op.place[0] = Double_val(Field(v, 1));
@@ -5644,6 +5946,19 @@ Op decode(value v) {
     case kPopoverCreate:
       op.spacing = spacing_of(Field(v, 1));
       break;
+    case kDropdownCreate:
+      op.child = Int_val(Field(v, 1));
+      op.width = Double_val(Field(v, 2));
+      op.flag = Is_block(Field(v, 3));
+      if (op.flag) op.colors.push_back(color_of(Field(Field(v, 3), 0)));
+      op.height = Double_val(Field(v, 4));
+      break;
+    case kDropdownShow:
+      op.flag = Bool_val(Field(v, 1));
+      break;
+    case kSetFieldColors:
+      for (int i = 1; i <= 3; i++) op.colors.push_back(color_of(Field(v, i)));
+      break;
     case kListCreate:
       op.flag = Bool_val(Field(v, 1));
       op.child = Int_val(Field(v, 2));
@@ -5654,6 +5969,7 @@ Op decode(value v) {
       op.index = Bool_val(Field(v, 3));
       op.text = String_val(Field(v, 4));
       op.rows_shown = Int_val(Field(v, 5));
+      op.width = Double_val(Field(v, 6));
       break;
     case kWrapCreate:
       op.spacing = spacing_of(Field(v, 1));
@@ -5672,6 +5988,11 @@ Op decode(value v) {
       op.alignment = Int_val(Field(v, 2));
       op.flag = Bool_val(Field(v, 3));
       op.index = Bool_val(Field(v, 4));
+      op.width = Is_block(Field(v, 5)) ? Double_val(Field(Field(v, 5), 0)) : 0;
+      break;
+    case kDetailsCreate:
+      op.width = Double_val(Field(v, 1));
+      op.height = Double_val(Field(v, 2));
       break;
     case kSetChecked:
     case kSetEnabled:
@@ -5945,6 +6266,7 @@ Op decode(value v) {
       op.index = Int_val(Field(v, 1));
       op.flag = Bool_val(Field(v, 2));
       op.child = Bool_val(Field(v, 3));
+      op.from = Int_val(Field(v, 4));
       break;
     case kSetMediaState:
     case kGridColumns:
@@ -5955,6 +6277,7 @@ Op decode(value v) {
       op.flag = Bool_val(Field(v, 1));
       op.index = Int_val(Field(v, 2));
       op.height = Double_val(Field(v, 3));
+      op.from = Int_val(Field(v, 4));
       break;
     case kWindowShow:
       op.width = Double_val(Field(v, 1));
@@ -5971,13 +6294,13 @@ Op decode(value v) {
 }
 
 void open_beside(BWindow* window, BRect shown) {
-  const float kGap = 12, kTab = 26;
-  BRect screen = BScreen(window).Frame();
-  float wide = window->Frame().Width();
-  if (shown.right + kGap + wide <= screen.right)
-    window->MoveTo(shown.right + kGap, shown.top + kTab);
-  else if (shown.left - kGap - wide >= screen.left)
-    window->MoveTo(shown.left - kGap - wide, shown.top + kTab);
+  BRect screen = BScreen(window).Frame(), inner = window->Frame(), outer = window->DecoratorFrame();
+  float gap = be_control_look->DefaultItemSpacing();
+  BPoint edge = inner.LeftTop() - outer.LeftTop();
+  if (shown.right + gap + outer.Width() <= screen.right)
+    window->MoveTo(BPoint(shown.right + gap, shown.top) + edge);
+  else if (shown.left - gap - outer.Width() >= screen.left)
+    window->MoveTo(BPoint(shown.left - gap - outer.Width(), shown.top) + edge);
   else
     window->CenterIn(shown);
   window->MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
@@ -6088,7 +6411,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
           if (skin != nullptr && dynamic_cast<SkinWindow*>(main) != nullptr)
             skin->Stack(static_cast<SkinWindow*>(main));
           else if (main != nullptr && dynamic_cast<SkinWindow*>(main) != nullptr)
-            open_beside(window, main->Frame());
+            open_beside(window, main->DecoratorFrame());
           else if (main != nullptr && !main->IsHidden())
             window->CenterIn(main->Frame());
           else
@@ -6106,6 +6429,8 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
         windows.erase(op.id);
       }
       layouts.erase(op.id);
+      for (BWindow* other : locked)
+        if (auto ours = dynamic_cast<Window*>(other)) ours->Undrop(op.id);
       if (auto ours = dynamic_cast<Window*>(window); ours != nullptr && ours->Keeps())
         save_frame(window->Frame(), ours->PlaceField().c_str());
       for (int32 i = 0; i < window->CountChildren(); i++) forget(window->ChildAt(i));
@@ -6118,6 +6443,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
     case kLabelCreate: {
       Label* label = new Label(op.flag);
       BFont font = font_of(op.font);
+      if (op.width > 0) font.SetSize(be_bold_font->Size() * op.width);
       label->SetFont(&font);
       label->SetAlignment(alignment_of(op.alignment));
       if (op.index) own_size(label, kUnset, kUnset, BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -6251,13 +6577,14 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       if (auto slider = dynamic_cast<Slider*>(view_of(op.id))) slider->Move(op.width);
       break;
     case kSliderCreate:
-      keep(op.id, new Slider(op.id, op.flag, op.index, op.height));
+      keep(op.id, new Slider(op.id, op.flag, op.index, op.height, color_of_packed(op.from)));
       break;
     case kMediaButtonCreate: {
       uint32 borders = BControlLook::B_TOP_BORDER | BControlLook::B_BOTTOM_BORDER;
       if (op.flag) borders |= BControlLook::B_LEFT_BORDER;
       if (op.child) borders |= BControlLook::B_RIGHT_BORDER;
-      keep(op.id, new MediaButton(op.index, borders, event_message(op.id, kClick)));
+      keep(op.id, new MediaButton(op.index, borders, color_of_packed(op.from),
+                                  event_message(op.id, kClick)));
       break;
     }
     case kSetMediaState:
@@ -6400,7 +6727,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       break;
     }
     case kDetailsCreate:
-      keep(op.id, new Details());
+      keep(op.id, new Details(op.width, op.height));
       break;
     case kAlertShow: {
       const char* buttons[3] = {nullptr, nullptr, nullptr};
@@ -6502,9 +6829,13 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       layouts[op.id] = palette->Content();
       break;
     }
-    case kSearchFieldCreate:
-      keep(op.id, new SearchField(new Query(op.id, op.text, op.width, op.child != 0), op.flag));
+    case kSearchFieldCreate: {
+      SearchField* field =
+          new SearchField(new Query(op.id, op.text, op.width, op.child != 0), op.flag);
+      field->Hold(view_of(op.from), view_of(op.upto));
+      keep(op.id, field);
       break;
+    }
     case kSetFrame:
       if (BView* view = view_of(op.id)) frame(view, op);
       break;
@@ -6528,6 +6859,36 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       layouts[op.id] = popover->Content();
       break;
     }
+    case kDropdownCreate: {
+      Dropdown* dropdown = new Dropdown(op.id, op.child, op.width);
+      dropdown->Outline(op.flag ? op.colors[0] : Color(), op.height);
+      dropdown->Lock();
+      locked.push_back(dropdown);
+      {
+        std::lock_guard<std::mutex> guard(shared);
+        windows[op.id] = dropdown;
+      }
+      layouts[op.id] = dropdown->Content();
+      break;
+    }
+    case kSetFieldColors:
+      if (auto field = dynamic_cast<SearchField*>(view_of(op.id)))
+        field->Paint(op.colors[0], op.colors[1], op.colors[2]);
+      break;
+    case kDropdownShow:
+      if (auto dropdown = dynamic_cast<Dropdown*>(window_of(op.id))) {
+        BView* under = view_of(dropdown->Under());
+        Window* over = under == nullptr ? nullptr : dynamic_cast<Window*>(under->Window());
+        if (over == nullptr) break;
+        if (op.flag) {
+          over->Drop(op.id, dropdown->Under());
+          dropdown->Present(over, under->ConvertToScreen(under->Bounds()));
+        } else {
+          over->Undrop(op.id);
+          dropdown->Dismiss();
+        }
+      }
+      break;
     case kPopoverShow:
       if (auto popover = dynamic_cast<Popover*>(window_of(op.id)))
         popover->Present(BRect(op.place[0], op.place[1], op.place[2], op.place[3]));
@@ -6602,7 +6963,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
     case kTextAreaCreate:
       keep(op.id,
            new KnobScrollView(nullptr,
-                              new TextArea(op.id, op.flag, op.child, op.text, op.rows_shown), 0,
+                              new TextArea(op.id, op.flag, op.child, op.text, op.rows_shown, op.width), 0,
                               false, !op.flag,
                               op.flag && op.index ? B_FANCY_BORDER : B_NO_BORDER));
       break;
@@ -7028,12 +7389,38 @@ value gui_field_height(value unit) {
   return caml_copy_double((like.MinSize().height + 1) / be_plain_font->Size());
 }
 
+value gui_field_border(value unit) {
+  if (be_app == nullptr) return caml_copy_double(0);
+  float left, top, right, bottom;
+  be_control_look->GetFrameInsets(BControlLook::B_TEXT_CONTROL_FRAME, 0, left, top, right, bottom);
+  return caml_copy_double(left);
+}
+
 value gui_text_width(value text, value size, value bold, value face) {
   if (be_app == nullptr) return caml_copy_double(caml_string_length(text) * Double_val(size) / 2);
   BFont font = faced(Bool_val(bold), Int_val(face));
   font.SetSize(Double_val(size));
   font.SetSpacing(kSpacing);
   return caml_copy_double(font.StringWidth(String_val(text)));
+}
+
+value gui_font_height(value size, value bold, value face) {
+  CAMLparam0();
+  CAMLlocal1(r);
+  float tall = Double_val(size);
+  font_height height = {tall, 0, 0};
+  float capitals = tall;
+  if (be_app != nullptr) {
+    BFont font = faced(Bool_val(bold), Int_val(face));
+    font.SetSize(tall);
+    font.GetHeight(&height);
+    capitals = capital_height(font);
+  }
+  r = caml_alloc(3 * Double_wosize, Double_array_tag);
+  Store_double_flat_field(r, 0, height.ascent);
+  Store_double_flat_field(r, 1, height.descent);
+  Store_double_flat_field(r, 2, capitals);
+  CAMLreturn(r);
 }
 
 value gui_picture(value width_value, value height_value, value list) {
@@ -7100,6 +7487,7 @@ value gui_apply(value list) {
   for (Op& op : ops) apply(op, locked);
   for (BWindow* window : locked) {
     if (auto popover = dynamic_cast<Popover*>(window)) popover->Fit();
+    if (auto ours = dynamic_cast<Window*>(window)) ours->LeadDrops();
     if (auto palette = dynamic_cast<Palette*>(window)) palette->Fit();
     if (auto skin = dynamic_cast<SkinWindow*>(window)) skin->Fit();
   }

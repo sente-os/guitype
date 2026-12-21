@@ -1,5 +1,59 @@
 # Changes
 
+## 0.8.0 (2026-12-21)
+
+- `Haiku.Deskbar.add` keeps the item in the tray: Deskbar dropped it when an
+  update replaced its add-on while the program ran on, and it came back only
+  when the program started again.
+- Breaking: `Files.folder` answers a `result`, its error why the system has no
+  such folder, as where the person's home cannot be written; it answered `""`,
+  and `guitype-web` then read the certificates it trusts from the folder the
+  program ran in.
+- Breaking: a `Search_panel`'s selected item ends with the Enter key's sign
+  whether or not it is `numbered`, unless its `selected_end` says otherwise.
+- Breaking: `Headless.screen` writes, in brackets beside a view, the sizes and
+  colours a program sets on it, so a test that compares a screen sees them.
+- `Search_bar` is a `Search_panel` that is part of a window, as a browser's
+  address bar: what is found drops down from its field in the same outline.
+- `Dropdown` shows views under another, over all else in the window, and leaves
+  the keyboard where it was: what a button tells of, or with a `radius` what
+  goes on from the view as one panel, round which it takes an `outline` and
+  its `outline_width`, or none.
+- `Search_panel` takes a `style`, `normal`, `compact`, or either with what a
+  program has otherwise, which sets every size, line and colour it draws; all
+  in it stays in line whatever the style, and its corners are concentric.
+- `Search_panel`'s `picture` may be left out, inside the field, or a button, by
+  `on_picture`; what the selected item ends with is `selected_end`; and it
+  says what is selected, by `on_select`, what the pointer is over, by
+  `on_hover`, and that Enter found nothing, by `on_enter`.
+- `Search_field` takes a view `before` its text and one `after`, in its frame,
+  its `background`, its text's `color` and its `hint_color`.
+- What was one size or colour for every program is a program's to set:
+  `Heading`'s and `Title`'s `size`, `Details`' `width` and `names`, the `column`
+  of a `Text_area`, a `Tile`'s `icon_size`, an `Icon_button`'s `size`, a
+  `Slider`'s `thumb_color` and the `color` of `Media_buttons`.
+- `Drawing.font_height` measures the system's font: its ascent, its descent and
+  its capitals; `Drawing.muted` is the colour of a text that matters less than
+  another, the one guitype's own parts write theirs in.
+- `Empty`'s text is in the middle of its room, its lines as far apart as their
+  font asks; `Time_field` is as wide as the widest time its clock writes.
+- `Headless.point_at` passes over a backdrop that hears no pointer, to what is
+  in it, as the system does.
+- Haiku: text is centred by the height its own font's capitals have, where it
+  was by that of Noto Sans; a search's text is in the middle of a field of any
+  height, and its hint on the text's line, where it was a pixel under it.
+- Haiku: a `Search_field` with no border kept to its place only until it was
+  typed in, and was then 3 pixels to the right.
+- Haiku: the corners of a `Palette` leave what it holds alone, and those of a
+  `Search_bar`'s list are whole.
+- Haiku: a canvas no longer draws over the solid views it holds, however deep
+  they are; and a scroll bar with no border rises a pixel, over the line above
+  it, only where there is such a line.
+- Haiku: a `Time_field`'s menu has the sizes of the system's menus, and a window
+  opened beside one in a skin stands clear of it by the system's spacing.
+- Haiku: the home folder and the trusted certificates are found where the system
+  says, whichever folder that is.
+
 ## 0.7.0 (2026-12-19)
 
 A program can show what another draws, live, and has a browser's tabs, menu

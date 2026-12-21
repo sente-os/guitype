@@ -70,7 +70,7 @@ type op =
   | Window_set_title of id * string
   | Window_show of id * float * float
   | Window_destroy of id
-  | Label_create of id * font * alignment * bool * bool
+  | Label_create of id * font * alignment * bool * bool * float option
   | Button_create of id * string
   | Text_field_create of id * string * bool
   | Group_create of id * bool * spacing
@@ -110,7 +110,7 @@ type op =
   | Add_menu of id * id
   | Add_settings of id * id
   | Add_program_item of id * id
-  | Details_create of id
+  | Details_create of id * float * float
   | Details_add of id * id * id
   | Set_pictures of id * (string * float) list
   | Alert_show of id * id * alert * string * string list
@@ -142,19 +142,20 @@ type op =
   | Add_picture of id * int * int * int * string
   | Drop_picture of id * int
   | Set_pixels of id * mark list
-  | Slider_create of id * bool * int * float
+  | Slider_create of id * bool * int * float * int
   | Save_panel_show of id * id * string * string * string
   | Menu_ask of id * string list
   | Window_full_screen of id * bool
-  | Text_area_create of id * bool * id * bool * string * int
+  | Text_area_create of id * bool * id * bool * string * int * float
   | Set_text_area of id * int * string * int * int
   | Set_spans of id * int * span list
   | Text_command of id * text_command
   | Set_tips of id * (Drawing.rect * string) list
   | Set_frame of id * float * float * float * float * align * align
-  | Search_field_create of id * string * float * bool * bool
+  | Search_field_create of
+      id * string * float * bool * bool * id option * id option
   | Backdrop_create of id * canvas
-  | Media_button_create of id * media_symbol * bool * bool
+  | Media_button_create of id * media_symbol * bool * bool * int
   | Set_media_state of id * media_state
   | Menu_choice_create of id * string
   | Window_front of id
@@ -165,6 +166,9 @@ type op =
   | Set_live of id * int * int * int * int
   | Clear_live of id
   | Set_cursor of id * Live.cursor
+  | Dropdown_create of id * id * float * Drawing.color option * float
+  | Dropdown_show of id * bool
+  | Set_field_colors of id * Drawing.color * Drawing.color * Drawing.color
 
 let shortcut_name : Key.shortcut -> string = function
   | Escape -> Key.name Escape
@@ -176,7 +180,7 @@ let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 let describe = function
   | Window_create (id, _, _, _) -> Some (Printf.sprintf "%d window" id)
   | Window_set_title (id, title) -> Some (Printf.sprintf "%d title %S" id title)
-  | Label_create (id, _, _, _, _) -> Some (Printf.sprintf "%d label" id)
+  | Label_create (id, _, _, _, _, _) -> Some (Printf.sprintf "%d label" id)
   | Button_create (id, _) -> Some (Printf.sprintf "%d button" id)
   | Text_field_create (id, label, _) ->
       Some (Printf.sprintf "%d text field %S" id label)
@@ -186,7 +190,7 @@ let describe = function
   | Scroll_create (id, _, _, _, _, _) -> Some (Printf.sprintf "%d scroll" id)
   | Item_create (id, _) -> Some (Printf.sprintf "%d item" id)
   | Pages_create id -> Some (Printf.sprintf "%d pages" id)
-  | Slider_create (id, _, _, _) -> Some (Printf.sprintf "%d slider" id)
+  | Slider_create (id, _, _, _, _) -> Some (Printf.sprintf "%d slider" id)
   | Progress_create id -> Some (Printf.sprintf "%d progress" id)
   | Paragraph_create (id, _) -> Some (Printf.sprintf "%d paragraph" id)
   | Glue_create id -> Some (Printf.sprintf "%d glue" id)
@@ -228,7 +232,7 @@ let describe = function
   | Menu_item_create (id, _) -> Some (Printf.sprintf "%d menu item" id)
   | Menu_separator_create id -> Some (Printf.sprintf "%d menu separator" id)
   | Add_settings (_, id) -> Some (Printf.sprintf "%d settings" id)
-  | Details_create id -> Some (Printf.sprintf "%d details" id)
+  | Details_create (id, _, _) -> Some (Printf.sprintf "%d details" id)
   | Details_add _ -> None
   | Set_pictures (id, files) ->
       Some (Printf.sprintf "%d pictures %d" id (List.length files))
@@ -243,7 +247,8 @@ let describe = function
       Some (Printf.sprintf "%d menu %s" id (String.concat ", " items))
   | Accept_drops (_, id) -> Some (Printf.sprintf "%d drops" id)
   | Palette_create (id, _, _, _) -> Some (Printf.sprintf "%d palette" id)
-  | Search_field_create (id, _, _, _, _) -> Some (Printf.sprintf "%d query" id)
+  | Search_field_create (id, _, _, _, _, _, _) ->
+      Some (Printf.sprintf "%d query" id)
   | Palette_show (id, shown) ->
       Some
         (Printf.sprintf "%d palette %s" id
@@ -252,6 +257,13 @@ let describe = function
   | Popover_show (id, left, top, _, _) ->
       Some (Printf.sprintf "%d popover shown at %g, %g" id left top)
   | Popover_dismiss id -> Some (Printf.sprintf "%d popover dismissed" id)
+  | Dropdown_create (id, under, _, _, _) ->
+      Some (Printf.sprintf "%d dropdown under %d" id under)
+  | Dropdown_show (id, shown) ->
+      Some
+        (Printf.sprintf "%d dropdown %s" id
+           (if shown then "shown" else "dismissed"))
+  | Set_field_colors _ -> None
   | Form_create id -> Some (Printf.sprintf "%d form" id)
   | Form_add _ -> None
   | Choice_create id -> Some (Printf.sprintf "%d choice" id)
@@ -259,7 +271,7 @@ let describe = function
       Some (Printf.sprintf "%d choices %s" id (String.concat ", " texts))
   | Canvas_create (id, _) -> Some (Printf.sprintf "%d canvas" id)
   | Backdrop_create (id, _) -> Some (Printf.sprintf "%d backdrop" id)
-  | Media_button_create (id, _, _, _) ->
+  | Media_button_create (id, _, _, _, _) ->
       Some (Printf.sprintf "%d media button" id)
   | Set_media_state _ -> None
   | Menu_choice_create (id, title) ->
@@ -295,7 +307,7 @@ let describe = function
   | Set_pixels _ ->
       None
   | Add_menu_item _ | Add_menu _ | Add_program_item _ | Dialog_dismiss _ -> None
-  | Text_area_create (id, _, _, _, _, _) ->
+  | Text_area_create (id, _, _, _, _, _, _) ->
       Some (Printf.sprintf "%d text area" id)
   | Set_text_area (id, _, _, from, upto) ->
       Some (Printf.sprintf "%d text set, %d to %d selected" id from upto)

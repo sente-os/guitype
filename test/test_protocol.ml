@@ -29,7 +29,9 @@ let constructors ?(source = ocaml) name =
   let body = Str.global_replace (Str.regexp "(\\*\\*[^*]*\\*)") "" body in
   List.filter_map
     (fun case ->
-      match Str.bounded_split (Str.regexp " of ") (String.trim case) 2 with
+      match
+        Str.bounded_split (Str.regexp "[ \n]+of[ \n]+") (String.trim case) 2
+      with
       | [ name ] -> Some (name, [])
       | [ name; types ] ->
           Some (name, List.map String.trim (String.split_on_char '*' types))

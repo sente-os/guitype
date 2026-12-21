@@ -98,6 +98,26 @@ let written_as_read =
     QCheck.(int_range 0 0xffffff)
     (fun hex -> Color.packed (Color.of_hex hex) = hex)
 
+let font_height () =
+  let small = Drawing.font_height ~size:10. ()
+  and large = Drawing.font_height ~size:20. () in
+  Alcotest.(check bool)
+    "taller at a larger size" true
+    (Float.compare large.ascent small.ascent > 0
+    && Float.compare large.descent small.descent >= 0);
+  Alcotest.(check bool)
+    "capitals within the ascent" true
+    (Float.compare small.capitals 0. > 0
+    && Float.compare small.capitals small.ascent <= 0)
+
+let muted () =
+  match Drawing.muted ~on:Panel Panel_text with
+  | Mixed (Panel_text, Panel, part) ->
+      Alcotest.(check bool)
+        "nearer the text than what it is on" true
+        (Float.compare part 0. > 0 && Float.compare part 0.5 < 0)
+  | _ -> Alcotest.fail "not the text mixed with what it is on"
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "drawing"
@@ -110,6 +130,7 @@ let () =
           QCheck_alcotest.to_alcotest stays_inside;
         ] );
       ("areas", [ case "contains" contains ]);
+      ("text", [ case "font height" font_height; case "muted" muted ]);
       ( "colours",
         [ case "parts" parts; QCheck_alcotest.to_alcotest written_as_read ] );
     ]
