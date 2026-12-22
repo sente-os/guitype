@@ -1,5 +1,13 @@
 # Changes
 
+## 0.8.2 (2026-12-22)
+
+- `Gallery` shows screenshots as a store's page does: in frames that fill the
+  width, placed before any picture is read, so that none moves as others
+  arrive. One of another shape is cut to fill its frame; one that is pressed is
+  shown whole and large, with arrows to those beside it.
+- `Drawing.grid` places frames of one size in the columns that fill a width.
+
 ## 0.8.1 (2026-12-21)
 
 - A program given a file or an address while it runs brings its main window to

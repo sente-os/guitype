@@ -179,6 +179,24 @@ let fitted (picture : picture) frame =
     ~width:(Float.round (picture.width *. scale))
     ~height:(Float.round (picture.height *. scale))
 
+let grid ~width ~least ~gap ~shape count =
+  let fit = Float.to_int ((width +. gap) /. (least +. gap)) in
+  let columns = Int.max 1 (Int.min fit count) in
+  let gaps = gap *. Float.of_int (columns - 1) in
+  let wide =
+    Float.min (2. *. least) ((width -. gaps) /. Float.of_int columns)
+  in
+  let high = Float.round (wide /. shape) in
+  List.init count (fun i ->
+      let left = Float.of_int (i mod columns) *. (wide +. gap) in
+      let top = Float.of_int (i / columns) *. (high +. gap) in
+      {
+        left = Float.round left;
+        top;
+        right = Float.round (left +. wide);
+        bottom = top +. high;
+      })
+
 let icon icon frame = Shape (Icon (icon, frame))
 let gradient frame from to_ = Shape (Gradient (frame, from, to_))
 let pixels picture frame = Shape (Pixels (picture, frame))

@@ -3188,3 +3188,218 @@ module Icon_button = struct
       ~tip:(fun () -> R.get tip)
       ()
 end
+
+module Gallery = struct
+  let shape = 16. /. 10.
+  let tallest_shape = 4. /. 3.
+  let least_height = 9.
+  let gap = 0.5
+  let widest = 70.
+  let tallest = 40.
+
+  type opened = { file : string; width : float; height : float }
+
+  let frames count ({ width; em; _ } : Drawing.size) =
+    Drawing.grid ~width
+      ~least:(em *. least_height *. shape)
+      ~gap:(Float.round (em *. gap))
+      ~shape count
+
+  let bottom frames =
+    List.fold_left
+      (fun most ({ bottom; _ } : Drawing.rect) -> Float.max most bottom)
+      0. frames
+
+  let pixels_a_point = 2.
+
+  let shown files ({ read; _ } as size : Drawing.size) =
+    List.to_seq (frames (List.length files) size)
+    |> Seq.zip (List.to_seq files)
+    |> Seq.filter_map (fun (file, (frame : Drawing.rect)) ->
+        let height =
+          (frame.right -. frame.left) /. tallest_shape *. pixels_a_point
+        in
+        Option.bind file (fun file ->
+            Option.map
+              (fun picture -> (file, picture, frame))
+              (read ~height file)))
+    |> List.of_seq
+
+  let room shown =
+    List.fold_left
+      (fun (width, height) (_, (picture : Drawing.picture), _) ->
+        let scale =
+          Float.min (widest /. picture.width) (tallest /. picture.height)
+        in
+        ( Float.max width (picture.width *. scale),
+          Float.max height (picture.height *. scale) ))
+      (0., 0.) shown
+
+  let chevron ~towards ~enabled ~hovered
+      ({ width; height; em; _ } : Drawing.size) =
+    let center : Drawing.point = { x = width /. 2.; y = height /. 2. } in
+    let ink part : Drawing.color = Faded (Panel_text, part) in
+    let at (x, y) : Drawing.point =
+      { x = center.x +. (x *. towards *. em); y = center.y +. (y *. em) }
+    in
+    let arrow =
+      Drawing.stroke ~ends:Round
+        (ink (if enabled then 0.8 else 0.25))
+        ~width:(em /. 8.)
+        [
+          Move_to (at (-0.15, -0.35));
+          Line_to (at (0.2, 0.));
+          Line_to (at (-0.15, 0.35));
+        ]
+    in
+    if hovered && enabled then
+      [
+        Drawing.fill (ink 0.1)
+          (Drawing.circle center ~radius:(Float.min width height /. 2.));
+        arrow;
+      ]
+    else [ arrow ]
+
+  let large ~files ~opened ~place ~open_ ~close =
+    let beside by =
+      Option.bind (place ()) (fun i ->
+          if i + by < 0 then None else List.nth_opt (R.get files) (i + by))
+    in
+    let turn by = Option.iter open_ (beside by) in
+    let measure of_ = Option.fold (R.get opened) ~none:0. ~some:of_ in
+    let draw () =
+      let file = Option.map (fun opened -> opened.file) (R.get opened) in
+      let near = List.filter_map beside [ 1; -1 ] in
+      fun ({ width; height; read; _ } : Drawing.size) ->
+        let whole : Drawing.rect =
+          { left = 0.; top = 0.; right = width; bottom = height }
+        in
+        let picture = Option.bind file (fun file -> read file) in
+        List.iter (fun file -> ignore (read file : Drawing.picture option)) near;
+        Option.fold picture ~none:[] ~some:(fun picture ->
+            [ Drawing.picture picture (Drawing.fitted picture whole) ])
+    in
+    let picture =
+      Canvas.make
+        ~width:(Derived (fun () -> measure (fun opened -> opened.width)))
+        ~height:
+          (Derived
+             (fun () ->
+               let height = measure (fun opened -> opened.height) in
+               fun _size -> height))
+        ~grows:(Const Canvas.Fixed) ~draw:(Derived draw)
+        ~on_key:(function
+          | Left -> turn (-1)
+          | Right | Char ' ' -> turn 1
+          | Up | Down | Page_up | Page_down | Home | End | Enter | Escape
+          | Backspace | Delete | Char _ | Command _ ->
+              ())
+        ()
+    in
+    let arrow ~tip ~by ~towards : View.t R.accessor =
+      Const
+        (Icon_button.make
+           ~sign:
+             (Derived
+                (fun () ->
+                  chevron ~towards ~enabled:(Option.is_some (beside by))))
+           ~tip:(Const tip)
+           ~on_click:(fun () -> turn by)
+           ())
+    in
+    let count () =
+      Option.fold (place ()) ~none:"" ~some:(fun i ->
+          Printf.sprintf "%d of %d" (i + 1) (List.length (R.get files)))
+    in
+    let turning () =
+      Row.make ~margin:(fixed Small)
+        ~children:
+          [
+            Const (Glue.make ());
+            arrow ~tip:"Previous" ~by:(-1) ~towards:(-1.);
+            Const
+              (Frame.make ~width:(Const (Frame.Exactly 5.))
+                 ~children:
+                   [
+                     Const
+                       (Label.make ~align:(Const Frame.Center)
+                          ~children:[ Derived count ] ());
+                   ]
+                 ());
+            arrow ~tip:"Next" ~by:1 ~towards:1.;
+            Const (Glue.make ());
+          ]
+        ()
+    in
+    Palette.make ~margin:(fixed No_spacing) ~top:(fixed 0.14)
+      ~shown:(Const true) ~on_dismiss:close
+      ~children:
+        [
+          Const
+            (Column.make ~spacing:(fixed No_spacing)
+               ~children:
+                 [
+                   Const picture;
+                   Const
+                     (Show.make
+                        ~when_:
+                          (Derived
+                             (fun () ->
+                               List.compare_length_with (R.get files) 1 > 0))
+                        ~children:[ Const turning ] ());
+                 ]
+               ());
+        ]
+      ();
+    View.focus picture
+
+  let make ~files:all () =
+    component @@ fun () ->
+    let files : string list R.accessor =
+      Derived (fun () -> List.filter_map Fun.id (R.get all))
+    in
+    let opened, set_opened = R.create_signal None in
+    let place () =
+      Option.bind (R.get opened) (fun opened ->
+          List.find_index (String.equal opened.file) (R.get files))
+    in
+    let close () = R.set set_opened None in
+    R.create_effect (fun () ->
+        if Option.is_some (R.get opened) && Option.is_none (place ()) then
+          close ());
+    Window.while_
+      (Derived (fun () -> Option.is_some (R.get opened)))
+      (fun () ->
+        large ~files ~opened ~place ~close ~open_:(fun file ->
+            R.update set_opened
+              (Option.map (fun opened -> { opened with file }))));
+    let pressed = ref None and over = ref None in
+    let draw size =
+      let shown = shown (R.get all) size in
+      let width, height = room shown in
+      List.concat_map
+        (fun (file, picture, frame) ->
+          [
+            Drawing.picture picture frame;
+            Drawing.area frame { file; width; height };
+          ])
+        shown
+    in
+    Canvas.make ~width:(Const 10.)
+      ~height:
+        (Const
+           (fun size ->
+             bottom (frames (List.length (R.get all)) size) /. size.em))
+      ~draw:(Const draw)
+      ~on_press:(fun on ->
+        pressed := Some on;
+        over := Some on)
+      ~on_hover:(fun on -> over := on)
+      ~on_release:(fun () ->
+        (match (!pressed, !over) with
+        | Some on, Some under when String.equal on.file under.file ->
+            R.set set_opened (Some on)
+        | (Some _ | None), (Some _ | None) -> ());
+        pressed := None)
+      ()
+end

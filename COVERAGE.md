@@ -174,6 +174,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | Time of day | `Time_field` | done |
 | Clickable card | `Tile`, `Tile.Name`, `Tile.Text` | partial |
 | Round button of a sign, with progress | `Icon_button` | partial |
+| Screenshots in a grid, each shown large | `Gallery` | done |
 | List or grid | `For` | done |
 | Shown on a condition | `Show` | done |
 | View of a value | `Match` | done |

@@ -175,6 +175,15 @@ val fitted : picture -> rect -> rect
 (** The largest frame inside the given one, centred, that holds the whole
     picture in its proportions, in whole pixels. *)
 
+val grid :
+  width:float -> least:float -> gap:float -> shape:float -> int -> rect list
+(** That many frames of one size, [gap] apart, row by row from the top left, for
+    a canvas [width] pixels wide. Each is [shape] times as wide as it is high.
+    There are as many columns as fit with a frame at least [least] wide, but no
+    more than there are frames, and the frames grow until the columns fill the
+    width: up to twice [least], so that one alone does not take the page. A
+    canvas narrower than [least] has one column, as wide as it is. *)
+
 val icon : icon -> rect -> 'a t
 (** The icon, as wide and tall as the frame is wide, at its top left. *)
 
