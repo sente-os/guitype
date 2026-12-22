@@ -36,6 +36,32 @@ let round () =
     ]
     (ends (Drawing.rounded ~radius:1. rect))
 
+let grid_fills () =
+  let filled what ~width count expected =
+    Alcotest.(check (list (list (float 0.))))
+      what expected
+      (List.map
+         (fun ({ left; top; right; bottom } : Drawing.rect) ->
+           [ left; top; right; bottom ])
+         (Drawing.grid ~width ~least:200. ~gap:10. ~shape:2. count))
+  in
+  filled "none" ~width:300. 0 [];
+  filled "one, in room for one" ~width:300. 1 [ [ 0.; 0.; 300.; 150. ] ];
+  filled "one, in room for many, twice the least at most" ~width:900. 1
+    [ [ 0.; 0.; 400.; 200. ] ];
+  filled "one, in room for less" ~width:100. 1 [ [ 0.; 0.; 100.; 50. ] ];
+  filled "two, just fitting" ~width:410. 2
+    [ [ 0.; 0.; 200.; 100. ]; [ 210.; 0.; 410.; 100. ] ];
+  filled "two, in room for three" ~width:640. 2
+    [ [ 0.; 0.; 315.; 158. ]; [ 325.; 0.; 640.; 158. ] ];
+  filled "four, the last in the first column" ~width:640. 4
+    [
+      [ 0.; 0.; 207.; 103. ];
+      [ 217.; 0.; 423.; 103. ];
+      [ 433.; 0.; 640.; 103. ];
+      [ 0.; 113.; 207.; 216. ];
+    ]
+
 let nothing () =
   Alcotest.check places "no corners" [] (ends (Drawing.polygon ~radius:2. []));
   Alcotest.check places "one, twice"
@@ -130,6 +156,7 @@ let () =
           QCheck_alcotest.to_alcotest stays_inside;
         ] );
       ("areas", [ case "contains" contains ]);
+      ("grid", [ case "fills" grid_fills ]);
       ("text", [ case "font height" font_height; case "muted" muted ]);
       ( "colours",
         [ case "parts" parts; QCheck_alcotest.to_alcotest written_as_read ] );

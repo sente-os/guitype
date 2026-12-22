@@ -1442,3 +1442,20 @@ module Icon_button : sig
 
       @raise Invalid_argument outside {!App.run}. *)
 end
+
+(** Screenshots, as a store's page shows them. *)
+module Gallery : sig
+  val make : files:string option list Reactive.accessor -> unit -> View.t
+  (** The pictures in [files], in a {!Drawing.grid} that fills the width, its
+      frames 16 by 10. A picture of another shape fills its frame too, its
+      middle kept and its edges cut, as {!Drawing.picture} draws it. [None] is a
+      picture still to come: its frame is empty, and no other moves when it
+      does.
+
+      One that is pressed and let go is shown whole, and large, in a window of
+      its own, with arrows, on it and on the keyboard, to those beside it. The
+      window closes on Escape, on a press outside it, and when its picture is no
+      longer in [files].
+
+      @raise Invalid_argument outside {!App.run}. *)
+end

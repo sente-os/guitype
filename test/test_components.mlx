@@ -2027,6 +2027,108 @@ let a_canvas_gives_what_was_pressed () =
       heard [ "one"; "two"; "home" ])
     ()
 
+let says t line =
+  List.exists
+    (fun shown -> String.starts_with ~prefix:line (String.trim shown))
+    (String.split_on_char '\n' (Headless.screen t))
+
+let release t = Headless.point_at t Released ~x:0. ~y:0.
+
+let click t ~y =
+  Headless.press_at t ~x:0.5 ~y;
+  release t
+
+let with_gallery f =
+  let files, set = R.create_signal [ "a.png"; "b.png"; "c.png" ] in
+  headless
+    (fun () -> window <Gallery files=(List.map Option.some (R.get files)) />)
+    (fun t ->
+      let is what expected =
+        Alcotest.(check (list string))
+          what expected
+          (List.filter
+             (fun line -> says t (Printf.sprintf "label %S" line))
+             [ "1 of 3"; "2 of 3"; "3 of 3" ]);
+        Alcotest.(check bool)
+          (what ^ ", in a window of its own")
+          (not (List.is_empty expected))
+          (says t "palette")
+      in
+      f t ~is ~show:(fun files ->
+          R.set set files;
+          Headless.settle t))
+
+let a_gallery_fills_its_frames =
+  with_gallery @@ fun t ~is ~show:_ ->
+  Headless.press_at t ~x:0.98 ~y:0.1;
+  release t;
+  is "a square one, pressed at its frame's edge" [ "1 of 3" ]
+
+let a_gallery_turns =
+  with_gallery @@ fun t ~is ~show:_ ->
+  is "closed" [];
+  click t ~y:0.1;
+  is "the first" [ "1 of 3" ];
+  Headless.press t "Previous";
+  is "none before it" [ "1 of 3" ];
+  Headless.press t "Next";
+  is "the next" [ "2 of 3" ];
+  Headless.press t "Next";
+  Headless.press t "Next";
+  is "none after the last" [ "3 of 3" ];
+  Headless.press t "Previous";
+  is "back" [ "2 of 3" ]
+
+let a_gallery_closes =
+  with_gallery @@ fun t ~is ~show ->
+  click t ~y:0.5;
+  is "the second" [ "2 of 3" ];
+  Headless.close t "";
+  is "dismissed" [];
+  click t ~y:0.1;
+  is "opened again" [ "1 of 3" ];
+  show [ "other.png" ];
+  is "another page" [];
+  show [ "a.png"; "b.png"; "c.png" ];
+  is "back at its page" []
+
+let one_screenshot_has_no_others =
+  with_gallery @@ fun t ~is:_ ~show ->
+  show [ "a.png" ];
+  click t ~y:0.5;
+  Alcotest.(check bool) "opened" true (says t "palette");
+  Alcotest.(check bool) "not counted" false (says t "label \"1 of 1\"")
+
+let a_gallery_opens_on_release =
+  with_gallery @@ fun t ~is ~show:_ ->
+  Headless.press_at t ~x:0.5 ~y:0.1;
+  is "held" [];
+  release t;
+  is "let go" [ "1 of 3" ];
+  Headless.close t "";
+  Headless.press_at t ~x:0.5 ~y:0.1;
+  Headless.point_at t Dragged ~x:(-5.) ~y:0.;
+  release t;
+  is "let go elsewhere" []
+
+let one_not_here_keeps_its_place () =
+  let files, set = R.create_signal [ None; Some "b.png" ] in
+  headless
+    (fun () -> window <Gallery files=(R.get files) />)
+    (fun t ->
+      let opens what expected ~y =
+        click t ~y;
+        Alcotest.(check bool) what expected (says t "palette");
+        if expected then Headless.close t ""
+      in
+      opens "the first is empty" false ~y:0.25;
+      opens "the second is in its own" true ~y:0.75;
+      R.set set [ Some "a.png"; Some "b.png" ];
+      Headless.settle t;
+      opens "the first has come" true ~y:0.25;
+      opens "the second has not moved" true ~y:0.75)
+    ()
+
 let an_icon_button_works_when_ready () =
   let clicks = ref 0
   and word, set_word = R.create_signal "get"
@@ -2411,6 +2513,16 @@ let () =
           Alcotest.test_case "a text is submitted" `Quick a_text_is_submitted;
           Alcotest.test_case "a paragraph is styled" `Quick
             a_paragraph_is_styled;
+          Alcotest.test_case "a gallery opens on release" `Quick
+            a_gallery_opens_on_release;
+          Alcotest.test_case "one not here keeps its place" `Quick
+            one_not_here_keeps_its_place;
+          Alcotest.test_case "a gallery fills its frames" `Quick
+            a_gallery_fills_its_frames;
+          Alcotest.test_case "a gallery turns" `Quick a_gallery_turns;
+          Alcotest.test_case "a gallery closes" `Quick a_gallery_closes;
+          Alcotest.test_case "one screenshot has no others" `Quick
+            one_screenshot_has_no_others;
           Alcotest.test_case "an icon button works when ready" `Quick
             an_icon_button_works_when_ready;
           Alcotest.test_case "an entry opens its menu" `Quick
