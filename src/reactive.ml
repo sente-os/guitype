@@ -81,22 +81,47 @@ let rec mark c state node =
 and mark_readers c state source =
   Int_map.iter (fun _id node -> mark c state node) source.observers
 
-let within c ~listener ~owner f =
+let waits : type a. a Effect.t -> bool = function
+  | Eio.Private.Effects.Get_context | Eio.Private.Effects.Fork _
+  | Eio_unix.Private.Get_monotonic_clock | Eio_unix.Private.Pipe _
+  | Eio_unix.Private.Import_file _ | Eio_unix.Net.Import_socket_stream _
+  | Eio_unix.Net.Import_socket_listening _
+  | Eio_unix.Net.Import_socket_datagram _ | Eio_unix.Net.Socketpair_stream _
+  | Eio_unix.Net.Socketpair_datagram _ ->
+      false
+  | _ -> true
+
+let within ?(may_wait = false) c ~listener ~owner f =
   let listener' = c.listener and owner' = c.owner in
-  c.listener <- listener;
-  c.owner <- owner;
-  Fun.protect
-    ~finally:(fun () ->
-      c.listener <- listener';
-      c.owner <- owner')
-    (fun () ->
+  let enter () =
+    c.listener <- listener;
+    c.owner <- owner
+  and leave () =
+    c.listener <- listener';
+    c.owner <- owner'
+  in
+  enter ();
+  Fun.protect ~finally:leave (fun () ->
       match f () with
       | result -> result
-      | effect Eio.Private.Effects.Suspend _, k ->
-          Effect.Deep.discontinue k
-            (Invalid_argument
-               "Guitype: an effect, or what makes a view, does not wait: what \
-                waits goes in App.fork"))
+      | effect wait, k when waits wait -> (
+          if not may_wait then
+            Effect.Deep.discontinue k
+              (Invalid_argument
+                 "Guitype: an effect, or what makes a view, does not wait: \
+                  what waits goes in App.fork")
+          else
+            match
+              leave ();
+              Effect.perform wait
+            with
+            | result ->
+                enter ();
+                Effect.Deep.continue k result
+            | exception e ->
+                let backtrace = Printexc.get_raw_backtrace () in
+                enter ();
+                Effect.Deep.discontinue_with_backtrace k e backtrace))
 
 let rec reset c node =
   let owned = node.owned and cleanups = node.cleanups in
@@ -269,7 +294,7 @@ let batch f =
       let backtrace = Printexc.get_raw_backtrace () in
       finish (Some (e, backtrace));
       Printexc.raise_with_backtrace e backtrace
-  | effect (Eio.Private.Effects.Suspend _ as wait), k -> (
+  | effect wait, k when waits wait -> (
       match
         finish None;
         Effect.perform wait
@@ -295,5 +320,5 @@ let on_cleanup f =
 let create_root f =
   let c = Domain.DLS.get context in
   let root = new_node c ignore in
-  within c ~listener:None ~owner:(Some root) (fun () ->
+  within ~may_wait:true c ~listener:None ~owner:(Some root) (fun () ->
       f (fun () -> dispose c root))

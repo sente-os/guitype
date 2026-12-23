@@ -71,3 +71,16 @@ See [examples](examples/), [components](src/components.mli),
 [the other interfaces](src/), [what is Haiku's alone](haiku/guitype_haiku.mli),
 [its packages](haiku/package_kit.mli), [the web](web/guitype_web.mli) and
 [coverage](COVERAGE.md).
+
+## Credits
+
+The signs of `Sign` are from Microsoft's
+[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons),
+© Microsoft Corporation, under the MIT licence. It is installed with guitype
+as `LICENSE.fluent`, for a program that shows them to pass on. The symbols and
+buttons of `Media_buttons` on Haiku are those of Haiku's MediaPlayer,
+© Stephan Aßmus, under the MIT licence, installed as `LICENSE.haiku`.
+
+## Licence
+
+MIT, copyright Sente. See [LICENSE](LICENSE).

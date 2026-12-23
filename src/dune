@@ -2,7 +2,7 @@
  (name guitype)
  (public_name guitype)
  (libraries eio eio.unix logs ptime unix)
- (private_modules native system source time_edit toolkit ui)
+ (private_modules native sign_path system source time_edit toolkit ui)
  (foreign_archives guitype_toolkit)
  (c_library_flags
   (:include link_flags.sexp)))
@@ -22,7 +22,9 @@
   fields.h
   fingerprint.h
   picture.h
+  runs.h
   shrink.h
+  sidebar.h
   snap.h))
 
 (foreign_library
@@ -31,6 +33,14 @@
   (<> %{system} beos))
  (language c)
  (names no_toolkit))
+
+(rule
+ (deps
+  (glob_files signs/*.svg))
+ (action
+  (with-stdout-to
+   sign_path.ml
+   (run signs/bin/convert.exe %{deps}))))
 
 (copy_files#
  (enabled_if
@@ -58,3 +68,10 @@
   (with-stdout-to
    link_flags.sexp
    (echo "()"))))
+
+(install
+ (package guitype)
+ (section doc)
+ (files
+  LICENSE.haiku
+  (signs/LICENSE as LICENSE.fluent)))

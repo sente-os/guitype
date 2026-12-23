@@ -10,7 +10,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | Shortcuts, `BMessageFilter` | `Window` (`shortcuts`) | done |
 | `BWindow`, floating launcher | `Palette` | done |
 | `BWindow`, under a Deskbar item | `Popover`, `App.on_tray` | done |
-| `BWindow`, as auto-completion's list | `Dropdown` | done |
+| `BWindow`, as auto-completion's list, or with the keyboard | `Dropdown` | done |
 | `BView::MakeFocus` | `View.focus` | done |
 | `BView`, custom drawing | `Canvas`, `Backdrop`, `Empty` | done |
 | `BShape`, `BPicture`, `BGradient`, `BPolygon` | `Canvas` | partial |
@@ -33,7 +33,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BCheckBox` | `Checkbox` | done |
 | `BRadioButton` | | not yet |
 | `BTextControl` | `Text_field` | done |
-| `BTextControl`, for searching | `Search_field` | done |
+| `BTextControl`, for searching | `Search`; `Search_field`, drawn into another control | done |
 | `BTextControl`, over what it finds | `Search_panel`, `Search_bar` | done |
 | `BTextView`, read-only | `Paragraph` | done |
 | `BTextView`, editable | `Text_area` | done |
@@ -174,7 +174,9 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | Time of day | `Time_field` | done |
 | Clickable card | `Tile`, `Tile.Name`, `Tile.Text` | partial |
 | Round button of a sign, with progress | `Icon_button` | partial |
+| Three dots that open a `BPopUpMenu` | `More_button` | done |
 | Screenshots in a grid, each shown large | `Gallery` | done |
+| Pictures shown large, one at a time | `Picture_viewer` | done |
 | List or grid | `For` | done |
 | Shown on a condition | `Show` | done |
 | View of a value | `Match` | done |

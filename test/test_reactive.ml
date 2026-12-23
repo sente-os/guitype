@@ -213,12 +213,152 @@ let batch_ends_where_it_waits () =
     (fun () -> R.set set_a 2);
   Alcotest.check ints "another's writes are seen" [ 0; 1; 2; 3 ] (seen ())
 
-let computations_do_not_wait () =
+let short = Mtime.Span.(5 * ms)
+
+let waits =
+  [
+    ("a yield", fun ~sw:_ _clock -> Eio.Fiber.yield);
+    ("a sleep", fun ~sw:_ clock () -> Eio.Time.Mono.sleep_span clock short);
+    ( "a system thread",
+      fun ~sw:_ _clock () ->
+        Eio_unix.run_in_systhread (fun () -> Thread.delay 0.005) );
+    ( "a promise",
+      fun ~sw clock ->
+        let promise, resolver = Eio.Promise.create () in
+        Eio.Fiber.fork ~sw (fun () ->
+            Eio.Time.Mono.sleep_span clock short;
+            Eio.Promise.resolve resolver ());
+        fun () -> Eio.Promise.await promise );
+    ( "a pipe",
+      fun ~sw clock ->
+        let source, sink = Eio_unix.pipe sw in
+        Eio.Fiber.fork ~sw (fun () ->
+            Eio.Time.Mono.sleep_span clock short;
+            Eio.Flow.copy_string "x" sink);
+        fun () ->
+          let read = Eio.Buf_read.of_flow source ~max_size:1 in
+          ignore (Eio.Buf_read.any_char read : char) );
+  ]
+
+let a_batch_that_waits_holds_nothing (_name, wait) () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let wait = wait ~sw (Eio.Stdenv.mono_clock env) in
+  let a, set_a = R.create_signal 0 in
+  let record, seen = recorder () in
+  R.create_effect (fun () -> record (R.get a));
+  let waiting = ref true in
+  Eio.Fiber.both
+    (fun () ->
+      R.batch (fun () ->
+          R.set set_a 1;
+          wait ();
+          waiting := false))
+    (fun () ->
+      Alcotest.(check bool) "it waits" true !waiting;
+      R.set set_a 2;
+      Alcotest.check ints "another's write runs what reads it" [ 0; 1; 2 ]
+        (seen ()))
+
+let a_batch_is_whole_until_it_waits () =
   Eio_main.run @@ fun _ ->
-  in_root @@ fun _ ->
-  match R.create_effect Eio.Fiber.yield with
+  let a, set_a = R.create_signal 0 in
+  let record, seen = recorder () in
+  R.create_effect (fun () -> record (R.get a));
+  Eio.Switch.run @@ fun sw ->
+  R.batch (fun () ->
+      R.set set_a 1;
+      Eio.Fiber.fork ~sw ignore;
+      Eio.Fiber.check ();
+      R.set set_a 2);
+  Alcotest.check ints "a fork is no wait" [ 0; 2 ] (seen ())
+
+let a_wait_that_fails_fails_the_batch () =
+  Eio_main.run @@ fun env ->
+  let clock = Eio.Stdenv.mono_clock env in
+  let a, set_a = R.create_signal 0 in
+  let record, seen = recorder () in
+  R.create_effect (fun () -> record (R.get a));
+  Eio.Fiber.first
+    (fun () ->
+      R.batch (fun () ->
+          R.set set_a 1;
+          Eio.Time.Mono.sleep_span clock Mtime.Span.(10 * s)))
+    (fun () -> Eio.Time.Mono.sleep_span clock short);
+  R.set set_a 2;
+  Alcotest.check ints "nothing is held after it" [ 0; 1; 2 ] (seen ())
+
+let computations_do_not_wait (_name, wait) () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let wait = wait ~sw (Eio.Stdenv.mono_clock env) in
+  List.iter
+    (fun (what, compute) ->
+      match compute () with
+      | () -> Alcotest.failf "%s waited" what
+      | exception Invalid_argument _ -> ())
+    [
+      ("an effect", fun () -> R.create_effect wait);
+      ("a memo", fun () -> ignore (R.create_memo wait : unit R.accessor));
+      ("what is untracked", fun () -> R.untrack wait);
+    ]
+
+let a_root_may_wait (_name, wait) () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let wait = wait ~sw (Eio.Stdenv.mono_clock env) in
+  let a, set_a = R.create_signal 0 in
+  let record, seen = recorder () in
+  let other_cleaned = ref false in
+  let dispose = ref ignore in
+  Eio.Fiber.both
+    (fun () ->
+      R.create_root (fun dispose' ->
+          dispose := dispose';
+          wait ();
+          R.create_effect (fun () -> record (R.get a))))
+    (fun () -> R.on_cleanup (fun () -> other_cleaned := true));
+  R.set set_a 1;
+  !dispose ();
+  R.set set_a 2;
+  Alcotest.check ints "what it makes after the wait is its own" [ 0; 1 ]
+    (seen ());
+  Alcotest.(check bool)
+    "what another makes meanwhile is not" false !other_cleaned
+
+let a_root_in_a_computation_does_not_wait (_name, wait) () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let wait = wait ~sw (Eio.Stdenv.mono_clock env) in
+  match R.create_effect (fun () -> R.create_root (fun _ -> wait ())) with
   | () -> Alcotest.fail "it waited"
   | exception Invalid_argument _ -> ()
+
+let what_is_detached_outlives_its_root () =
+  let a, set_a = R.create_signal 0 in
+  let record, seen = recorder () in
+  let kept, dispose =
+    R.create_root (fun dispose ->
+        let doubled =
+          R.detach (fun () -> R.create_memo (fun () -> 2 * R.get a))
+        in
+        R.create_effect (fun () -> record (R.get doubled));
+        (doubled, dispose))
+  in
+  dispose ();
+  R.set set_a 1;
+  Alcotest.check ints "the root's own effect is gone" [ 0 ] (seen ());
+  Alcotest.(check int) "the memo still follows" 2 (R.get kept)
+
+let what_is_detached_is_not_read_for_its_maker () =
+  in_root @@ fun _ ->
+  let a, set_a = R.create_signal 0 in
+  let runs = ref 0 in
+  R.create_effect (fun () ->
+      incr runs;
+      ignore (R.detach (fun () -> R.get a) : int));
+  R.set set_a 1;
+  Alcotest.(check int) "it does not run again" 1 !runs
 
 let never_stale =
   let signals = 3 in
@@ -343,13 +483,39 @@ let () =
         [
           Alcotest.test_case "a batch ends where it waits" `Quick
             batch_ends_where_it_waits;
-          Alcotest.test_case "a computation does not wait" `Quick
-            computations_do_not_wait;
-        ] );
+          Alcotest.test_case "a batch is whole until it waits" `Quick
+            a_batch_is_whole_until_it_waits;
+          Alcotest.test_case "a wait that fails fails the batch" `Quick
+            a_wait_that_fails_fails_the_batch;
+        ]
+        @ List.concat_map
+            (fun wait ->
+              [
+                Alcotest.test_case
+                  ("a batch holds nothing over " ^ fst wait)
+                  `Quick
+                  (a_batch_that_waits_holds_nothing wait);
+                Alcotest.test_case
+                  ("a computation refuses " ^ fst wait)
+                  `Quick
+                  (computations_do_not_wait wait);
+                Alcotest.test_case
+                  ("a root may wait: " ^ fst wait)
+                  `Quick (a_root_may_wait wait);
+                Alcotest.test_case
+                  ("a root in a computation refuses " ^ fst wait)
+                  `Quick
+                  (a_root_in_a_computation_does_not_wait wait);
+              ])
+            waits );
       ( "owners",
         [
           Alcotest.test_case "a run disposes what the last made" `Quick
             rerun_disposes_what_it_made;
           Alcotest.test_case "dispose ends a root" `Quick dispose_ends_a_root;
+          Alcotest.test_case "what is detached outlives its root" `Quick
+            what_is_detached_outlives_its_root;
+          Alcotest.test_case "what is detached is not read for its maker" `Quick
+            what_is_detached_is_not_read_for_its_maker;
         ] );
     ]

@@ -1,9 +1,13 @@
 # AGENTS.md
 
-guitype is an OCaml library for desktop programs. An app says once, in
-guitype's words, what its windows show and do, and a backend turns that into
-a system's own controls. Haiku's is the first backend; guitype is not a Haiku
-library.
+guitype is an OCaml library of Hypha Stack, for desktop programs. An app says
+once, in guitype's words, what its windows show and do, and a backend turns
+that into a system's own controls. Haiku's is the first backend; guitype is
+not a Haiku library.
+
+It is three packages: `guitype`, which has what Haiku alone has as its second
+library, `guitype.haiku`; `guitype-web`, what a program asks of the web; and
+`ppx_guitype`, which turns mlx tags into calls on the components.
 
 ## What is shared, and what is a system's
 
@@ -49,6 +53,9 @@ src/       guitype, and its Haiku backend in C++
   system.mli, toolkit.mli   what every system provides
   haiku/, elsewhere/        the two on Haiku, and stand-ins for tests
   native.ml                 the ops and events between OCaml and a backend
+  signs/                    Fluent's icons as it draws them, and their
+                            licence; bin/ writes `sign_path.ml` of them, so a
+                            new sign is its file and a case of `Sign.t`
 haiku/     guitype.haiku: what Haiku alone has, and its C++, but a live
            query's, which is in src/ as it reports through the backend's events
   native.mli, package_kit_native.mli   what it asks of Haiku
@@ -81,6 +88,8 @@ examples/  never released
 - A window is no larger than its content: `size` is only where it opens,
   and `max_width` and `max_height` the most it grows.
 - Use the system's controls; draw what it lacks with `Canvas`, in OCaml.
+- Others' work compiled into a package installs its licence with it, and the
+  README credits it, as Fluent's icons are.
 - No comments in an `.ml`, a `dune` file or the C++, but a licence's notice
   and the root `dune`'s reason for each warning it turns off; an `.mli` says
   each value's contract in odoc, and its `@raise`. Prose short.

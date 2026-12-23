@@ -2,7 +2,16 @@
  (package guitype)
  (name test_reactive)
  (modules test_reactive)
- (libraries guitype alcotest eio eio_main qcheck-core qcheck-alcotest))
+ (libraries
+  guitype
+  alcotest
+  eio
+  eio.unix
+  eio_main
+  mtime
+  threads.posix
+  qcheck-core
+  qcheck-alcotest))
 
 (test
  (package guitype)
@@ -57,6 +66,7 @@
  (modules test_haiku)
  (foreign_archives search_field)
  (libraries
+  threads.posix
   guitype
   guitype.haiku
   alcotest
@@ -119,6 +129,20 @@
 
 (test
  (package guitype)
+ (name test_runs)
+ (modules test_runs)
+ (libraries alcotest qcheck-core qcheck-alcotest)
+ (foreign_stubs
+  (language cxx)
+  (names runs_stubs)
+  (flags
+   (:standard -std=c++17 -Wall))
+  (extra_deps ../src/runs.h))
+ (link_flags
+  (:include link_flags.sexp)))
+
+(test
+ (package guitype)
  (name test_columns)
  (modules test_columns)
  (libraries alcotest qcheck-core qcheck-alcotest)
@@ -133,9 +157,31 @@
 
 (test
  (package guitype)
+ (name test_sidebar)
+ (modules test_sidebar)
+ (libraries alcotest qcheck-core qcheck-alcotest)
+ (foreign_stubs
+  (language cxx)
+  (names sidebar_stubs)
+  (flags
+   (:standard -std=c++17 -Wall))
+  (extra_deps ../src/sidebar.h))
+ (link_flags
+  (:include link_flags.sexp)))
+
+(test
+ (package guitype)
  (name test_components)
  (modules test_components)
- (libraries guitype alcotest eio_main qcheck-core qcheck-alcotest)
+ (libraries
+  guitype
+  alcotest
+  eio
+  eio.unix
+  eio_main
+  threads.posix
+  qcheck-core
+  qcheck-alcotest)
  (preprocess
   (pps ppx_guitype)))
 
@@ -144,7 +190,12 @@
  (name test_protocol)
  (modules test_protocol)
  (libraries alcotest str)
- (deps ../src/native.ml ../src/key.ml ../src/haiku_stubs.cpp))
+ (deps
+  ../src/native.ml
+  ../src/key.ml
+  ../src/live.mli
+  ../src/drawing.mli
+  ../src/haiku_stubs.cpp))
 
 (test
  (package guitype)
@@ -198,3 +249,16 @@
  (name test_log)
  (modules test_log)
  (libraries guitype alcotest logs))
+
+(test
+ (package guitype)
+ (name test_licences)
+ (modules test_licences)
+ (libraries alcotest str)
+ (deps
+  ../guitype.install
+  ../README.md
+  ../src/signs/LICENSE
+  (glob_files ../src/LICENSE.*)
+  (glob_files ../src/*.cpp)
+  (glob_files ../haiku/*.cpp)))

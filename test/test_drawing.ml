@@ -144,6 +144,85 @@ let muted () =
         (Float.compare part 0. > 0 && Float.compare part 0.5 < 0)
   | _ -> Alcotest.fail "not the text mixed with what it is on"
 
+let signs_fit () =
+  let is_within low high n =
+    Float.compare n (low -. 0.1) >= 0 && Float.compare n (high +. 0.1) <= 0
+  in
+  let frame : Drawing.rect =
+    { left = 10.; top = 10.; right = 42.; bottom = 26. }
+  in
+  let fits sign =
+    match (Guitype.Sign.draw sign Link frame : unit Drawing.t) with
+    | Shape (Fill (_, path)) ->
+        List.for_all
+          (fun (x, y) -> is_within 18. 34. x && is_within 10. 26. y)
+          (ends path)
+    | Shape _ | Area _ -> false
+  in
+  Alcotest.(check bool)
+    "each in the middle of a wider place" true
+    (List.for_all fits
+       [
+         Arrow_up;
+         Bin;
+         Cross;
+         Dots;
+         Download;
+         Magnifier;
+         Play;
+         Refresh;
+         Star;
+         Star_full;
+         Stop;
+         Volume;
+         Volume_low;
+         Volume_off;
+       ])
+
+let loudspeakers () =
+  let is name (expected : Guitype.Sign.t) volume =
+    Alcotest.(check bool)
+      name true
+      (match (expected, Guitype.Sign.loudspeaker volume) with
+      | Volume_off, Volume_off | Volume_low, Volume_low | Volume, Volume -> true
+      | _ -> false)
+  in
+  is "silent" Volume_off 0.;
+  is "just heard" Volume_low 0.01;
+  is "half" Volume 0.5;
+  is "loudest" Volume 1.
+
+let a_picture_is_fitted () =
+  let picture : Drawing.picture =
+    { file = "a.png"; kept = 0.; width = 200.; height = 100. }
+  in
+  let square : Drawing.rect =
+    { left = 10.; top = 10.; right = 60.; bottom = 60. }
+  in
+  Alcotest.(check bool)
+    "whole, in the middle" true
+    (Drawing.same_rect
+       { left = 10.; top = 22.5; right = 60.; bottom = 47.5 }
+       (Drawing.fitted picture square));
+  Alcotest.(check bool)
+    "not the square itself" false
+    (Drawing.same_rect square (Drawing.fitted picture square))
+
+let shapes_keep_what_they_are_given () =
+  let from : Drawing.point * Drawing.color = ({ x = 0.; y = 0. }, Panel) in
+  let to_ : Drawing.point * Drawing.color = ({ x = 0.; y = 4. }, Panel_text) in
+  Alcotest.(check bool)
+    "a gradient" true
+    (match Drawing.gradient rect from to_ with
+    | Shape (Gradient (frame, (a, Panel), (b, Panel_text))) ->
+        Drawing.same_rect rect frame && Float.equal a.y 0. && Float.equal b.y 4.
+    | _ -> false);
+  Alcotest.(check (option (option int)))
+    "a row of tabs, the second in front" (Some (Some 1))
+    (match Drawing.tab_row ~front:1 rect [ rect; rect ] with
+    | Shape (Tab_row { tabs = [ _; _ ]; front; _ }) -> Some front
+    | _ -> None)
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "drawing"
@@ -156,7 +235,10 @@ let () =
           QCheck_alcotest.to_alcotest stays_inside;
         ] );
       ("areas", [ case "contains" contains ]);
+      ("signs", [ case "fit" signs_fit; case "loudspeakers" loudspeakers ]);
       ("grid", [ case "fills" grid_fills ]);
+      ("pictures", [ case "fitted" a_picture_is_fitted ]);
+      ("shapes", [ case "gradient and tabs" shapes_keep_what_they_are_given ]);
       ("text", [ case "font height" font_height; case "muted" muted ]);
       ( "colours",
         [ case "parts" parts; QCheck_alcotest.to_alcotest written_as_read ] );

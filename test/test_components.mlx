@@ -346,6 +346,31 @@ let a_dialog_is_its_window's () =
         (Headless.screen t))
     ()
 
+let more_is_behind_three_dots () =
+  let on, set_on = R.create_signal true in
+  let app () =
+    <Window title="More" on_close=(fun () -> ())>
+      <More_button
+        items=[ [ ("On", `On) ]; [ ("Remove…", `Remove) ] ]
+        marked=(function `On -> R.get on | `Remove -> false)
+        on_choose=(function `On -> R.update set_on not | `Remove -> ())
+      />
+    </Window>
+  in
+  headless app
+    (fun t ->
+      Headless.press t "More";
+      Alcotest.(check bool)
+        "it is ticked" true
+        (holds (Headless.screen t) "asked menu [marked On]");
+      Headless.press t "On";
+      Alcotest.(check bool) "chosen" false (R.get on);
+      Headless.press t "More";
+      Alcotest.(check bool)
+        "ticked no more" false
+        (holds (Headless.screen t) "marked"))
+    ()
+
 let a_menu_is_asked () =
   let app () =
     let said, say = R.create_signal "Nothing" in
@@ -784,6 +809,36 @@ let a_search_is_chosen_from () =
       check "chosen" "Al down chosen" (R.get text))
     ()
 
+let a_search_box_is_one_size () =
+  let text, set_text = R.create_signal "" in
+  let entered = ref 0 in
+  let app () =
+    window
+      <Column>
+        <Search text=(R.get text) on_change=(R.set set_text) />
+        <Search
+          hint="Find"
+          text=""
+          on_change=ignore
+          on_key=(function Enter -> incr entered | _ -> ())
+        />
+      </Column>
+  in
+  headless app
+    (fun t ->
+      Headless.edit t ~label:"Search" "Al";
+      check "typed" "Al" (R.get text);
+      Headless.key t Enter;
+      Alcotest.(check int) "Enter goes to the one that hears it" 1 !entered;
+      List.iter
+        (fun line ->
+          Alcotest.(check bool) line true (holds (Headless.screen t) line))
+        [
+          {|field (Search) "Al" [width 16, middle]|};
+          {|field (Find) "" [width 16, middle]|};
+        ])
+    ()
+
 let tools_are_as_large_as_asked () =
   let used, set_used = R.create_signal "none" in
   let drawn = ref [] in
@@ -1118,7 +1173,7 @@ let a_search_stays_where_it_is ~in_bar style () =
       | first :: rest ->
           Alcotest.(check bool)
             "the picture is where it was" true
-            (List.for_all (fun frame -> frame = first) rest))
+            (List.for_all (Drawing.same_rect first) rest))
     ()
 
 let a_search_panel_says_what_is_selected () =
@@ -1229,6 +1284,62 @@ let a_sidebar_gives_its_value () =
       shown t [ "sidebar"; "  - [Software]"; "  - Discover"; "  > Updates" ];
       Headless.select t "[Software]";
       shown t [ "sidebar"; "  - [Software]"; "  - Discover"; "  > Updates" ])
+    ()
+
+let a_sidebar_has_a_foot () =
+  let pressed, press = R.create_signal false in
+  let app () =
+    window
+      <Sidebar
+        resizable=true
+        lines=[ Sidebar.Text { text = "a"; value = "a" } ]
+        selected=(String.equal "a")
+        on_select=ignore
+        foot=(<Button on_click=(fun () -> R.set press true)>"New"</Button>)
+      />
+  in
+  headless app
+    (fun t ->
+      shown t [ "sidebar"; "  > a"; "  button \"New\"" ];
+      Headless.press t "New";
+      Alcotest.(check bool) "pressed" true (R.get pressed))
+    ()
+
+let a_foot_needs_a_resizable_sidebar () =
+  let app () =
+    window
+      <Sidebar
+        lines=[ Sidebar.Text { text = "a"; value = "a" } ]
+        selected=(String.equal "a")
+        on_select=ignore
+        foot=(<Button on_click=ignore>"New"</Button>)
+      />
+  in
+  Alcotest.check_raises "refused"
+    (Invalid_argument "Guitype.Sidebar.make: a foot without resizable")
+    (headless app ignore)
+
+let a_text_is_pressed_twice () =
+  let twice = ref 0 in
+  let app () =
+    window
+      <Canvas
+        width=10.
+        height=(fun _ -> 2.)
+        draw=(fun (_ : Drawing.size) ->
+               [
+                 Drawing.text Panel_text ~size:10. { x = 1.; y = 10. } "Open";
+                 Drawing.area
+                   { left = 0.; top = 0.; right = 100.; bottom = 20. }
+                   ();
+               ])
+        on_double_press=(fun () -> incr twice)
+      />
+  in
+  headless app
+    (fun t ->
+      Headless.double_press t "Open";
+      Alcotest.(check int) "heard" 1 !twice)
     ()
 
 let a_list_gives_its_value () =
@@ -1737,6 +1848,28 @@ let parts_follow () =
       shown t (expected "2"))
     ()
 
+let a_tile_leaves_its_controls_theirs () =
+  let pressed = ref [] in
+  let say what () = pressed := what :: !pressed in
+  let app () =
+    window
+      <Tile on_click=(say "tile")>
+        <Tile.Name>"Name"</Tile.Name>
+        <Checkbox checked=false on_toggle=(fun (_ : bool) -> say "checkbox" ())>
+          "On"
+        </Checkbox>
+        <Button on_click=(say "button")>"Update"</Button>
+      </Tile>
+  in
+  headless app
+    (fun t ->
+      List.iter (Headless.press t) [ "On"; "Update"; "Name" ];
+      Alcotest.(check (list string))
+        "each its own"
+        [ "checkbox"; "button"; "tile" ]
+        (List.rev !pressed))
+    ()
+
 let a_panel_answers () =
   let app () =
     let said, say = R.create_signal "" in
@@ -1855,6 +1988,21 @@ let a_dropdown_is_dismissed () =
       Alcotest.(check int) "Escape is its own" 0 !escaped;
       Headless.shortcut t "Escape";
       Alcotest.(check int) "then the window's" 1 !escaped)
+    ()
+
+let a_dropdown_has_the_keyboard () =
+  let app () =
+    let button = <Button on_click=ignore>"Notes"</Button> in
+    window button;
+    <Dropdown under=button keyboard=true shown=true on_dismiss=ignore>
+      <Text_field label="Note:" text="" on_change=ignore />
+    </Dropdown>
+  in
+  headless app
+    (fun t ->
+      Alcotest.(check bool)
+        "it has the keyboard" true
+        (holds (Headless.screen t) "1, the keyboard]"))
     ()
 
 let a_bar_drops_what_it_finds () =
@@ -1987,6 +2135,79 @@ let a_canvas_says_its_size () =
         "each new size once" [ "40x20"; "60x20" ] (List.rev !sizes))
     ()
 
+let a_canvas_keeps_its_place () =
+  let chosen, set_chosen = R.create_signal 2 in
+  let seen = ref (0., 0.) in
+  let rows = 100. in
+  let app () =
+    window
+      <Canvas
+        width=10.
+        height=(fun ({ width; em; _ } : Drawing.size) ->
+                 rows *. width /. 10. /. em)
+        draw=(fun (size : Drawing.size) ->
+               let ({ top; bottom; _ } : Drawing.rect) = size.seen () in
+               seen := (top, bottom);
+               [])
+        visible=(fun ({ width; _ } : Drawing.size) ->
+                  let row = width /. 10. in
+                  let top = Float.of_int (R.get chosen) *. row in
+                  Some { left = 0.; top; right = width; bottom = top +. row })
+      />
+  in
+  let sees name top bottom =
+    Alcotest.(check (pair (float 0.01) (float 0.01))) name (top, bottom) !seen
+  in
+  headless app
+    (fun t ->
+      Headless.scroll t ~top:500. ~bottom:550.;
+      sees "scrolled away from the chosen" 500. 550.;
+      Headless.resize t ~width:20.;
+      sees "as far down when wider" 1000. 1050.;
+      List.iter (fun width -> Headless.resize t ~width) [ 17.; 13.3; 11.1; 10. ];
+      sees "and back where it was" 500. 550.;
+      R.set set_chosen 3;
+      Headless.settle t;
+      sees "a new choice is shown" 30. 80.;
+      Headless.scroll t ~top:0. ~bottom:50.;
+      Headless.resize t ~width:20.;
+      sees "the top stays the top" 0. 50.)
+    ()
+
+let a_picture_is_read_while_its_size_changes () =
+  let drawn = ref [] in
+  let app () =
+    window
+      <Canvas
+        width=10.
+        height=(fun _ -> 10.)
+        draw=(fun (size : Drawing.size) ->
+               let picture = size.read ~height:size.width "card.png" in
+               drawn :=
+                 Option.map
+                   (fun (picture : Drawing.picture) -> picture.height)
+                   picture
+                 :: !drawn;
+               [])
+      />
+  in
+  let draws name expected f =
+    drawn := [];
+    f ();
+    Alcotest.(check (list (option (float 0.01))))
+      name expected (List.rev !drawn)
+  in
+  headless app
+    (fun t ->
+      let through widths () =
+        Headless.read_slowly t (fun () ->
+            List.iter (fun width -> Headless.resize t ~width) widths)
+      in
+      draws "the one shown, the first asked for, then the last"
+        [ Some 100.; Some 100.; Some 100.; Some 200.; Some 400. ]
+        (through [ 20.; 30.; 40. ]))
+    ()
+
 let a_canvas_gives_what_was_pressed () =
   let word, set_word = R.create_signal "one" in
   let said = ref [] in
@@ -2047,7 +2268,7 @@ let with_gallery f =
         Alcotest.(check (list string))
           what expected
           (List.filter
-             (fun line -> says t (Printf.sprintf "label %S" line))
+             (holds (Headless.screen t))
              [ "1 of 3"; "2 of 3"; "3 of 3" ]);
         Alcotest.(check bool)
           (what ^ ", in a window of its own")
@@ -2069,14 +2290,14 @@ let a_gallery_turns =
   is "closed" [];
   click t ~y:0.1;
   is "the first" [ "1 of 3" ];
-  Headless.press t "Previous";
+  Headless.key t Left;
   is "none before it" [ "1 of 3" ];
-  Headless.press t "Next";
+  Headless.key t Right;
   is "the next" [ "2 of 3" ];
-  Headless.press t "Next";
-  Headless.press t "Next";
+  Headless.key t Right;
+  Headless.key t Right;
   is "none after the last" [ "3 of 3" ];
-  Headless.press t "Previous";
+  Headless.key t Left;
   is "back" [ "2 of 3" ]
 
 let a_gallery_closes =
@@ -2097,7 +2318,7 @@ let one_screenshot_has_no_others =
   show [ "a.png" ];
   click t ~y:0.5;
   Alcotest.(check bool) "opened" true (says t "palette");
-  Alcotest.(check bool) "not counted" false (says t "label \"1 of 1\"")
+  Alcotest.(check bool) "not counted" false (holds (Headless.screen t) "1 of 1")
 
 let a_gallery_opens_on_release =
   with_gallery @@ fun t ~is ~show:_ ->
@@ -2128,6 +2349,124 @@ let one_not_here_keeps_its_place () =
       opens "the first has come" true ~y:0.25;
       opens "the second has not moved" true ~y:0.75)
     ()
+
+let has t what expected text =
+  Alcotest.(check bool) what expected (holds (Headless.screen t) text)
+
+let viewing pictures f =
+  let opened, set_opened = R.create_signal None in
+  let app () =
+    window <Label>"Under it"</Label>;
+    R.create_effect (fun () ->
+        Option.iter
+          (fun first ->
+            let at, set_at = R.create_signal ~equals:Int.equal first in
+            <Picture_viewer
+              pictures
+              at=(R.get at)
+              on_turn=(R.set set_at)
+              on_dismiss=(fun () -> R.set set_opened None)
+            />)
+          (R.get opened))
+  in
+  let press t at =
+    R.set set_opened (Some at);
+    Headless.settle t
+  in
+  headless app (fun t -> f t (press t)) ()
+
+let to_view ?width ?(description = "") name : Picture_viewer.picture =
+  { files = [ name ]; shape = None; width; description }
+
+let pictures_are_viewed () =
+  viewing [ to_view "a.png" ~description:"A cat"; to_view "b.png" ]
+  @@ fun t press ->
+  let is = has t in
+  is "closed" false "palette";
+  press 0;
+  is "the first" true "1 of 2";
+  is "what it shows" true "A cat";
+  Headless.key t Left;
+  is "none before it" true "1 of 2";
+  Headless.press_at t ~x:0.1 ~y:0.5;
+  is "its arrow does nothing, and does not close it" true "1 of 2";
+  Headless.key t Right;
+  is "the next" true "2 of 2";
+  is "which says nothing" false "A cat";
+  Headless.press_at t ~x:0.1 ~y:0.5;
+  is "back, by the arrow" true "1 of 2";
+  Headless.press_at t ~x:0.9 ~y:0.5;
+  is "and on" true "2 of 2";
+  press 0;
+  is "another pressed while it is open" true "1 of 2";
+  Headless.close t "";
+  is "dismissed" false "palette";
+  press 1;
+  is "opened again" true "2 of 2"
+
+let a_viewer_closes_beside_its_picture () =
+  viewing [ to_view "a square.png" ~width:100. ] @@ fun t press ->
+  let is = has t in
+  press 0;
+  is "one alone is not counted" false "1 of 1";
+  Headless.press_at t ~x:0.31 ~y:0.5;
+  is "pressed on the picture" true "palette";
+  Headless.press_at t ~x:0.2875 ~y:0.5;
+  is "pressed beside it, as it is no larger than it is" false "palette";
+  press 0;
+  Headless.press_at t ~x:0.9 ~y:0.14;
+  is "closed by its button" false "palette"
+
+let a_picture_keeps_its_size_as_it_is_read () =
+  let opens width x expected what =
+    viewing [ to_view "a small copy of 100 pixels.png" ?width ]
+    @@ fun t press ->
+    press 0;
+    Headless.press_at t ~x ~y:0.5;
+    has t what expected "palette"
+  in
+  opens (Some 60.) 0.36 false "beside it, as wide as the large one is";
+  opens (Some 60.) 0.39 true "on it";
+  opens None 0.2875 true "of no known width, it fills the room"
+
+let a_long_description_folds () =
+  let long = String.concat " " (List.init 90 (Printf.sprintf "word%02d")) in
+  viewing [ to_view "a.png" ~description:long; to_view "b.png" ]
+  @@ fun t press ->
+  let is = has t in
+  press 0;
+  is "its beginning" true "word00";
+  is "not its end" false "word89";
+  Headless.key t Down;
+  is "folded, it does not scroll" true "word00";
+  Headless.press t "Show more";
+  is "unfolded" true "Show less";
+  is "from its beginning" true "word00";
+  Headless.point_at t (Scrolled 1.) ~x:100. ~y:100.;
+  is "scrolled" false "word00";
+  for _ = 1 to 30 do
+    Headless.key t Page_down
+  done;
+  is "to its end" true "word89";
+  Headless.key t Up;
+  is "and back at once" false "word89";
+  Headless.key t Right;
+  Headless.key t Left;
+  is "left and come back to" true "Show less";
+  Headless.press t "Show less";
+  is "folded again" true "word00";
+  is "with a button for the rest" true "Show more"
+
+let a_description_breaks_its_lines () =
+  viewing
+    [ to_view "a.png" ~description:("One\n" ^ String.make 400 'w' ^ "end") ]
+  @@ fun t press ->
+  press 0;
+  Headless.press t "Show more";
+  for _ = 1 to 30 do
+    Headless.key t Page_down
+  done;
+  has t "a word longer than a line is broken, not cut" true "end Show less"
 
 let an_icon_button_works_when_ready () =
   let clicks = ref 0
@@ -2302,7 +2641,8 @@ let a_picture_stays_while_read_at_another_height () =
       R.set set_height 120.;
       R.set set_height 130.;
       Headless.settle t;
-      shown "through every size it passes" [ Some 130.; Some 110.; Some 110. ];
+      shown "through every size it passes"
+        [ Some 130.; Some 120.; Some 110.; Some 110. ];
       drawn := [];
       R.set set_height 110.;
       Headless.settle t;
@@ -2416,6 +2756,697 @@ let a_slider_gives_its_value () =
            (String.split_on_char '\n' (Headless.screen t))))
     ()
 
+let a_handler_that_waits_holds_nothing () =
+  let work, set_work = R.create_signal "idle" in
+  let other, set_other = R.create_signal "untouched" in
+  let finished, finish = Eio.Promise.create () in
+  let app () =
+    window
+      <Column>
+        <Button
+          on_click=(fun () ->
+                       R.set set_work "busy";
+                       Eio_unix.run_in_systhread (fun () -> Thread.delay 0.05);
+                       R.set set_work "done";
+                       Eio.Promise.resolve finish ())>
+          "Work"
+        </Button>
+        <Button on_click=(fun () -> R.set set_other "touched")>"Other"</Button>
+        <Label>(R.get work) " " (R.get other)</Label>
+      </Column>
+  in
+  headless app
+    (fun t ->
+      let says text =
+        Alcotest.(check bool) text true (holds (Headless.screen t) text)
+      in
+      Headless.press t "Work";
+      says "busy untouched";
+      Headless.press t "Other";
+      says "busy touched";
+      Eio.Promise.await finished;
+      Headless.settle t;
+      says "done touched")
+    ()
+
+let a_setting_unkept_is_its_default () =
+  let seen = ref "" in
+  let app () =
+    let name, _ =
+      Setting.value "name" ~default:"Haiku" ~of_string:Option.some
+        ~to_string:Fun.id
+    in
+    let count, set_count =
+      Setting.value "count" ~default:3 ~of_string:int_of_string_opt
+        ~to_string:Int.to_string
+    in
+    let before = R.get count in
+    Alcotest.(check bool) "kept" true (Result.is_ok (set_count 5));
+    let kept, _ =
+      Setting.value "count" ~default:3 ~of_string:int_of_string_opt
+        ~to_string:Int.to_string
+    in
+    seen := Printf.sprintf "%s %d %d" (R.get name) before (R.get kept);
+    window <Label>"settings"</Label>
+  in
+  headless app (fun _ -> check "read and written" "Haiku 3 5" !seen) ()
+
+let a_frame_keeps_the_one_in_it () =
+  let wide, set_wide = R.create_signal 5. in
+  let tall, set_tall = R.create_signal 10. in
+  let app () =
+    window
+      <Column>
+        <Frame height=(Frame.At_most (R.get tall))>
+          <Frame width=(Frame.Exactly (R.get wide))>
+            <Label>"both"</Label>
+          </Frame>
+        </Frame>
+        <Frame width=(Frame.Exactly 9.)>
+          <Frame width=(Frame.Exactly (R.get wide)) align=Frame.Left>
+            <Label>"outer first"</Label>
+          </Frame>
+        </Frame>
+        <Frame align=Frame.Right><Search text="" on_change=ignore /></Frame>
+      </Column>
+  in
+  headless app
+    (fun t ->
+      let is lines =
+        List.iter
+          (fun line ->
+            Alcotest.(check bool) line true (holds (Headless.screen t) line))
+          (lines
+          @ [ {|"outer first" [width 9, left]|}; "[width 16, right, middle]" ])
+      in
+      is [ {|"both" [width 5, height at most 10]|} ];
+      R.set set_wide 6.;
+      Headless.settle t;
+      is [ {|"both" [width 6, height at most 10]|} ];
+      R.set set_tall 11.;
+      Headless.settle t;
+      is [ {|"both" [width 6, height at most 11]|} ])
+    ()
+
+let a_place_shows_one_of_two_lasting_views () =
+  let first, show_first = R.create_signal true in
+  let app () =
+    let one = <Label>"One"</Label> and two = <Label>"Two"</Label> in
+    let shown () = if R.get first then one else two in
+    window
+      <Column>
+        (shown ())
+        <Frame width=(Frame.Exactly 5.)>
+          (if R.get first then <Label>"Three"</Label> else <Label>"Four"</Label>)
+        </Frame>
+      </Column>
+  in
+  headless app
+    (fun t ->
+      let labels () =
+        List.filter
+          (fun name -> holds (Headless.screen t) ("\"" ^ name ^ "\""))
+          [ "One"; "Two"; "Three"; "Four" ]
+      in
+      let is what = Alcotest.(check (list string)) what in
+      is "the first" [ "One"; "Three" ] (labels ());
+      R.set show_first false;
+      Headless.settle t;
+      is "the other, in its place" [ "Two"; "Four" ] (labels ());
+      R.set show_first true;
+      Headless.settle t;
+      is "the first again" [ "One"; "Three" ] (labels ()))
+    ()
+
+let a_framed_place_shows_one_of_two_lasting_views () =
+  let first, show_first = R.create_signal true in
+  let app () =
+    let one = <Label>"One"</Label> and two = <Label>"Two"</Label> in
+    window
+      <Frame width=(Frame.Exactly 5.)>(if R.get first then one else two)</Frame>
+  in
+  headless app
+    (fun t ->
+      R.set show_first false;
+      Headless.settle t;
+      let screen = Headless.screen t in
+      Alcotest.(check bool) "the other" true (holds screen "\"Two\"");
+      Alcotest.(check bool) "alone" false (holds screen "\"One\""))
+    ()
+
+let a_lasting_view_goes_when_not_shown () =
+  let on, set_on = R.create_signal true in
+  let app () =
+    let lasting name = <Label>name</Label> in
+    let shown = lasting "Shown"
+    and matched = lasting "Matched"
+    and other = lasting "Other"
+    and listed = lasting "Listed" in
+    window
+      <Column>
+        (Show.make
+           ~when_:(Derived (fun () -> R.get on))
+           ~children:[ Const (fun () -> shown) ]
+           ())
+        (Match.make
+           ~value:(Derived (fun () -> R.get on))
+           ~children:[ Const (fun on -> if on then matched else other) ]
+           ())
+        (For.make ~key:(Const Fun.id)
+           ~each:(Derived (fun () -> if R.get on then [ "row" ] else []))
+           ~children:[ Const (fun _ -> listed) ]
+           ())
+      </Column>
+  in
+  headless app
+    (fun t ->
+      let is what expected =
+        Alcotest.(check (list string))
+          what expected
+          (List.filter
+             (fun name -> holds (Headless.screen t) ("\"" ^ name ^ "\""))
+             [ "Shown"; "Matched"; "Other"; "Listed" ])
+      in
+      is "on" [ "Shown"; "Matched"; "Listed" ];
+      R.set set_on false;
+      Headless.settle t;
+      is "off" [ "Other" ];
+      R.set set_on true;
+      Headless.settle t;
+      is "on again" [ "Shown"; "Matched"; "Listed" ])
+    ()
+
+let a_lasting_view_moves_to_another_place () =
+  let left, set_left = R.create_signal true in
+  let app () =
+    let moved = <Label>"Moved"</Label> in
+    let when_ here () =
+      if Bool.equal here (R.get left) then moved else <Label>"Empty"</Label>
+    in
+    window
+      <Row>
+        <Column>(when_ false ())</Column> <Column>(when_ true ())</Column>
+      </Row>
+  in
+  headless app
+    (fun t ->
+      let is what lines = check what lines (Headless.screen t) in
+      let at_right =
+        "window \"Test\"\n\
+        \  row\n\
+        \    column\n\
+        \      column\n\
+        \        label \"Empty\"\n\
+        \    column\n\
+        \      column\n\
+        \        label \"Moved\""
+      and at_left =
+        "window \"Test\"\n\
+        \  row\n\
+        \    column\n\
+        \      column\n\
+        \        label \"Moved\"\n\
+        \    column\n\
+        \      column\n\
+        \        label \"Empty\""
+      in
+      is "at the right" at_right;
+      R.set set_left false;
+      Headless.settle t;
+      is "at the left" at_left;
+      R.set set_left true;
+      Headless.settle t;
+      is "at the right again" at_right)
+    ()
+
+let a_picture's_tip_is_followed () =
+  let tip, set_tip = R.create_signal "Search the web" in
+  let pressed = ref 0 in
+  let app () =
+    window
+      <Search_panel
+        picture=(Search_panel.Icon (Type "text/plain"))
+        on_picture=(fun () -> incr pressed)
+        picture_tip=(R.get tip)
+        query=""
+        on_query=ignore
+        content=(Search_panel.Items ([] : int Search_panel.item list))
+        same=Int.equal
+        on_open=ignore
+      />
+  in
+  headless app
+    (fun t ->
+      Headless.press t "Search the web";
+      R.set set_tip "Search this page";
+      Headless.settle t;
+      Headless.press t "Search this page";
+      Alcotest.(check int) "pressed by each" 2 !pressed)
+    ()
+
+let a_gallery_turns_past_the_same_picture () =
+  let files, set = R.create_signal [ "a.png"; "a.png"; "b.png" ] in
+  headless
+    (fun () -> window <Gallery files=(List.map Option.some (R.get files)) />)
+    (fun t ->
+      let is what expected =
+        Alcotest.(check (list string))
+          what [ expected ]
+          (List.filter
+             (holds (Headless.screen t))
+             [ "1 of 3"; "2 of 3"; "3 of 3" ])
+      in
+      Headless.press_at t ~x:0.01 ~y:0.1;
+      Headless.point_at t Released ~x:0. ~y:0.;
+      is "the first" "1 of 3";
+      Headless.key t Right;
+      is "the same again" "2 of 3";
+      Headless.key t Right;
+      is "the last" "3 of 3";
+      Headless.key t Left;
+      is "back to the second" "2 of 3";
+      R.set set [ "c.png"; "a.png"; "a.png" ];
+      Headless.settle t;
+      is "the second of them still" "3 of 3")
+    ()
+
+let what_is_refused_is_not_shown () =
+  let app () =
+    let line text =
+      Sidebar.Entry { icon = Type "text/plain"; text; value = text }
+    in
+    let row value = { Table.value; cells = [ value ] } in
+    window
+      <Column>
+        <Checkbox checked=false on_toggle=ignore>"Refused"</Checkbox>
+        <Choice
+          choices=[ ("One", 1); ("Two", 2) ]
+          chosen=(Int.equal 1)
+          on_choose=ignore
+        />
+        <List_view
+          lines=(List.map line [ "a"; "b" ])
+          selected=(String.equal "a")
+          on_select=ignore
+        />
+        <Table
+          columns=[ { title = "Name"; width = 10. } ]
+          rows=(List.map row [ "c"; "d" ])
+          selected=(String.equal "c")
+          on_select=ignore
+        />
+      </Column>
+  in
+  headless app
+    (fun t ->
+      let before = Headless.screen t in
+      Headless.press t "Refused";
+      Headless.select t "Two";
+      Headless.select t "b";
+      Headless.select t "d";
+      check "as the program has it" before (Headless.screen t))
+    ()
+
+let refused what f =
+  match f () with
+  | () -> Alcotest.failf "%s was done" what
+  | exception Invalid_argument _ -> ()
+
+let keys_go_where_the_system_sends_them () =
+  let heard = ref [] in
+  let hear who key = heard := (who ^ " " ^ Key.name key) :: !heard in
+  let typed what view expected =
+    heard := [];
+    headless
+      (fun () -> window (view ()))
+      (fun t ->
+        List.iter
+          (fun (key : Key.t) ->
+            match Headless.key t key with
+            | () -> ()
+            | exception Invalid_argument _ -> hear "nobody" key)
+          [ Up; Down; Enter; Left; Escape; Char 'a' ])
+      ();
+    Alcotest.(check (list string)) what expected (List.rev !heard)
+  in
+  let arrows who =
+    List.map (( ^ ) who) [ " Up"; " Down"; " Enter" ]
+    @ List.map (( ^ ) "nobody") [ " Left"; " Escape"; " A" ]
+  in
+  typed "a field"
+    (fun () -> <Text_field text="" on_change=ignore on_key=(hear "field") />)
+    (arrows "field");
+  typed "a search field"
+    (fun () -> <Search_field text="" on_change=ignore on_key=(hear "search") />)
+    (arrows "search");
+  typed "a canvas"
+    (fun () ->
+      <Canvas
+        width=1.
+        height=(fun _ -> 1.)
+        draw=(fun (_ : Drawing.size) -> ([] : unit Drawing.t list))
+        on_key=(hear "canvas")
+      />)
+    [
+      "canvas Up";
+      "canvas Down";
+      "canvas Enter";
+      "canvas Left";
+      "nobody Escape";
+      "canvas A";
+    ]
+
+let a_gone_window's_shortcuts_go_with_it () =
+  let shown, show = R.create_signal true in
+  let saved = ref [] in
+  let save who = saved := who :: !saved in
+  let app () =
+    <Window
+      title="Main"
+      on_close=(fun () -> ())
+      shortcuts=[ (Key.Command (Char 's'), fun () -> save "main") ]>
+      <Label>"main"</Label>
+    </Window>;
+    Window.while_
+      (Derived (fun () -> R.get shown))
+      (fun () ->
+        <Window
+          title="Second"
+          on_close=(fun () -> ())
+          shortcuts=[
+                      (Key.Command (Char 's'), fun () -> save "second");
+                      (Key.Command (Char 'k'), ignore);
+                    ]>
+          <Label>"second"</Label>
+        </Window>)
+  in
+  headless app
+    (fun t ->
+      Headless.shortcut t "Alt+S";
+      R.set show false;
+      Headless.settle t;
+      Headless.shortcut t "Alt+S";
+      Alcotest.(check (list string))
+        "each by the window there" [ "second"; "main" ] (List.rev !saved);
+      refused "a gone window's shortcut" (fun () -> Headless.shortcut t "Alt+K"))
+    ()
+
+let escape_goes_to_what_is_over_the_window () =
+  let said = ref [] in
+  let say what = said := what :: !said in
+  let query, set_query = R.create_signal "Al" in
+  let palette, show_palette = R.create_signal true in
+  let app () =
+    <Window
+      title="Main"
+      on_close=(fun () -> ())
+      shortcuts=[ (Key.Escape, fun () -> say "window") ]>
+      <Label>"main"</Label>
+    </Window>;
+    <Palette
+      shown=(R.get palette)
+      on_dismiss=(fun () ->
+                   say "palette";
+                   R.set show_palette false)>
+      <Search_field
+        text=(R.get query)
+        on_change=(fun text ->
+                      say (Printf.sprintf "typed %S" text);
+                      R.set set_query text)
+      />
+    </Palette>
+  in
+  headless app
+    (fun t ->
+      Headless.shortcut t "Escape";
+      Headless.shortcut t "Escape";
+      Headless.shortcut t "Escape";
+      Alcotest.(check (list string))
+        "the query, then the palette, then the window"
+        [ "typed \"\""; "palette"; "window" ]
+        (List.rev !said))
+    ()
+
+let what_is_disabled_is_not_selected () =
+  let chosen = ref 0 in
+  let app () =
+    let menu =
+      <Menu title="Playback">
+        <Menu.Choice
+          title="Audio"
+          enabled=false
+          choices=[ ("English", 1) ]
+          chosen=(fun _ -> false)
+          on_choose=(fun value -> chosen := value)
+        />
+      </Menu>
+    in
+    <Window title="Test" on_close=(fun () -> ()) menus=[ menu ]>
+      <Label>"a"</Label>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      refused "a disabled choice" (fun () -> Headless.select t "English");
+      Alcotest.(check int) "nothing chosen" 0 !chosen)
+    ()
+
+let a_menu_goes_once_picked_from () =
+  let time, set_time = R.create_signal { Time_field.hour = 9; minute = 0 } in
+  let answer, set_answer = R.create_signal "none" in
+  let app () =
+    window
+      <Column>
+        <Time_field
+          clock=Locale.Twenty_four_hours
+          time=(R.get time)
+          on_change=(R.set set_time)
+        />
+        <Button
+          on_click=(fun () ->
+                       R.set set_answer
+                         (Option.value ~default:"closed"
+                            (Dialog.menu [ [ ("Rock", "rock") ] ])))>
+          "Ask…"
+        </Button>
+        <Label>(R.get answer)</Label>
+      </Column>
+  in
+  headless app
+    (fun t ->
+      let has text = holds (Headless.screen t) text in
+      Headless.press_at t ~x:0.95 ~y:0.5;
+      Alcotest.(check bool) "the times are shown" true (has "10:30");
+      Headless.select t "10:30";
+      Alcotest.(check int) "picked" 10 (R.get time).hour;
+      Alcotest.(check bool) "and gone" false (has "11:30");
+      Headless.press t "Ask…";
+      Headless.select t "Rock";
+      Alcotest.(check bool) "an asked menu answers" true (has "\"rock\""))
+    ()
+
+let what_is_asked_is_pressed_first () =
+  let said = ref [] in
+  let say what = said := what :: !said in
+  let ask () =
+    say "asked";
+    if
+      Dialog.alert ~text:"Uninstall it?"
+        ~buttons:[ ("Cancel", false); ("Uninstall", true) ]
+        ()
+    then say "uninstalled"
+  in
+  let app () = window <Button on_click=ask>"Uninstall"</Button> in
+  headless app
+    (fun t ->
+      Headless.press t "Uninstall";
+      Headless.press t "Uninstall";
+      Alcotest.(check (list string))
+        "the alert's button, not the one under it" [ "asked"; "uninstalled" ]
+        (List.rev !said);
+      Alcotest.(check bool)
+        "it is gone" false
+        (holds (Headless.screen t) "alert"))
+    ()
+
+let a_double_press_is_two_presses () =
+  let said = ref [] in
+  let say what () = said := what :: !said in
+  let app () =
+    window
+      <Canvas
+        width=10.
+        height=(fun _ -> 2.)
+        draw=(fun (_ : Drawing.size) ->
+               [
+                 Drawing.text Panel_text ~size:10. { x = 1.; y = 10. } "Open";
+                 Drawing.area
+                   { left = 0.; top = 0.; right = 100.; bottom = 20. }
+                   ();
+               ])
+        on_press=(say "press")
+        on_release=(say "release")
+        on_double_press=(say "double")
+      />
+  in
+  headless app
+    (fun t ->
+      Headless.double_press t "Open";
+      Alcotest.(check (list string))
+        "as the system says it"
+        [ "press"; "release"; "double"; "release" ]
+        (List.rev !said))
+    ()
+
+let a_canvas_ends_at_its_last_size () =
+  let width, set_width = R.create_signal 1. in
+  let drawn = ref 0. in
+  let app () =
+    window
+      <Canvas
+        width=(R.get width)
+        height=(fun _ -> 1.)
+        draw=(fun (size : Drawing.size) ->
+               drawn := size.width;
+               ([] : unit Drawing.t list))
+      />
+  in
+  headless app
+    (fun t ->
+      Headless.settle t;
+      let set_both a b =
+        R.set set_width a;
+        R.set set_width b
+      in
+      set_both 3. 4.;
+      Headless.settle t;
+      Alcotest.(check (float 0.)) "the last asked for" 40. !drawn)
+    ()
+
+let a_popover_takes_escape_first () =
+  let at, set =
+    R.create_signal
+      (Some { Drawing.left = 0.; top = 0.; right = 16.; bottom = 16. })
+  in
+  let closed = ref 0 in
+  let app () =
+    <Window
+      title="Main"
+      on_close=(fun () -> ())
+      shortcuts=[ (Key.Escape, fun () -> incr closed) ]>
+      <Label>"main"</Label>
+    </Window>;
+    <Popover at=(R.get at) on_dismiss=(fun () -> R.set set None)>
+      <Label>"Here"</Label>
+    </Popover>
+  in
+  headless app
+    (fun t ->
+      Headless.shortcut t "Escape";
+      Alcotest.(check bool) "dismissed" true (Option.is_none (R.get at));
+      Alcotest.(check int) "not the window's yet" 0 !closed;
+      Headless.shortcut t "Escape";
+      Alcotest.(check int) "then the window's" 1 !closed)
+    ()
+
+let a_search_is_typed_in_by_its_hint () =
+  let text, set_text = R.create_signal "" in
+  let app () =
+    window
+      <Column>
+        <Text_field text="" on_change=(fun _ -> Alcotest.fail "the wrong one")
+        />
+        <Search hint="Find a game" text=(R.get text) on_change=(R.set set_text)
+        />
+      </Column>
+  in
+  headless app
+    (fun t ->
+      Headless.edit t ~label:"Find a game" "Contra";
+      check "typed" "Contra" (R.get text))
+    ()
+
+let the_second_button_reaches_a_canvas_over_an_area () =
+  let said = ref [] in
+  let say what = said := what :: !said in
+  let app () =
+    window
+      <Canvas
+        width=10.
+        height=(fun _ -> 2.)
+        draw=(fun (_ : Drawing.size) ->
+               [
+                 Drawing.area
+                   { left = 0.; top = 0.; right = 50.; bottom = 20. }
+                   ();
+               ])
+        on_press=(fun () -> say "area")
+        on_pointer=(fun what _ ->
+                     say
+                       (match what with
+                       | Canvas.Pressed -> "pressed"
+                       | Double_pressed -> "twice"
+                       | Secondary_pressed -> "second"
+                       | Dragged -> "dragged"
+                       | Released -> "released"
+                       | Scrolled _ -> "scrolled"))
+      />
+  in
+  headless app
+    (fun t ->
+      let at x what = Headless.point_at t what ~x ~y:5. in
+      List.iter (at 10.) [ Canvas.Pressed; Secondary_pressed; Scrolled 1. ];
+      List.iter (at 80.) [ Canvas.Pressed; Released; Secondary_pressed ];
+      Alcotest.(check (list string))
+        "over the area, then beside it"
+        [ "area"; "second"; "scrolled"; "pressed"; "released"; "second" ]
+        (List.rev !said))
+    ()
+
+let pixels_are_clicked () =
+  let said = ref [] in
+  let app () =
+    <Skin_window title="Skin" on_close=(fun () -> ())>
+      <Pixel_canvas
+        width=2
+        height=1
+        drawing=[]
+        on_pointer=(fun what ~x ~y ->
+                       let what =
+                         match what with
+                         | Pixel_canvas.Pressed Alone -> "pressed"
+                         | Released -> "released"
+                         | Pressed (Shift | Command)
+                         | Moved | Scrolled | Double_clicked ->
+                             "other"
+                       in
+                       said := Printf.sprintf "%s %d,%d" what x y :: !said)
+      />
+    </Skin_window>
+  in
+  headless app
+    (fun t ->
+      Headless.click t ~x:1 ~y:0;
+      Alcotest.(check (list string))
+        "pressed and let go"
+        [ "pressed 1,0"; "released 1,0" ]
+        (List.rev !said))
+    ()
+
+let a_paragraph_in_a_tile_is_pressed_with_it () =
+  let pressed = ref 0 in
+  let app () =
+    window
+      <Tile on_click=(fun () -> incr pressed)>
+        <Paragraph>"Told in a tile"</Paragraph>
+      </Tile>
+  in
+  headless app
+    (fun t ->
+      Headless.press t "Told in a tile";
+      Alcotest.(check int) "the tile's" 1 !pressed)
+    ()
+
 let () =
   Alcotest.run "components"
     [
@@ -2427,6 +3458,11 @@ let () =
             a_choice_gives_its_value;
           Alcotest.test_case "a sidebar gives its value" `Quick
             a_sidebar_gives_its_value;
+          Alcotest.test_case "a sidebar has a foot" `Quick a_sidebar_has_a_foot;
+          Alcotest.test_case "a foot needs a resizable sidebar" `Quick
+            a_foot_needs_a_resizable_sidebar;
+          Alcotest.test_case "a text is pressed twice" `Quick
+            a_text_is_pressed_twice;
           Alcotest.test_case "a list gives its value" `Quick
             a_list_gives_its_value;
           Alcotest.test_case "a table gives its row" `Quick
@@ -2474,6 +3510,8 @@ let () =
           Alcotest.test_case "a menu offers choices" `Quick
             a_menu_offers_choices;
           Alcotest.test_case "parts follow" `Quick parts_follow;
+          Alcotest.test_case "a tile leaves its controls theirs" `Quick
+            a_tile_leaves_its_controls_theirs;
           Alcotest.test_case "a panel answers" `Quick a_panel_answers;
           Alcotest.test_case "the program menu moves into a button" `Quick
             the_program_menu_moves_into_a_button;
@@ -2484,6 +3522,8 @@ let () =
           Alcotest.test_case "a dropdown is dismissed" `Quick
             a_dropdown_is_dismissed;
           Alcotest.test_case "a search holds views" `Quick a_search_holds_views;
+          Alcotest.test_case "a dropdown has the keyboard" `Quick
+            a_dropdown_has_the_keyboard;
           Alcotest.test_case "a bar drops what it finds" `Quick
             a_bar_drops_what_it_finds;
           Alcotest.test_case "a canvas gives what was pressed" `Quick
@@ -2492,6 +3532,10 @@ let () =
             settings_keep_numbers_as_text;
           Alcotest.test_case "a canvas says its size" `Quick
             a_canvas_says_its_size;
+          Alcotest.test_case "a canvas keeps its place" `Quick
+            a_canvas_keeps_its_place;
+          Alcotest.test_case "a picture is read while its size changes" `Quick
+            a_picture_is_read_while_its_size_changes;
           Alcotest.test_case "a canvas says where" `Quick a_canvas_says_where;
           Alcotest.test_case "a backdrop is pointed at" `Quick
             a_backdrop_is_pointed_at;
@@ -2501,6 +3545,8 @@ let () =
             a_program_sets_sizes_and_colours;
           Alcotest.test_case "a search is chosen from" `Quick
             a_search_is_chosen_from;
+          Alcotest.test_case "a search box is one size" `Quick
+            a_search_box_is_one_size;
           Alcotest.test_case "a canvas keeps a picture" `Quick
             a_canvas_keeps_a_picture;
           Alcotest.test_case "a picture is read at a whole pixel" `Quick
@@ -2517,6 +3563,15 @@ let () =
             a_gallery_opens_on_release;
           Alcotest.test_case "one not here keeps its place" `Quick
             one_not_here_keeps_its_place;
+          Alcotest.test_case "pictures are viewed" `Quick pictures_are_viewed;
+          Alcotest.test_case "a viewer closes beside its picture" `Quick
+            a_viewer_closes_beside_its_picture;
+          Alcotest.test_case "a picture keeps its size as it is read" `Quick
+            a_picture_keeps_its_size_as_it_is_read;
+          Alcotest.test_case "a long description folds" `Quick
+            a_long_description_folds;
+          Alcotest.test_case "a description breaks its lines" `Quick
+            a_description_breaks_its_lines;
           Alcotest.test_case "a gallery fills its frames" `Quick
             a_gallery_fills_its_frames;
           Alcotest.test_case "a gallery turns" `Quick a_gallery_turns;
@@ -2575,7 +3630,57 @@ let () =
           Alcotest.test_case "a dialog is its window's" `Quick
             a_dialog_is_its_window's;
           Alcotest.test_case "a menu is asked" `Quick a_menu_is_asked;
+          Alcotest.test_case "more is behind three dots" `Quick
+            more_is_behind_three_dots;
           Alcotest.test_case "a cancelled dialog goes" `Quick
             a_cancelled_dialog_goes;
+        ] );
+      ( "as the system does",
+        [
+          Alcotest.test_case "a handler that waits holds nothing" `Quick
+            a_handler_that_waits_holds_nothing;
+          Alcotest.test_case "a setting unkept is its default" `Quick
+            a_setting_unkept_is_its_default;
+          Alcotest.test_case "a frame keeps the one in it" `Quick
+            a_frame_keeps_the_one_in_it;
+          Alcotest.test_case "a place shows one of two lasting views" `Quick
+            a_place_shows_one_of_two_lasting_views;
+          Alcotest.test_case "a framed place shows one of two lasting views"
+            `Quick a_framed_place_shows_one_of_two_lasting_views;
+          Alcotest.test_case "a lasting view goes when not shown" `Quick
+            a_lasting_view_goes_when_not_shown;
+          Alcotest.test_case "a lasting view moves to another place" `Quick
+            a_lasting_view_moves_to_another_place;
+          Alcotest.test_case "a picture's tip is followed" `Quick
+            a_picture's_tip_is_followed;
+          Alcotest.test_case "a gallery turns past the same picture" `Quick
+            a_gallery_turns_past_the_same_picture;
+          Alcotest.test_case "what is refused is not shown" `Quick
+            what_is_refused_is_not_shown;
+          Alcotest.test_case "keys go where the system sends them" `Quick
+            keys_go_where_the_system_sends_them;
+          Alcotest.test_case "a gone window's shortcuts go with it" `Quick
+            a_gone_window's_shortcuts_go_with_it;
+          Alcotest.test_case "escape goes to what is over the window" `Quick
+            escape_goes_to_what_is_over_the_window;
+          Alcotest.test_case "what is disabled is not selected" `Quick
+            what_is_disabled_is_not_selected;
+          Alcotest.test_case "a menu goes once picked from" `Quick
+            a_menu_goes_once_picked_from;
+          Alcotest.test_case "what is asked is pressed first" `Quick
+            what_is_asked_is_pressed_first;
+          Alcotest.test_case "a double press is two presses" `Quick
+            a_double_press_is_two_presses;
+          Alcotest.test_case "a canvas ends at its last size" `Quick
+            a_canvas_ends_at_its_last_size;
+          Alcotest.test_case "a popover takes escape first" `Quick
+            a_popover_takes_escape_first;
+          Alcotest.test_case "a search is typed in by its hint" `Quick
+            a_search_is_typed_in_by_its_hint;
+          Alcotest.test_case "the second button reaches a canvas over an area"
+            `Quick the_second_button_reaches_a_canvas_over_an_area;
+          Alcotest.test_case "pixels are clicked" `Quick pixels_are_clicked;
+          Alcotest.test_case "a paragraph in a tile is pressed with it" `Quick
+            a_paragraph_in_a_tile_is_pressed_with_it;
         ] );
     ]

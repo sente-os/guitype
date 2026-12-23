@@ -1,5 +1,117 @@
 # Changes
 
+## 0.9.0 (2026-12-23)
+
+- `Sidebar.make ~resizable`: a sidebar has the system's divider to drag, to
+  16 ems or as far as its longest line needs, and folds to its icons when it
+  is too narrow for names, with a button to unfold it. Its width is kept
+  between runs.
+- `Sidebar.make ~foot`: a resizable sidebar holds a view under its lines, as a
+  button for what is done from any of its places. Folded, it hides it.
+- `Dropdown.make ~keyboard`: what a button drops down can be typed in. It takes
+  the keyboard as it opens, and closes when it loses it.
+- `Search` is the box to search in, the same in every program: the system's
+  text field with a magnifying glass in it, and a hint until something is
+  typed.
+- Haiku: a shape filled on a `Canvas` has no coloured edges where the system
+  smooths text by the parts of a pixel.
+- Haiku: a `Text_field` follows what is typed past its end. It was laid out again
+  at each letter, and showed its beginning.
+- `Sign` is the signs every program draws alike, as a bin, a star, a
+  loudspeaker and an arrow up, from Fluent's icons.
+- `More_button` is three dots that open a menu of what else can be done with a
+  thing, and `Dialog.menu ~marked` ticks what is on.
+- `Text_field.make ~on_key` hears the up and down arrows and Enter.
+- A canvas stays as far down as it was while its window is resized. One given
+  `visible` scrolled back to that part at each step.
+- A picture whose size changes while it is read is shown once read, then read
+  again at its new size. Each change began the reading again, so a picture not
+  yet shown stayed missing for as long as its window was being resized.
+- Haiku: what is typed in a `Text_area` just after a style changes is given its
+  own. The letters after the first could keep the style from before, and so
+  could all typed after them.
+- Haiku: a paragraph in a `Tile` or an item takes the colours of the rest while
+  it is pressed, and a click on one that cannot be selected is the tile's. It
+  stayed white, and kept the click.
+- A paragraph's spans each style their own part. Each was given to all of
+  it, so it showed in the last span's style alone.
+- `Headless.press` presses a button or a checkbox that is in a `Tile`, as a click
+  does. It pressed the tile.
+- `Headless.resize` makes a canvas wider or narrower, as its window does, and
+  `Headless.read_slowly` holds back its pictures.
+- `Picture_viewer` shows a picture large, on a dark ground over its whole
+  window, as a `Gallery` does, for a program that draws its small ones itself.
+  It shows a small copy until the large one is read, and a description under it,
+  a long one folded to its first lines.
+- `Choice.make ~fitted`: it is as wide as its widest choice, whichever is
+  shown, rather than as there is room for, as a toolbar's is to be.
+- `Palette.make ~covering`: it lies exactly over the window it was opened from,
+  in a colour, rather than above every program's.
+- `Empty` keeps the line breaks in its text, and breaks a word too long for a
+  line.
+- Haiku: a fitted `Scroll` as wide as its `Frame` says is as tall as its text
+  once wrapped, and one that is no document shows its scroll bar when that is
+  taller than it. It was as tall as the text on one line, and cut the rest.
+- Breaking: a `Gallery`'s large picture covers the program's window, as
+  `Picture_viewer` does, rather than opening in a window of its own.
+- `Sidebar.make` refuses a `foot` that is not `resizable`: it showed none.
+- `Locale.date` and `Locale.time` say the day and the minute it is until its
+  end. Its last half second was written as the next.
+- Haiku: a program that fails, or ends with windows open, ends. It could hang on
+  a window not yet shown.
+- Haiku: a window with menus of its own and a program menu closes safely: what
+  the hidden bar held was used after it was gone.
+- Haiku: a window comes back from the full screen with the look it had, a
+  document's its resize corner, and one that fits its content stays as large as
+  the screen while there.
+- Haiku: a `Dialog.menu` whose fiber is cancelled closes. It stayed open until
+  answered.
+- Haiku: pictures still being read for a canvas that goes are freed, each once
+  kept for as long as the program ran, and so is what an alert's answer is sent
+  with.
+- Haiku: a folded sidebar's name for a line goes when its lines change.
+- Haiku: `Package_kit` asks the repositories what is new before it installs a
+  package by name, as it did before an update.
+- The licence of Fluent's icons, which `Sign` draws, is installed with guitype.
+- A handler that sleeps, or works on a system thread, shows what it set before,
+  and no longer holds back what others change until it ends.
+- Breaking: an effect, a memo or a view that sleeps or waits for a system thread
+  raises `Invalid_argument`, as one that waits for a promise did. It went on,
+  and left what was made after it to the wrong owner. What `App.run` is given
+  may wait.
+- The licence of MediaPlayer's buttons, which `Media_buttons` draws on Haiku, is
+  installed with guitype.
+- Breaking: `Headless` does as Haiku does: a field hears the arrows and Enter
+  alone, and nothing `Headless.key` types is Escape; Escape goes to a palette
+  or a popover before the window; a window that closed takes its shortcuts
+  with it; a menu that is disabled is not selected from, and one that was
+  opened goes once it is; a second press comes after a first; an alert is
+  pressed before what is under it; and a canvas ends at the last size it asked
+  for.
+- What the program refuses is not shown: a checkbox, a choice, a list, a table
+  or a tab stayed as it was pressed when its handler changed nothing.
+- A place that shows one of several views made once shows that one alone, in a
+  layout, a `Frame`, a `Show`, a `Match` and a `For`. The last one stayed.
+- A `Frame` round another keeps what the inner one gives, and so one round a
+  `Search` keeps its width. The outer replaced it whole.
+- The tip of a `Search_panel`'s or a `Search_bar`'s picture follows its accessor.
+- A `Gallery` with the same picture twice is gone through to its end.
+- `Setting.value` gives its default when nothing is kept, also for a type that
+  reads an empty text.
+- Breaking: `Clipboard.copy` outside `App.run` raises `Invalid_argument`. On
+  Haiku it crashed the program.
+- Haiku: a program ends safely while a `Dialog.menu` is open or a picture is
+  read. It crashed, or left the menu's thread behind.
+- Haiku: a window with a program menu and a `Navigator.Menu` closes safely, and
+  the menu is there again when the `Navigator.Menu` is made again. Both crashed.
+- Haiku: a `Choice`, or its window, goes safely as it is chosen from. The
+  program could hang for good.
+- Haiku: a `Choice` none of whose choices is chosen shows none. It showed the
+  one before.
+- Haiku: a `Dropdown` closes also when the view it is under has left the window.
+  It stayed on the screen.
+- Haiku: a second `App.run` in one process draws its canvases. They were blank.
+
 ## 0.8.2 (2026-12-22)
 
 - `Gallery` shows screenshots as a store's page does: in frames that fill the

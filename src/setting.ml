@@ -22,7 +22,7 @@ let text name ~default =
 let value name ~default ~of_string ~to_string =
   let settings = (Ui.current ()).settings in
   let read name default =
-    Option.value (of_string (settings.text name "")) ~default
+    Option.value (of_string (settings.text name (to_string default))) ~default
   in
   let write name answer = settings.set_text name (to_string answer) in
   kept ~read ~write name ~default

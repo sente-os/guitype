@@ -46,6 +46,7 @@ val download :
     redirections; the file is written whole or not at all. A server's 404 or 410
     is [Not_found]. It gives up after [timeout], 30 seconds unless given, in
     all, or once a server says nothing for 30 seconds. A server that could not
-    be found or reached is tried three times, and one too busy that says when to
-    ask again is asked again then. Cancelling the fiber stops it. [on_progress]
-    hears the bytes fetched so far, every half second. *)
+    be found or reached is tried three times, and one too busy that says in how
+    many seconds to ask again is asked again then; one that gives a date is not.
+    Cancelling the fiber stops it. [on_progress] hears the bytes fetched so far,
+    every half second. *)

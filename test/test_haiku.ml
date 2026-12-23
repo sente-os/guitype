@@ -1,18 +1,32 @@
 module App = Guitype.App
 module Backdrop = Guitype.Backdrop
+module Canvas = Guitype.Canvas
+module Checkbox = Guitype.Checkbox
+module Choice = Guitype.Choice
+module Color = Guitype.Color
 module Column = Guitype.Column
 module Details = Guitype.Details
+module Dialog = Guitype.Dialog
 module Drawing = Guitype.Drawing
+module Dropdown = Guitype.Dropdown
 module Files = Guitype.Files
 module Frame = Guitype.Frame
 module Haiku = Guitype_haiku
-module Message = Guitype.Message
+module Label = Guitype.Label
+module List_view = Guitype.List_view
 module Log = Guitype.Log
+module Menu = Guitype.Menu
+module Message = Guitype.Message
+module Navigator = Guitype.Navigator
+module Palette = Guitype.Palette
 module Paragraph = Guitype.Paragraph
 module Program = Guitype.Program
 module Reactive = Guitype.Reactive
 module Search_field = Guitype.Search_field
 module Setting = Guitype.Setting
+module Sidebar = Guitype.Sidebar
+module Tabs = Guitype.Tabs
+module Tile = Guitype.Tile
 module Window = Guitype.Window
 
 let with_file f =
@@ -487,13 +501,15 @@ let rec until ~clock ?(tries = 50) holds =
 
 let while_running f =
   Eio_main.run @@ fun env ->
+  let ran = ref false in
   match
     App.run ~id:"application/x-vnd.guitype-test" ~about:(about settings_name)
       (fun () ->
         let check = f ~clock:(Eio.Stdenv.mono_clock env) in
+        ran := true;
         App.fork (fun () -> Fun.protect ~finally:App.quit check))
   with
-  | Ok () -> ()
+  | Ok () -> Alcotest.(check bool) "it ran" true !ran
   | Error e -> Alcotest.fail (App.error_to_string e)
 
 let a_program_answers name () =
@@ -695,6 +711,704 @@ let what_is_opened_comes_to_the_front ~minimized () =
               (until ~clock (fun () -> is_active title));
             Alcotest.(check (list string)) "opened" [ address ] !opened))
 
+external look : string -> int = "test_front_look"
+external width : string -> int = "test_front_width"
+external menu_is_open : unit -> bool = "test_front_menu_is_open"
+
+type asked = Relaunch | Settings | Quit | Tray
+
+external ask : asked -> unit = "test_front_ask"
+
+let words text = Reactive.Const (Paragraph.make ~children:[ Const text ] ())
+
+let a_document_comes_back_from_full_screen () =
+  let title = "Full document" in
+  while_running (fun ~clock ->
+      let full, set_full = Reactive.create_signal false in
+      Window.make ~title:(Const title) ~document:(Const true)
+        ~full_screen:(Derived (fun () -> Reactive.get full))
+        ~on_close:ignore
+        ~children:[ words long ]
+        ();
+      fun () ->
+        Alcotest.(check bool)
+          "shown" true
+          (until ~clock (fun () -> is_active title));
+        let before = look title in
+        Reactive.set set_full true;
+        Alcotest.(check bool)
+          "full" true
+          (until ~clock (fun () -> look title <> before));
+        Reactive.set set_full false;
+        Alcotest.(check bool)
+          "a document's window again" true
+          (until ~clock ~tries:20 (fun () -> look title = before)))
+
+let a_fitted_window_stays_full () =
+  let title = "Full and fitted" in
+  while_running (fun ~clock ->
+      let full, set_full = Reactive.create_signal false in
+      let text, set_text = Reactive.create_signal "short" in
+      Window.make ~title:(Const title) ~resizable:(Const false)
+        ~full_screen:(Derived (fun () -> Reactive.get full))
+        ~on_close:ignore
+        ~children:
+          [
+            Const
+              (Paragraph.make
+                 ~children:[ Derived (fun () -> Reactive.get text) ]
+                 ());
+          ]
+        ();
+      fun () ->
+        Alcotest.(check bool)
+          "shown" true
+          (until ~clock (fun () -> is_active title));
+        let fitted = width title in
+        Reactive.set set_full true;
+        Alcotest.(check bool)
+          "full" true
+          (until ~clock (fun () -> width title > fitted));
+        let whole = width title in
+        Reactive.set set_text long;
+        Eio.Time.Mono.sleep_span clock Mtime.Span.(300 * ms);
+        Alcotest.(check int) "as wide with other text" whole (width title);
+        Reactive.set set_full false;
+        Alcotest.(check bool)
+          "fitted again" true
+          (until ~clock ~tries:20 (fun () -> width title < whole)))
+
+let a_cancelled_menu_closes () =
+  while_running (fun ~clock ->
+      Window.make ~title:(Const "Asking") ~on_close:ignore
+        ~children:[ words long ]
+        ();
+      fun () ->
+        Alcotest.(check bool)
+          "shown" true
+          (until ~clock (fun () -> is_active "Asking"));
+        let chosen =
+          Eio.Fiber.first
+            (fun () -> Dialog.menu [ [ ("Rock", ()); ("Paper", ()) ] ])
+            (fun () ->
+              Alcotest.(check bool) "open" true (until ~clock menu_is_open);
+              None)
+        in
+        Alcotest.(check bool) "none chosen" true (Option.is_none chosen);
+        Alcotest.(check bool)
+          "gone" true
+          (until ~clock ~tries:20 (fun () -> not (menu_is_open ()))))
+
+let menus_go_with_their_window () =
+  while_running (fun ~clock ->
+      let opened title =
+        Reactive.create_root (fun dispose ->
+            Window.make ~title:(Const title) ~on_close:ignore
+              ~menus:
+                (Const
+                   [
+                     Menu.make ~title:(Const "Edit")
+                       ~children:
+                         [
+                           Const
+                             (Menu.Item.make ~on_click:ignore
+                                ~children:[ Const "Copy" ] ());
+                         ]
+                       ();
+                   ])
+              ~children:[ Const (Navigator.Menu.make ()); words long ]
+              ();
+            dispose)
+      in
+      let dispose = opened "With menus" in
+      fun () ->
+        Alcotest.(check bool)
+          "shown" true
+          (until ~clock (fun () -> is_active "With menus"));
+        dispose ();
+        Alcotest.(check bool)
+          "gone" true
+          (until ~clock (fun () -> look "With menus" = -1)))
+
+let what_the_system_asks_is_heard () =
+  while_running (fun ~clock ->
+      let heard = ref [] in
+      let hear name = heard := name :: !heard in
+      let frame = ref None in
+      App.on_reopen (fun () -> hear "reopen");
+      App.on_settings (fun () -> hear "settings");
+      App.on_quit (fun () -> hear "quit");
+      App.on_tray (fun at ->
+          frame := Some at;
+          hear "tray");
+      Window.make ~title:(Const "Asked")
+        ~on_close:(fun () -> hear "close")
+        ~children:[ words long ]
+        ();
+      fun () ->
+        Alcotest.(check bool)
+          "shown" true
+          (until ~clock (fun () -> is_active "Asked"));
+        List.iter ask [ Relaunch; Settings; Tray; Quit ];
+        Alcotest.(check bool)
+          "all heard" true
+          (until ~clock (fun () -> List.length !heard >= 5));
+        Alcotest.(check (list string))
+          "each once, the windows' closing with the quitting"
+          [ "reopen"; "settings"; "tray"; "quit"; "close" ]
+          (List.rev !heard);
+        Alcotest.(check bool)
+          "the tray item's frame" true
+          (match !frame with
+          | None -> false
+          | Some at ->
+              Drawing.same_rect at
+                { left = 1.; top = 2.; right = 3.; bottom = 4. }))
+
+exception Failed
+
+let fail () =
+  Eio_main.run @@ fun env ->
+  match
+    App.run ~id:"application/x-vnd.guitype-test-failing"
+      ~about:(about "guitype-failing") (fun () ->
+        let never : _ Reactive.accessor = Const false in
+        Window.make ~title:(Const "Failing") ~on_close:ignore
+          ~children:[ words long ]
+          ();
+        Palette.make ~shown:never ~on_dismiss:ignore ~children:[ words long ] ();
+        App.fork (fun () ->
+            Eio.Time.Mono.sleep_span
+              (Eio.Stdenv.mono_clock env)
+              Mtime.Span.(300 * ms);
+            raise Failed))
+  with
+  | Ok () | Error _ -> exit 1
+  | exception Failed -> exit 7
+
+type ending = Ended of Unix.process_status | Hung
+
+let ending_of arguments =
+  Eio_main.run @@ fun env ->
+  let clock = Eio.Stdenv.mono_clock env in
+  let program = Sys.executable_name in
+  let pid =
+    Unix.create_process program
+      (Array.of_list (program :: arguments))
+      Unix.stdin Unix.stdout Unix.stderr
+  in
+  let ended = ref None in
+  let has_ended () =
+    (match Unix.waitpid [ WNOHANG ] pid with
+    | 0, _ -> ()
+    | _, status -> ended := Some status);
+    Option.is_some !ended
+  in
+  if until ~clock ~tries:200 has_ended then
+    Option.fold !ended ~none:Hung ~some:(fun status -> Ended status)
+  else (
+    Unix.kill pid Sys.sigkill;
+    ignore (Unix.waitpid [] pid : int * Unix.process_status);
+    Hung)
+
+let ending =
+  Alcotest.testable
+    (fun ppf -> function
+      | Hung -> Format.pp_print_string ppf "hung"
+      | Ended (WEXITED code) -> Format.fprintf ppf "exited with %d" code
+      | Ended (WSIGNALED signal | WSTOPPED signal) ->
+          Format.fprintf ppf "ended by signal %d" signal)
+    (fun a b ->
+      match (a, b) with
+      | Hung, Hung -> true
+      | Ended (WEXITED a), Ended (WEXITED b) -> Int.equal a b
+      | (Hung | Ended _), _ -> false)
+
+let a_failure_ends_the_program () =
+  Alcotest.check ending "by its own exception" (Ended (WEXITED 7))
+    (ending_of [ "--fail" ])
+
+external no_debugger : unit -> unit = "test_front_no_debugger"
+external press_box : string -> int = "test_front_press_box"
+external box : string -> int = "test_front_box"
+external invoke_choice : string -> int -> int = "test_front_invoke_choice"
+external choice : string -> int = "test_front_choice"
+external choice_width : string -> int = "test_front_choice_width"
+external open_choice : string -> int = "test_front_open_choice"
+external choice_is_open : string -> bool = "test_front_choice_is_open"
+external menu_items : string -> int = "test_front_menu_items"
+external is_tracked : unit -> bool = "test_front_is_tracked"
+external windows_shown : unit -> int = "test_front_windows_shown"
+external type_in_choice : string -> int -> bool = "test_front_type_in_choice"
+external select_line : string -> int -> int = "test_front_select_line"
+external line : string -> int = "test_front_line"
+external select_tab : string -> int -> int = "test_front_select_tab"
+external tab : string -> int = "test_front_tab"
+external press_text : string -> bool -> int = "test_front_press_text"
+external color_of : string -> int = "test_front_color"
+
+let is what holds = Alcotest.(check bool) what true holds
+let wait clock n = Eio.Time.Mono.sleep_span clock Mtime.Span.(n * ms)
+let get = Reactive.get
+
+let window ?program_menu title children =
+  Window.make ~title:(Const title) ~on_close:ignore ?program_menu ~children ()
+
+let quits_with_a_menu_open () =
+  for _ = 1 to 3 do
+    while_running (fun ~clock ->
+        window "Asking" [ words long ];
+        fun () ->
+          is "shown" (until ~clock (fun () -> is_active "Asking"));
+          App.fork (fun () ->
+              ignore
+                (Dialog.menu [ [ ("Rock", ()); ("Paper", ()) ] ] : _ option));
+          is "open" (until ~clock menu_is_open));
+    is "closed with the program" (not (menu_is_open ()))
+  done
+
+let big_picture path =
+  Out_channel.with_open_bin path (fun out ->
+      let side = 2000 in
+      Printf.fprintf out "P6 %d %d 255\n" side side;
+      let row = String.make (3 * side) '\x80' in
+      for _ = 1 to side do
+        Out_channel.output_string out row
+      done)
+
+let quits_while_pictures_are_read () =
+  with_file @@ fun path ->
+  big_picture path;
+  for run = 0 to 7 do
+    while_running (fun ~clock ->
+        window "Pictures"
+          [
+            Const
+              (Canvas.make ~width:(Const 10.)
+                 ~height:(Const (fun _ -> 100.))
+                 ~draw:
+                   (Const
+                      (fun (size : Drawing.size) ->
+                        List.iter
+                          (fun height ->
+                            ignore
+                              (size.read ~height path : Drawing.picture option))
+                          [ 900.; 901.; 902. ];
+                        ([] : unit Drawing.t list)))
+                 ());
+          ];
+        fun () ->
+          is "shown" (until ~clock (fun () -> is_active "Pictures"));
+          wait clock (30 * run));
+    Thread.delay 0.2
+  done
+
+let a_menu_button_goes_with_its_window () =
+  while_running (fun ~clock ->
+      let opened () =
+        Reactive.create_root (fun dispose ->
+            window "Program menu"
+              ~program_menu:
+                (Const
+                   (List.init 5 (fun i ->
+                        Menu.Item.make ~on_click:ignore
+                          ~children:[ Const (Int.to_string i) ]
+                          ())))
+              [ Derived (fun () -> Navigator.Menu.make ()); words long ];
+            dispose)
+      in
+      fun () ->
+        for _ = 1 to 5 do
+          let dispose = opened () in
+          is "shown" (until ~clock (fun () -> is_active "Program menu"));
+          dispose ();
+          is "gone" (until ~clock (fun () -> look "Program menu" = -1))
+        done)
+
+let a_menu_button_made_again_has_its_menu () =
+  let title = "Made again" in
+  while_running (fun ~clock ->
+      let made, make = Reactive.create_signal 0 in
+      window title
+        ~program_menu:
+          (Const
+             [
+               Menu.Item.make ~on_click:ignore ~children:[ Const "Refresh" ] ();
+             ])
+        [
+          Derived
+            (fun () ->
+              ignore (get made : int);
+              Navigator.Menu.make ());
+          words long;
+        ];
+      fun () ->
+        is "shown" (until ~clock (fun () -> is_active title));
+        let items = menu_items title in
+        is "it has a menu" (items > 0);
+        for again = 1 to 3 do
+          Reactive.set make again;
+          wait clock 100;
+          Alcotest.(check int) "the same menu" items (menu_items title)
+        done)
+
+let choose_from ~clock title chosen =
+  Alcotest.(check int) "opened" 0 (open_choice title);
+  is "open" (until ~clock (fun () -> choice_is_open title));
+  let down = 0x1f and enter = 0x0a in
+  List.iter
+    (fun key ->
+      wait clock 100;
+      is "typed" (type_in_choice title key))
+    [ down; enter ];
+  is "chosen" (until ~clock ~tries:20 chosen)
+
+let pair_choice ~chosen ~on_choose =
+  Choice.make ~choices:(Const [ ("One", 1); ("Two", 2) ]) ~chosen ~on_choose ()
+
+let many_labels () =
+  Column.make
+    ~children:
+      (List.init 300 (fun i ->
+           Reactive.Const (Label.make ~children:[ Const (Int.to_string i) ] ())))
+    ()
+
+let a_choice_goes_as_it_is_chosen_from () =
+  while_running (fun ~clock ->
+      let chosen, choose = Reactive.create_signal 0 in
+      window "Choosing"
+        [
+          Derived
+            (fun () ->
+              if get chosen > 0 then many_labels ()
+              else Label.make ~children:[ Const "none" ] ());
+          Derived
+            (fun () ->
+              if get chosen > 0 then Label.make ~children:[ Const "gone" ] ()
+              else
+                pair_choice
+                  ~chosen:(Const (Int.equal 1))
+                  ~on_choose:(Reactive.set choose));
+        ];
+      fun () ->
+        is "shown" (until ~clock (fun () -> is_active "Choosing"));
+        for _ = 1 to 4 do
+          choose_from ~clock "Choosing" (fun () -> get chosen > 0);
+          is "gone" (until ~clock (fun () -> choice "Choosing" = -1));
+          Reactive.set choose 0;
+          is "back" (until ~clock (fun () -> choice "Choosing" <> -1))
+        done)
+
+let a_choice_goes_while_it_is_open () =
+  let title = "Open choice" in
+  while_running (fun ~clock ->
+      let shown, show = Reactive.create_signal true in
+      window title
+        [
+          Derived
+            (fun () ->
+              if get shown then
+                pair_choice ~chosen:(Const (Int.equal 1)) ~on_choose:ignore
+              else Label.make ~children:[ Const "gone" ] ());
+        ];
+      fun () ->
+        is "shown" (until ~clock (fun () -> is_active title));
+        for _ = 1 to 4 do
+          Alcotest.(check int) "opened" 0 (open_choice title);
+          is "open" (until ~clock (fun () -> choice_is_open title));
+          wait clock 100;
+          Reactive.set show false;
+          is "gone" (until ~clock (fun () -> choice title = -1));
+          is "its menu too" (until ~clock (fun () -> not (is_tracked ())));
+          Reactive.set show true;
+          is "back" (until ~clock (fun () -> choice title <> -1))
+        done)
+
+let a_window_goes_as_its_choice_is_chosen_from () =
+  while_running (fun ~clock ->
+      let shown, show = Reactive.create_signal true in
+      window "Staying" [ words long ];
+      Window.while_
+        (Derived (fun () -> get shown))
+        (fun () ->
+          window "Leaving"
+            [
+              Const
+                (pair_choice
+                   ~chosen:(Const (Int.equal 1))
+                   ~on_choose:(fun _ -> Reactive.set show false));
+            ]);
+      fun () ->
+        for _ = 1 to 8 do
+          is "shown" (until ~clock (fun () -> is_active "Leaving"));
+          choose_from ~clock "Leaving" (fun () -> not (get shown));
+          is "gone" (until ~clock (fun () -> look "Leaving" = -1));
+          Reactive.set show true
+        done)
+
+let a_second_run_draws () =
+  List.iter
+    (fun (title, red, green) ->
+      while_running (fun ~clock ->
+          let fill = Drawing.Rgb (Color.rgb ~red ~green ~blue:0) in
+          window title
+            [
+              Const
+                (Canvas.make ~width:(Const 20.)
+                   ~height:(Const (fun _ -> 20.))
+                   ~draw:
+                     (Const
+                        (fun (size : Drawing.size) ->
+                          [
+                            (Drawing.fill fill
+                               (Drawing.rounded ~radius:0.
+                                  {
+                                    left = 0.;
+                                    top = 0.;
+                                    right = size.width;
+                                    bottom = size.height;
+                                  })
+                              : unit Drawing.t);
+                          ]))
+                   ());
+            ];
+          fun () ->
+            is "shown" (until ~clock (fun () -> is_active title));
+            is (title ^ " is drawn")
+              (until ~clock (fun () ->
+                   Int.equal (color_of title) ((red lsl 16) lor (green lsl 8))))))
+    [ ("First run", 0, 160); ("Second run", 220, 0) ]
+
+let scenarios =
+  [
+    ("a menu open", quits_with_a_menu_open);
+    ("pictures being read", quits_while_pictures_are_read);
+    ("a menu button", a_menu_button_goes_with_its_window);
+    ("a menu button made again", a_menu_button_made_again_has_its_menu);
+    ("a choice chosen from", a_choice_goes_as_it_is_chosen_from);
+    ("a choice open", a_choice_goes_while_it_is_open);
+    ("a window chosen from", a_window_goes_as_its_choice_is_chosen_from);
+    ("a second run", a_second_run_draws);
+  ]
+
+let alone name =
+  no_debugger ();
+  match List.assoc_opt name scenarios with
+  | Some scenario -> scenario ()
+  | None -> exit 3
+
+let ends_well name () =
+  Alcotest.check ending "it ends by itself" (Ended (WEXITED 0))
+    (ending_of [ "--alone"; name ])
+
+let what_is_refused_is_not_shown () =
+  let title = "Refusing" in
+  while_running (fun ~clock ->
+      let heard = ref [] in
+      let hear what = heard := what :: !heard in
+      let entry value =
+        Sidebar.Entry { icon = Type "text/plain"; text = value; value }
+      in
+      let page name : _ Reactive.fixed =
+        Const (Tabs.Tab.make ~title:(Const name) ~children:[ words name ] ())
+      in
+      window title
+        [
+          Const
+            (Checkbox.make ~checked:(Const false)
+               ~on_toggle:(fun _ -> hear "box")
+               ~children:[ Const "Refused" ] ());
+          Const
+            (pair_choice
+               ~chosen:(Const (Int.equal 1))
+               ~on_choose:(fun _ -> hear "choice"));
+          Const
+            (List_view.make
+               ~lines:(Const (List.map entry [ "a"; "b" ]))
+               ~selected:(Const (String.equal "a"))
+               ~on_select:(fun _ -> hear "list")
+               ());
+          Const
+            (Tabs.make ~selected:(Const 0)
+               ~on_select:(fun _ -> hear "tabs")
+               ~children:[ page "First"; page "Second" ]
+               ());
+        ];
+      fun () ->
+        let state () = (box title, choice title, line title, tab title) in
+        let as_it_is (a, b, c, d) = a = 0 && b = 0 && c = 0 && d = 0 in
+        is "shown" (until ~clock (fun () -> as_it_is (state ())));
+        List.iter
+          (fun (what, press) ->
+            Alcotest.(check int) (what ^ " pressed") 0 (press ());
+            is (what ^ " heard")
+              (until ~clock (fun () -> List.exists (String.equal what) !heard));
+            is
+              (what ^ " as the program has it")
+              (until ~clock ~tries:20 (fun () -> as_it_is (state ()))))
+          [
+            ("box", fun () -> press_box title);
+            ("choice", fun () -> invoke_choice title 1);
+            ("list", fun () -> select_line title 1);
+            ("tabs", fun () -> select_tab title 1);
+          ])
+
+let a_choice_of_none_shows_none () =
+  let title = "None chosen" in
+  while_running (fun ~clock ->
+      let chosen, choose = Reactive.create_signal 1 in
+      window title
+        [
+          Const
+            (pair_choice
+               ~chosen:(Derived (fun () -> Int.equal (get chosen)))
+               ~on_choose:ignore);
+        ];
+      fun () ->
+        is "the first" (until ~clock (fun () -> choice title = 0));
+        Reactive.set choose 2;
+        is "the second" (until ~clock (fun () -> choice title = 1));
+        Reactive.set choose 7;
+        is "none" (until ~clock ~tries:20 (fun () -> choice title = -2)))
+
+let a_dropdown_closes_though_its_view_has_gone () =
+  let title = "Dropping" in
+  while_running (fun ~clock ->
+      let shown, show = Reactive.create_signal true in
+      let under = Label.make ~children:[ Const "Under" ] () in
+      let other = Label.make ~children:[ Const "Other" ] () in
+      window title
+        [ Derived (fun () -> if get shown then under else other); words long ];
+      Dropdown.make ~under:(Const under)
+        ~shown:(Derived (fun () -> get shown))
+        ~on_dismiss:ignore
+        ~children:[ words "Dropped" ]
+        ();
+      fun () ->
+        is "both shown" (until ~clock (fun () -> windows_shown () = 2));
+        Reactive.set show false;
+        is "the window alone"
+          (until ~clock ~tries:20 (fun () -> windows_shown () = 1)))
+
+let a_fitted_choice_is_as_wide_as_its_widest () =
+  let title = "Fitted" in
+  while_running (fun ~clock ->
+      let chosen, choose = Reactive.create_signal 1 in
+      let wide, set_wide = Reactive.create_signal true in
+      window title
+        [
+          Const
+            (Choice.make ~fitted:(Const true)
+               ~choices:
+                 (Derived
+                    (fun () ->
+                      [
+                        ("A", 1);
+                        ((if get wide then "A much longer choice" else "B"), 2);
+                      ]))
+               ~chosen:(Derived (fun () -> Int.equal (get chosen)))
+               ~on_choose:ignore ());
+          words long;
+        ];
+      fun () ->
+        is "shown" (until ~clock (fun () -> choice title = 0));
+        let width = choice_width title in
+        Reactive.set choose 2;
+        is "the longer chosen" (until ~clock (fun () -> choice title = 1));
+        wait clock 200;
+        Alcotest.(check int) "as wide" width (choice_width title);
+        Reactive.set set_wide false;
+        is "narrower with shorter choices"
+          (until ~clock ~tries:20 (fun () -> choice_width title < width)))
+
+let a_paragraph_in_a_tile_is_pressed_with_it () =
+  let title = "A tile" in
+  while_running (fun ~clock ->
+      let pressed = ref 0 in
+      window title
+        [
+          Const
+            (Tile.make
+               ~on_click:(fun () -> incr pressed)
+               ~children:
+                 [
+                   Const
+                     (Paragraph.make ~selectable:(Const false)
+                        ~children:[ Const "Told in a tile" ] ());
+                 ]
+               ());
+        ];
+      fun () ->
+        is "shown" (until ~clock (fun () -> is_active title));
+        Alcotest.(check int) "lit with the tile" 1 (press_text title true);
+        Alcotest.(check int) "and out again" 0 (press_text title false);
+        is "the tile is clicked" (until ~clock (fun () -> !pressed = 1)))
+
+let a_type_is_installed () =
+  let type_ = "text/x-vnd.guitype-test"
+  and app = "application/x-vnd.guitype-test" in
+  let kept = Filename.concat (folder Settings) ("mime_db/" ^ type_) in
+  Fun.protect ~finally:(fun () -> if Sys.file_exists kept then Sys.remove kept)
+  @@ fun () ->
+  while_running (fun ~clock:_ ->
+      let opener = Alcotest.(check (option string)) in
+      Alcotest.check ok "installed" (Ok ())
+        (Haiku.File_type.install type_ ~description:"A test's file" ~app
+           ~attributes:
+             [
+               {
+                 name = "Test:Title";
+                 label = "Title";
+                 kind = String;
+                 shown = true;
+                 width = 10.;
+                 indexed = false;
+               };
+             ]
+           ());
+      opener "opened by its program" (Some app) (Haiku.File_type.opener type_);
+      let tracker = "application/x-vnd.Be-TRAK" in
+      Alcotest.check ok "claimed" (Ok ())
+        (Haiku.File_type.claim type_ ~app:tracker);
+      opener "from one that is not installed" (Some tracker)
+        (Haiku.File_type.opener type_);
+      Alcotest.check ok "claimed again" (Ok ())
+        (Haiku.File_type.claim type_ ~app);
+      opener "not from one that is" (Some tracker)
+        (Haiku.File_type.opener type_);
+      Alcotest.check ok "set" (Ok ()) (Haiku.File_type.set_opener type_ ~app);
+      opener "whatever opened it" (Some app) (Haiku.File_type.opener type_);
+      ignore)
+
+let a_file_has_a_type () =
+  with_file @@ fun path ->
+  Alcotest.check ok "set" (Ok ()) (Haiku.File_type.set ~type_:"text/html" path);
+  Alcotest.(check (option string))
+    "as it is set" (Some "text/html")
+    (Haiku.File_type.of_file path);
+  Alcotest.(check (option string))
+    "none of no file" None
+    (Haiku.File_type.of_file (path ^ ".gone"))
+
+let a_program_is_signed () =
+  with_file @@ fun path ->
+  let program =
+    In_channel.with_open_bin "/boot/system/bin/true" In_channel.input_all
+  in
+  Out_channel.with_open_bin path (fun out ->
+      Out_channel.output_string out program);
+  let signature = "application/x-vnd.guitype-test-signed" in
+  Alcotest.check ok "signed" (Ok ())
+    (Haiku.App_file.set_signature ~signature path);
+  Alcotest.(check (option value))
+    "its signature" (Some (String signature))
+    (Haiku.Attribute.read ~name:"BEOS:APP_SIG" path)
+
+let deskbar_has_a_place () =
+  while_running (fun ~clock:_ () ->
+      let { Drawing.left; top; right; bottom } = Haiku.Deskbar.frame () in
+      is "it has a size" (right > left && bottom > top))
+
 let tests () =
   Alcotest.run "haiku"
     [
@@ -771,6 +1485,42 @@ let tests () =
           Alcotest.test_case "comes back from Deskbar" `Quick
             (what_is_opened_comes_to_the_front ~minimized:true);
         ] );
+      ( "windows",
+        [
+          Alcotest.test_case "a document back from full screen" `Quick
+            a_document_comes_back_from_full_screen;
+          Alcotest.test_case "a fitted one stays full" `Quick
+            a_fitted_window_stays_full;
+          Alcotest.test_case "a cancelled menu closes" `Quick
+            a_cancelled_menu_closes;
+          Alcotest.test_case "menus go with their window" `Quick
+            menus_go_with_their_window;
+          Alcotest.test_case "what the system asks is heard" `Quick
+            what_the_system_asks_is_heard;
+          Alcotest.test_case "a failure ends the program" `Quick
+            a_failure_ends_the_program;
+          Alcotest.test_case "what is refused is not shown" `Quick
+            what_is_refused_is_not_shown;
+          Alcotest.test_case "a choice of none shows none" `Quick
+            a_choice_of_none_shows_none;
+          Alcotest.test_case "a dropdown closes though its view has gone" `Quick
+            a_dropdown_closes_though_its_view_has_gone;
+          Alcotest.test_case "a fitted choice is as wide as its widest" `Quick
+            a_fitted_choice_is_as_wide_as_its_widest;
+          Alcotest.test_case "a paragraph in a tile is pressed with it" `Quick
+            a_paragraph_in_a_tile_is_pressed_with_it;
+        ] );
+      ( "ends well with",
+        List.map
+          (fun (name, _) -> Alcotest.test_case name `Quick (ends_well name))
+          scenarios );
+      ( "files and programs",
+        [
+          Alcotest.test_case "a type is installed" `Quick a_type_is_installed;
+          Alcotest.test_case "a file has a type" `Quick a_file_has_a_type;
+          Alcotest.test_case "a program is signed" `Quick a_program_is_signed;
+          Alcotest.test_case "Deskbar has a place" `Quick deskbar_has_a_place;
+        ] );
       ( "log",
         [
           Alcotest.test_case "a line reaches the system log" `Quick
@@ -781,4 +1531,6 @@ let tests () =
 let () =
   if Array.mem "--answer" Sys.argv then answer ()
   else if Array.mem "--cover" Sys.argv then cover ()
+  else if Array.mem "--fail" Sys.argv then fail ()
+  else if Array.mem "--alone" Sys.argv then alone Sys.argv.(2)
   else tests ()

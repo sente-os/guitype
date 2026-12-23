@@ -53,7 +53,9 @@ module Frame : sig
     unit ->
     View.t
   (** The children, held to [width] and [height] and placed by [align] and
-      [valign] in what room is left; what is not given is the view's own.
+      [valign] in what room is left; what is not given is the view's own. A
+      frame in a frame is one: what the outer gives, and the rest of the
+      inner's.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -457,11 +459,13 @@ module Text_field : sig
     ?enabled:bool Reactive.accessor ->
     text:string Reactive.accessor ->
     on_change:(string -> unit) ->
+    ?on_key:(Key.t -> unit) ->
     unit ->
     View.t
   (** A one-line field showing [text], with [label] on its left. [on_change] is
       given the text after each edit. If [hidden], what is typed is shown as
-      dots, as a password is.
+      dots, as a password is. Given [on_key], the up and down arrows and Enter
+      go to it rather than the field.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -551,13 +555,16 @@ end
 
 module Choice : sig
   val make :
+    ?fitted:bool Reactive.fixed ->
     choices:(string * 'a) list Reactive.accessor ->
     chosen:('a -> bool) Reactive.accessor ->
     on_choose:('a -> unit) ->
     unit ->
     View.t
   (** A pop-up menu of the choices' texts, showing the first that is [chosen].
-      [on_choose] is given the value of the one the person picks.
+      [on_choose] is given the value of the one the person picks. It takes what
+      width there is, or, if [fitted], as in a toolbar, what the widest choice
+      needs, whichever is shown.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -619,6 +626,7 @@ module Palette : sig
     ?margin:spacing Reactive.fixed ->
     ?top:float Reactive.fixed ->
     ?radius:float Reactive.fixed ->
+    ?covering:Drawing.color Reactive.fixed ->
     shown:bool Reactive.accessor ->
     on_dismiss:(unit -> unit) ->
     children:children ->
@@ -634,6 +642,9 @@ module Palette : sig
       system cannot show through a window, they show what was behind them when
       it opened, and [on_dismiss] is called when another workspace is shown.
       Nothing of the children is to be nearer a corner than [radius].
+
+      One [covering] lies exactly over the window it was opened from, in that
+      colour, its children as large, and above that window alone.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -663,6 +674,7 @@ module Dropdown : sig
     ?radius:float Reactive.fixed ->
     ?outline:Drawing.color option Reactive.fixed ->
     ?outline_width:float Reactive.fixed ->
+    ?keyboard:bool Reactive.fixed ->
     shown:bool Reactive.accessor ->
     on_dismiss:(unit -> unit) ->
     children:children ->
@@ -681,6 +693,11 @@ module Dropdown : sig
       the panel's own grey and 1 unless given, or none if it is [None].
       [on_dismiss] is then called when the view moves too.
 
+      With [keyboard], [false] unless given, it takes the keyboard as it opens,
+      as what a button drops down to be typed in does; {!View.focus} says which
+      of the children has it. [on_dismiss] is then called when the dropdown
+      loses the keyboard, other than to a press on the view.
+
       @raise Invalid_argument outside {!App.run}. *)
 end
 
@@ -689,9 +706,9 @@ module Canvas : sig
   (** Whether it is its width, or may grow wider, or wider and taller. *)
   type growth = Fixed | Wide | Both
 
-  (** What the pointer did where no area is: pressed, pressed twice, pressed
-      with the secondary button, moved while pressed, let go, or the wheel
-      turned so far. *)
+  (** What the pointer did: pressed, pressed twice, moved while pressed or let
+      go where no area is; pressed with the secondary button or the wheel turned
+      so far, wherever it is. *)
   type pointer =
     | Pressed
     | Double_pressed
@@ -724,14 +741,16 @@ module Canvas : sig
       size, drawn again when that size or what [draw] read changes.
 
       Pressing an area calls [on_press] with its value, or [on_double_press] if
-      it is pressed twice and given; elsewhere the pointer goes to [on_pointer].
+      it is pressed twice and given; elsewhere the pointer goes to [on_pointer],
+      which hears the secondary button and the wheel over an area too.
       [on_release] hears the pointer let go, [on_hover] the area it is over, and
       [tip] gives an area's tool tip. Given [on_key], the canvas takes the
       keyboard when pressed; [on_focus] hears it come and go. [on_scroll] hears
       the wheel while it has the keyboard, or always given [on_pointer].
       [on_size] hears each size it is laid out at. [visible] gives the part to
-      scroll into view. While it is not [enabled], it is not pressed and takes
-      no keys.
+      scroll into view, when what it read changes and not for a new size: a
+      canvas that grows or shrinks with its width stays as far down as it was.
+      While it is not [enabled], it is not pressed and takes no keys.
 
       @raise Invalid_argument outside {!App.run}. *)
 
@@ -879,10 +898,12 @@ module Sidebar : sig
     | Text of { text : string; value : 'a }  (** An entry with no icon. *)
 
   val make :
+    ?resizable:bool Reactive.fixed ->
     lines:'a line list Reactive.accessor ->
     selected:('a -> bool) Reactive.accessor ->
     on_select:('a -> unit) ->
     ?on_menu:('a -> unit) ->
+    ?foot:View.t Reactive.fixed ->
     unit ->
     View.t
   (** The lines, with no frame, the first entry that is [selected] selected. An
@@ -891,7 +912,22 @@ module Sidebar : sig
       entry pressed with the secondary button, which leaves the selection as it
       is: for a menu of what can be done to it, as {!Dialog.menu} shows.
 
-      @raise Invalid_argument outside {!App.run}. *)
+      It is as wide as its longest line, unless [resizable]: then a divider on
+      its right is dragged, as {!Split}'s, to 16 ems, or as far as that line
+      needs up to 28, and too narrow for names it folds to its icons alone, each
+      with its name as a tool tip and each heading a line. Pressing the divider
+      twice folds and unfolds it, and folded it has a button to unfold it in
+      place of the first line, where that is a [Heading]. What the person makes
+      of it is kept between runs, one for the whole program. The divider is the
+      line beside the page, so no {!Separator} is put there.
+
+      A [resizable] one holds [foot] under its lines, within a window's margin
+      and no wider than they are; a {!Frame} of [Fill] makes it as wide. It is
+      for what is done from any of the places, as writing a new message is.
+      Folded, the sidebar hides it, so what it does is in a menu too.
+
+      @raise Invalid_argument
+        outside {!App.run}, or given a [foot] and not [resizable]. *)
 end
 
 module List_view : sig
@@ -1030,6 +1066,24 @@ module Backdrop : sig
       [valign]. It hears the pointer, the keyboard and its size as
       {!Canvas.make} says; pressed without [on_press] or [on_pointer], it passes
       the press on.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
+(** The box to search in, the same in every program. *)
+module Search : sig
+  val make :
+    ?hint:string Reactive.fixed ->
+    text:string Reactive.accessor ->
+    on_change:(string -> unit) ->
+    ?on_key:(Key.t -> unit) ->
+    unit ->
+    View.t
+  (** The system's text field, 16 ems wide unless its {!Frame} says otherwise,
+      with a magnifying glass in it at the left and, until something is typed,
+      its [hint], [Search] unless given. [on_change] and [on_key] are as
+      {!Text_field}'s. What is found shows as it is typed; {!Search_panel} is
+      the one with what it finds under it.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -1443,6 +1497,54 @@ module Icon_button : sig
       @raise Invalid_argument outside {!App.run}. *)
 end
 
+(** What else can be done with a thing, behind three dots. *)
+module More_button : sig
+  val make :
+    ?tip:string Reactive.accessor ->
+    ?marked:('a -> bool) Reactive.accessor ->
+    items:(string * 'a) list list Reactive.accessor ->
+    on_choose:('a -> unit) ->
+    unit ->
+    View.t
+  (** Three dots, with the tip [More] unless given, that open {!Dialog.menu} of
+      the [items] as they are then, those [marked] with a tick. [on_choose] is
+      given the value of the one chosen.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
+(** Pictures zoomed, one at a time, over the program's window. *)
+module Picture_viewer : sig
+  type picture = {
+    files : string list;
+        (** Where it is, best first: the first that is read is shown, as a small
+            one until the large one comes. Empty while none is here. *)
+    shape : float option;
+        (** How many times as wide as it is high, where it is known. *)
+    width : float option;
+        (** How many pixels wide the best of [files] is, where it is known: it
+            is shown no larger, and a small one at that size too. *)
+    description : string;  (** What it shows, written under it, or [""]. *)
+  }
+
+  val make :
+    pictures:picture list Reactive.accessor ->
+    at:int Reactive.accessor ->
+    on_turn:(int -> unit) ->
+    on_dismiss:(unit -> unit) ->
+    unit ->
+    unit
+  (** The picture at [at] of [pictures], counted from 0, on a dark ground over
+      the whole window: whole, as large as there is room for but no larger than
+      its [width]. Where there are others, arrows at the sides and on the
+      keyboard ask [on_turn] for the one beside it. A long description shows its
+      first lines and a button for the rest, which scrolls if it is longer than
+      there is room for. [on_dismiss] is called by the button to close it, on
+      Escape, and on a press beside the picture or outside the window.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
 (** Screenshots, as a store's page shows them. *)
 module Gallery : sig
   val make : files:string option list Reactive.accessor -> unit -> View.t
@@ -1452,10 +1554,8 @@ module Gallery : sig
       picture still to come: its frame is empty, and no other moves when it
       does.
 
-      One that is pressed and let go is shown whole, and large, in a window of
-      its own, with arrows, on it and on the keyboard, to those beside it. The
-      window closes on Escape, on a press outside it, and when its picture is no
-      longer in [files].
+      One that is pressed and let go is shown in a {!Picture_viewer}, with those
+      beside it. It closes too when its picture is no longer in [files].
 
       @raise Invalid_argument outside {!App.run}. *)
 end

@@ -217,6 +217,26 @@ let too_busy () =
     ("the download failed: the server answered 503, from " ^ url)
     (failed ~url path web)
 
+let busy_until_a_date () =
+  with_web @@ fun ~sw ~net ~mono_clock:_ web ->
+  with_folder @@ fun _folder path ->
+  let asked = ref 0 in
+  let url =
+    serve ~sw ~net (fun client head ->
+        incr asked;
+        say
+          "HTTP/1.1 503 Service Unavailable\r\n\
+           Retry-After: Wed, 21 Oct 2015 07:28:00 GMT\r\n\
+           Content-Length: 0\r\n\
+           \r\n"
+          client head)
+  in
+  Alcotest.(check string)
+    "told at once"
+    ("the download failed: the server answered 503, from " ^ url)
+    (failed ~url path web);
+  Alcotest.(check int) "asked once" 1 !asked
+
 let unwritable () =
   with_web @@ fun ~sw ~net ~mono_clock:_ web ->
   with_folder @@ fun _folder path ->
@@ -293,6 +313,7 @@ let () =
           Alcotest.test_case "redirected" `Quick redirected;
           Alcotest.test_case "busy" `Quick busy;
           Alcotest.test_case "too busy" `Quick too_busy;
+          Alcotest.test_case "busy until a date" `Quick busy_until_a_date;
           Alcotest.test_case "unwritable" `Quick unwritable;
           Alcotest.test_case "says how far it is" `Quick progress;
           Alcotest.test_case "gives up in time" `Quick in_time;

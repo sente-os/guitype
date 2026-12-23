@@ -23,7 +23,7 @@ external install_type :
   string ->
   string ->
   (string * string * kind * bool * float * bool) array ->
-  (unit, string) result = "gui_type_install_bytecode" "gui_type_install"
+  (unit, string) result = "gui_type_install"
 
 external set_rule : string -> string -> (unit, string) result
   = "gui_type_set_rule"

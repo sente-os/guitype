@@ -76,6 +76,4 @@ val on_cleanup : (unit -> unit) -> unit
 
 val create_root : ((unit -> unit) -> 'a) -> 'a
 (** Runs [f], giving it the function that disposes what it makes, which lives
-    until that is called.
-
-    @raise Invalid_argument if [f] waits. *)
+    until that is called. [f] may wait, but not inside an effect or a view. *)
