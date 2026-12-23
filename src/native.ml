@@ -72,10 +72,12 @@ type op =
   | Window_destroy of id
   | Label_create of id * font * alignment * bool * bool * float option
   | Button_create of id * string
-  | Text_field_create of id * string * bool
+  | Text_field_create of
+      id * string * bool * bool * (string * Drawing.path) option
   | Group_create of id * bool * spacing
   | Set_text of id * string
   | Insert of id * int * id
+  | Take_out of id * id
   | Remove of id
   | Checkbox_create of id * string
   | Set_checked of id * bool
@@ -99,7 +101,7 @@ type op =
   | Set_toolbar of id * id
   | Add_shortcut of id * Key.shortcut * id
   | Focus of id
-  | List_create of id * bool * id
+  | List_create of id * bool * id * bool
   | Set_items of id * side_line list
   | Set_selected of id * int
   | Separator_create of id * string
@@ -117,7 +119,7 @@ type op =
   | Panel_show of id * id * bool * string * string
   | Accept_drops of id * id
   | Set_margin of id * spacing * spacing * spacing * spacing
-  | Palette_create of id * spacing * float * float
+  | Palette_create of id * spacing * float * float * Drawing.color option
   | Palette_show of id * bool
   | Popover_create of id * spacing
   | Popover_show of id * float * float * float * float
@@ -130,7 +132,7 @@ type op =
   | Make_default of id
   | Form_create of id
   | Form_add of id * id * id * bool
-  | Choice_create of id
+  | Choice_create of id * bool
   | Set_choices of id * string list
   | Table_create of id * (string * float) list
   | Set_rows of id * string list list
@@ -144,7 +146,7 @@ type op =
   | Set_pixels of id * mark list
   | Slider_create of id * bool * int * float * int
   | Save_panel_show of id * id * string * string * string
-  | Menu_ask of id * string list
+  | Menu_ask of id * (string * bool) list
   | Window_full_screen of id * bool
   | Text_area_create of id * bool * id * bool * string * int * float
   | Set_text_area of id * int * string * int * int
@@ -166,7 +168,7 @@ type op =
   | Set_live of id * int * int * int * int
   | Clear_live of id
   | Set_cursor of id * Live.cursor
-  | Dropdown_create of id * id * float * Drawing.color option * float
+  | Dropdown_create of id * id * float * Drawing.color option * float * bool
   | Dropdown_show of id * bool
   | Set_field_colors of id * Drawing.color * Drawing.color * Drawing.color
 
@@ -182,7 +184,7 @@ let describe = function
   | Window_set_title (id, title) -> Some (Printf.sprintf "%d title %S" id title)
   | Label_create (id, _, _, _, _, _) -> Some (Printf.sprintf "%d label" id)
   | Button_create (id, _) -> Some (Printf.sprintf "%d button" id)
-  | Text_field_create (id, label, _) ->
+  | Text_field_create (id, label, _, _, _) ->
       Some (Printf.sprintf "%d text field %S" id label)
   | Group_create (id, _, _) -> Some (Printf.sprintf "%d group" id)
   | Checkbox_create (id, label) ->
@@ -208,7 +210,7 @@ let describe = function
   | Menu_button_create id -> Some (Printf.sprintf "%d menu button" id)
   | Add_shortcut (_, shortcut, id) ->
       Some (Printf.sprintf "%d shortcut %s" id (shortcut_name shortcut))
-  | List_create (id, _, _) -> Some (Printf.sprintf "%d list" id)
+  | List_create (id, _, _, _) -> Some (Printf.sprintf "%d list" id)
   | Set_items (id, items) ->
       Some
         (Printf.sprintf "%d items %s" id
@@ -244,9 +246,11 @@ let describe = function
   | Save_panel_show (id, _, title, _, _) ->
       Some (Printf.sprintf "%d save panel %S" id title)
   | Menu_ask (id, items) ->
-      Some (Printf.sprintf "%d menu %s" id (String.concat ", " items))
+      Some
+        (Printf.sprintf "%d menu %s" id
+           (String.concat ", " (List.map fst items)))
   | Accept_drops (_, id) -> Some (Printf.sprintf "%d drops" id)
-  | Palette_create (id, _, _, _) -> Some (Printf.sprintf "%d palette" id)
+  | Palette_create (id, _, _, _, _) -> Some (Printf.sprintf "%d palette" id)
   | Search_field_create (id, _, _, _, _, _, _) ->
       Some (Printf.sprintf "%d query" id)
   | Palette_show (id, shown) ->
@@ -257,7 +261,7 @@ let describe = function
   | Popover_show (id, left, top, _, _) ->
       Some (Printf.sprintf "%d popover shown at %g, %g" id left top)
   | Popover_dismiss id -> Some (Printf.sprintf "%d popover dismissed" id)
-  | Dropdown_create (id, under, _, _, _) ->
+  | Dropdown_create (id, under, _, _, _, _) ->
       Some (Printf.sprintf "%d dropdown under %d" id under)
   | Dropdown_show (id, shown) ->
       Some
@@ -266,7 +270,7 @@ let describe = function
   | Set_field_colors _ -> None
   | Form_create id -> Some (Printf.sprintf "%d form" id)
   | Form_add _ -> None
-  | Choice_create id -> Some (Printf.sprintf "%d choice" id)
+  | Choice_create (id, _) -> Some (Printf.sprintf "%d choice" id)
   | Set_choices (id, texts) ->
       Some (Printf.sprintf "%d choices %s" id (String.concat ", " texts))
   | Canvas_create (id, _) -> Some (Printf.sprintf "%d canvas" id)
@@ -322,8 +326,8 @@ let describe = function
   | Set_text (id, text) -> Some (Printf.sprintf "%d text %S" id text)
   | Set_page (id, page) -> Some (Printf.sprintf "%d page %d" id page)
   | Set_value (id, value) -> Some (Printf.sprintf "%d value %.2f" id value)
-  | Window_show _ | Window_destroy _ | Insert _ | Remove _ | Set_checked _
-  | Set_enabled _ ->
+  | Window_show _ | Window_destroy _ | Insert _ | Take_out _ | Remove _
+  | Set_checked _ | Set_enabled _ ->
       None
 
 let slider_steps = 1000.

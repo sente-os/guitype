@@ -15,6 +15,7 @@ module Clipboard = Clipboard
 module Headless = Headless
 module Color = Color
 module Drawing = Drawing
+module Sign = Sign
 module Picture = Picture
 module Live = Live
 include Components

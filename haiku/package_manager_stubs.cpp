@@ -107,9 +107,8 @@ class Manager : public BPackageManager, public BPackageManager::UserInteractionH
     if (!job_->proceed) throw BAbortedByUserException();
   }
 
-  void TakeTheNewest(bool refresh) {
-    Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES |
-         (refresh ? B_REFRESH_REPOSITORIES : 0));
+  void TakeTheNewest() {
+    Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES | B_REFRESH_REPOSITORIES);
     for (int32 i = 0; i < fOtherRepositories.CountItems(); i++)
       fOtherRepositories.ItemAt(i)->SetPriority(kPriority);
     fLocalRepository->SetPriority(kPriority);
@@ -170,7 +169,7 @@ int32 run(void* data) {
   try {
     Manager manager(job);
     try {
-      if (job->change != kUninstall) manager.TakeTheNewest(job->change == kUpdate || !job->files.empty());
+      if (job->change != kUninstall) manager.TakeTheNewest();
       manager.Offer(job->files);
       if (job->change == kInstall)
         manager.Install(names.data(), names.size());

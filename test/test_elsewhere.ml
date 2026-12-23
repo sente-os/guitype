@@ -1,5 +1,6 @@
 module App = Guitype.App
 module Clipboard = Guitype.Clipboard
+module Dialog = Guitype.Dialog
 module Files = Guitype.Files
 module Haiku = Guitype_haiku
 module Headless = Guitype.Headless
@@ -38,7 +39,57 @@ let dates_are_written () =
   Alcotest.(check string) "a time" "0:00" (Locale.time Ptime.epoch);
   Alcotest.(check string)
     "on a twelve-hour clock" "12:00 AM"
-    (Locale.time ~clock:Twelve_hours Ptime.epoch)
+    (Locale.time ~clock:Twelve_hours Ptime.epoch);
+  let last_moment =
+    Option.bind
+      (Ptime.of_date_time ((2026, 12, 31), ((23, 59, 59), 0)))
+      (fun t -> Ptime.add_span t (Ptime.Span.v (0, 900_000_000_000L)))
+  in
+  match last_moment with
+  | None -> Alcotest.fail "no such moment"
+  | Some t ->
+      Alcotest.(check string)
+        "its own day to the end" "31 Dec 2026" (Locale.date t);
+      Alcotest.(check string) "and its own minute" "23:59" (Locale.time t)
+
+let calendars_are_named () =
+  Alcotest.(check string)
+    "a month" "December 2026"
+    (Locale.month (2026, 12, 23));
+  Alcotest.(check string) "a day" "Wednesday" (Locale.weekday `Wed);
+  Alcotest.(check string) "its initial" "W" (Locale.weekday_initial `Wed);
+  Alcotest.(check bool)
+    "the week starts on Monday" true
+    (match Locale.first_weekday () with
+    | `Mon -> true
+    | `Tue | `Wed | `Thu | `Fri | `Sat | `Sun -> false);
+  Alcotest.(check (option string)) "no country known" None (Locale.country ())
+
+let a_file_is_saved_where_asked () =
+  Eio_main.run @@ fun _env ->
+  let saved = ref [] in
+  let ask () =
+    let path = Dialog.save_file ~title:"Save" ~name:"a" () in
+    saved := path :: !saved
+  in
+  Headless.run
+    (fun () ->
+      App.fork ask;
+      App.fork ask)
+    (fun t ->
+      Headless.choose_files t [ "/tmp/a" ];
+      Headless.choose_files t [];
+      Alcotest.(check (list (option string)))
+        "one chosen, one dismissed" [ None; Some "/tmp/a" ] !saved)
+
+let what_is_undelivered_is_said () =
+  headless @@ fun () ->
+  match Program.send "application/x-vnd.sente-none" ~name:"ask" [] with
+  | Ok () -> Alcotest.fail "delivered"
+  | Error (#Program.delivery as e) ->
+      Alcotest.(check bool)
+        "in words" false
+        (String.equal "" (Program.delivery_to_string e))
 
 let a_message_is_heard () =
   Eio_main.run @@ fun _env ->
@@ -103,6 +154,11 @@ let the_latest_handler_outlives_the_one_before () =
       !dispose_first ();
       Headless.receive t ~from:"application/x-vnd.sente-asker" ~name:"ask!" [];
       Alcotest.(check (list string)) "the latest" [ "second" ] !heard)
+
+let copying_needs_a_program () =
+  Alcotest.check_raises "outside a program"
+    (Invalid_argument "Guitype: views are made inside Guitype.App.run")
+    (fun () -> Clipboard.copy "nobody's")
 
 let what_needs_haiku_fails () =
   headless (fun () ->
@@ -225,6 +281,11 @@ let () =
         [
           Alcotest.test_case "settings" `Quick settings_are_kept_for_a_run;
           Alcotest.test_case "dates" `Quick dates_are_written;
+          Alcotest.test_case "calendars" `Quick calendars_are_named;
+          Alcotest.test_case "a file saved" `Quick a_file_is_saved_where_asked;
+          Alcotest.test_case "undelivered" `Quick what_is_undelivered_is_said;
+          Alcotest.test_case "copying needs a program" `Quick
+            copying_needs_a_program;
           Alcotest.test_case "what needs Haiku" `Quick what_needs_haiku_fails;
           Alcotest.test_case "a message is heard" `Quick a_message_is_heard;
           Alcotest.test_case "a sender may have no id" `Quick

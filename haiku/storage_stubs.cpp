@@ -166,12 +166,6 @@ value gui_thumbnail_set(value path, value picture) {
   CAMLreturn(ok_unit());
 }
 
-// The tray's items added, each kept while its program runs. Deskbar drops an
-// item when the add-on it was made from is replaced, as an update of the
-// program's package replaces it, and the program runs on without it: when the
-// file at an item's path is another, the item is made again from it, the old
-// one first taken out by name, so the end is the same whichever of the two
-// Deskbar hears of first.
 class TrayKeeper : public BLooper {
  public:
   static TrayKeeper* Get() {
@@ -430,10 +424,6 @@ value gui_type_install(value name, value description, value long_description, va
       CAMLreturn(failure(std::string("the index of ") + String_val(Field(a, 0)), errno));
   }
   CAMLreturn(ok_unit());
-}
-
-value gui_type_install_bytecode(value* argv, int argc) {
-  return gui_type_install(argv[0], argv[1], argv[2], argv[3], argv[4]);
 }
 
 value gui_type_set_rule(value name, value rule) {

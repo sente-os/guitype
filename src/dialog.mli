@@ -47,9 +47,9 @@ val save_file :
 
     @raise Invalid_argument outside {!App.run}. *)
 
-val menu : (string * 'a) list list -> 'a option
+val menu : ?marked:('a -> bool) -> (string * 'a) list list -> 'a option
 (** Shows a menu of the items at the pointer, a line between each group, and
     waits: the value of the item chosen, or [None] if none is, or there are no
-    items.
+    items. Those [marked] have a tick.
 
     @raise Invalid_argument outside {!App.run}. *)

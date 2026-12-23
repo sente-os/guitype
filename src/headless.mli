@@ -22,27 +22,39 @@ val settle : t -> unit
     backdrop at 40 by 20 ems; each picture asked for is read as a square of its
     height, or 100 pixels. *)
 
+val read_slowly : t -> (unit -> unit) -> unit
+(** Runs [f] while no picture is read; then those still asked for are, and the
+    program is settled. *)
+
 val press : t -> string -> unit
-(** Presses what says the text: an enabled button, menu item or checkbox, a
-    tile, a text drawn on an enabled canvas, an alert's button, or an item of an
-    asked menu. An enabled canvas whose only tip it is comes first.
+(** Presses what says the text, in an alert or an asked menu if one that is open
+    has it: an enabled button, menu item or checkbox, a tile, though not by what
+    a button or a checkbox in it says, a text drawn on an enabled canvas, an
+    alert's button, or an item of an asked menu. An enabled canvas whose only
+    tip it is comes first.
 
     @raise Invalid_argument if none is on the screen. *)
 
 val shortcut : t -> string -> unit
-(** Presses the window's shortcut of that name, as {!Key.name} writes it:
-    [Alt+W] or [Escape], which a dropdown shown takes first.
+(** Presses the shortcut of that name of the latest window that has it, as
+    {!Key.name} writes it: [Alt+W] or [Escape]. A dropdown, a popover or a
+    palette shown takes Escape first, and a palette's search field, to empty it,
+    before the palette.
 
     @raise Invalid_argument if no window has one. *)
 
 val key : t -> Key.t -> unit
 (** Types the key into the first enabled canvas that takes keys, or else the
-    first search field, or else the first enabled backdrop that takes them.
+    first enabled text field that does, or else the first search field, or else
+    the first enabled backdrop that takes them. A field hears the up and down
+    arrows and Enter alone, and none of them hears Escape, which is
+    {!shortcut}'s.
 
     @raise Invalid_argument if there is none. *)
 
 val double_press : t -> string -> unit
-(** Presses twice the text drawn on an enabled canvas.
+(** Presses twice the text drawn on an enabled canvas: a press, then the second,
+    each let go.
 
     @raise Invalid_argument if none has it. *)
 
@@ -63,6 +75,12 @@ val scroll : t -> top:float -> bottom:float -> unit
 
     @raise Invalid_argument if there is none. *)
 
+val resize : t -> width:float -> unit
+(** Makes the first canvas [width] ems wide, as its window dragged wider or
+    narrower does.
+
+    @raise Invalid_argument if there is none. *)
+
 val slide : t -> float -> unit
 (** Moves the first enabled slider to the value, 0 to 1.
 
@@ -70,7 +88,8 @@ val slide : t -> float -> unit
 
 val edit : t -> ?label:string -> string -> unit
 (** Puts the text in the enabled text field with that label, or in a form's row
-    of that label; with no label, in an unlabelled field or the search field.
+    of that label; with no label, in an unlabelled field or the search field. A
+    {!Components.Search}'s label is its hint.
 
     @raise Invalid_argument if there is none. *)
 
@@ -86,7 +105,8 @@ val write : t -> ?from:int -> ?upto:int -> string -> unit
     @raise Invalid_argument if there is none. *)
 
 val select : t -> string -> unit
-(** Selects the line of that text in a list, table, choice, tabs or menu.
+(** Selects the line of that text in a list, table, choice, tabs or menu that is
+    enabled, as {!press} answers an asked menu. A menu that was opened goes.
 
     @raise Invalid_argument if none has it. *)
 

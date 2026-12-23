@@ -59,7 +59,7 @@ let save_file ~title ?(folder = "") ~name () =
   | path :: _ -> Some path
   | [] -> None
 
-let menu groups =
+let menu ?(marked = fun _ -> false) groups =
   let rec entries = function
     | [] -> []
     | [ group ] -> List.map Option.some group
@@ -74,7 +74,11 @@ let menu groups =
         (fun id ->
           Menu_ask
             ( id,
-              List.map (function Some (text, _) -> text | None -> "") entries ))
+              List.map
+                (function
+                  | Some (text, value) -> (text, marked value)
+                  | None -> ("", false))
+                entries ))
     in
     if index < 0 then None
     else Option.map snd (Option.join (List.nth_opt entries index))

@@ -39,7 +39,9 @@ let reaches_the_edge =
                   (fst found.(i + 1) -. ends found.(i))
                   (float_of_int spacing))
               (Array.init last Fun.id)
-         && Array.for_all (fun (_, width) -> snd found.(0) -. width <= 1.) found))
+         && Array.for_all
+              (fun (_, width) -> Float.compare (snd found.(0) -. width) 1. <= 0)
+              found))
 
 let single x = Int32.float_of_bits (Int32.bits_of_float x)
 
@@ -70,8 +72,8 @@ let as_many_as_fit =
            (float_of_int n *. least)
            +. (float_of_int (n - 1) *. Float.round spacing)
          in
-         (count = 1 || needed count <= float_of_int room)
-         && needed (count + 1) > float_of_int room))
+         (count = 1 || Float.compare (needed count) (float_of_int room) <= 0)
+         && Float.compare (needed (count + 1)) (float_of_int room) > 0))
 
 let widest_by_a_hair () =
   let least = single 242.444471182 in
