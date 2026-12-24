@@ -2500,6 +2500,91 @@ let an_icon_button_works_when_ready () =
       Alcotest.(check int) "not while working" 1 !clicks)
     ()
 
+let a_long_grid_makes_those_in_view () =
+  let made = ref 0 and gone = ref 0 in
+  let each, set_each = R.create_signal (List.init 3000 Int.to_string) in
+  let app () =
+    window
+      <Scroll>
+        <For
+          layout=(Bounded_grid { width = 18.; most_columns = 3 })
+          as_seen=true
+          key=Fun.id
+          each=(R.get each)>
+          (fun item ->
+            incr made;
+            R.on_cleanup (fun () -> incr gone);
+            <Label>(R.get item)</Label>)
+        </For>
+      </Scroll>
+  in
+  headless app
+    (fun t ->
+      has t "all are there in a test" true "\"2999\"";
+      Headless.view t ~first:0 ~upto:9;
+      has t "one in view is" true "\"8\"";
+      has t "one past it is not" false "\"9\"";
+      made := 0;
+      gone := 0;
+      Headless.view t ~first:3 ~upto:12;
+      Alcotest.(check (pair int int))
+        "a row comes and a row goes, in the same views" (0, 0) (!made, !gone);
+      has t "with the new items" true "\"11\"";
+      has t "for the old" false "\"0\"";
+      Headless.view t ~first:2991 ~upto:3000;
+      has t "the last can be seen" true "\"2999\"";
+      has t "and the first is gone" false "\"0\"";
+      R.set set_each [ "a"; "b" ];
+      Headless.settle t;
+      has t "a shorter list is seen whole" true "\"b\"")
+    ()
+
+let two_alike_are_refused_at_once () =
+  let grid as_seen () =
+    <For
+      layout=(Bounded_grid { width = 18.; most_columns = 3 })
+      as_seen
+      key=Fun.id
+      each=(List.init 100 (fun i -> Int.to_string (i mod 99)))>
+      (fun item -> <Label>(R.get item)</Label>)
+    </For>
+  in
+  let app () =
+    List.iter
+      (fun as_seen ->
+        Alcotest.check_raises "however far apart"
+          (Invalid_argument "Guitype.For: two items have the key 0") (fun () ->
+            ignore (grid as_seen () : View.t)))
+      [ false; true ];
+    window <Label>"Refused"</Label>
+  in
+  headless app (fun t -> has t "both were" true "Refused") ()
+
+let a_long_grid_may_be_empty () =
+  let each, set_each = R.create_signal [] in
+  let app () =
+    window
+      <Scroll>
+        <For
+          layout=(Bounded_grid { width = 18.; most_columns = 3 })
+          as_seen=true
+          key=Fun.id
+          each=(R.get each)>
+          (fun item -> <Label>(R.get item)</Label>)
+        </For>
+      </Scroll>
+  in
+  headless app
+    (fun t ->
+      Headless.view t ~first:0 ~upto:9;
+      R.set set_each [ "one" ];
+      Headless.settle t;
+      has t "one comes" true "\"one\"";
+      R.set set_each [];
+      Headless.settle t;
+      has t "and goes" false "\"one\"")
+    ()
+
 let a_canvas_says_where () =
   let said = ref [] in
   let say what = said := what :: !said in
@@ -3580,6 +3665,12 @@ let () =
             one_screenshot_has_no_others;
           Alcotest.test_case "an icon button works when ready" `Quick
             an_icon_button_works_when_ready;
+          Alcotest.test_case "a long grid makes those in view" `Quick
+            a_long_grid_makes_those_in_view;
+          Alcotest.test_case "a long grid may be empty" `Quick
+            a_long_grid_may_be_empty;
+          Alcotest.test_case "two alike are refused at once" `Quick
+            two_alike_are_refused_at_once;
           Alcotest.test_case "an entry opens its menu" `Quick
             an_entry_opens_its_menu;
           Alcotest.test_case "an entry needs no icon" `Quick

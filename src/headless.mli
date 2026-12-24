@@ -75,6 +75,13 @@ val scroll : t -> top:float -> bottom:float -> unit
 
     @raise Invalid_argument if there is none. *)
 
+val view : t -> first:int -> upto:int -> unit
+(** Scrolls the first grid so that its items from [first] to before [upto] are
+    in view, which a grid given [as_seen] makes, and no others. Until then all
+    are.
+
+    @raise Invalid_argument if there is none. *)
+
 val resize : t -> width:float -> unit
 (** Makes the first canvas [width] ems wide, as its window dragged wider or
     narrower does.

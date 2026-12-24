@@ -171,6 +171,7 @@ type op =
   | Dropdown_create of id * id * float * Drawing.color option * float * bool
   | Dropdown_show of id * bool
   | Set_field_colors of id * Drawing.color * Drawing.color * Drawing.color
+  | Grid_part of id * int * int option list * bool
 
 let shortcut_name : Key.shortcut -> string = function
   | Escape -> Key.name Escape
@@ -199,6 +200,11 @@ let describe = function
   | Grid_create (id, _, _) -> Some (Printf.sprintf "%d grid" id)
   | Grid_columns (id, most) ->
       Some (Printf.sprintf "%d at most %d columns" id most)
+  | Grid_part (id, total, places, _) ->
+      Some
+        (Printf.sprintf "%d of %d: %s" id total
+           (String.concat " "
+              (List.map (Option.fold ~none:"spare" ~some:Int.to_string) places)))
   | Icon_create (id, _) -> Some (Printf.sprintf "%d icon" id)
   | Set_icon (id, _, source) -> Some (Printf.sprintf "%d icon %S" id source)
   | Tabs_create id -> Some (Printf.sprintf "%d tabs" id)
@@ -373,6 +379,7 @@ type event =
   | Received of id * received
   | In_window of id
   | Live of id * Live.event
+  | In_view of id * (int * int) list
 
 type about = {
   name : string;

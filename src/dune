@@ -22,7 +22,10 @@
   fields.h
   fingerprint.h
   picture.h
+  rows.h
   runs.h
+  scrolling.h
+  sharing.h
   shrink.h
   sidebar.h
   snap.h))

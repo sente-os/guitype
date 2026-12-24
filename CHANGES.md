@@ -1,5 +1,17 @@
 # Changes
 
+## 0.9.1 (2026-12-24)
+
+- `For.make ~as_seen`: a grid in a `Scroll` has views for the items in view, and
+  for a screen of them each way, and gives them the next items as it scrolls. It
+  looks and scrolls as with all of them, and thousands open as fast as a few.
+- `Headless.view` scrolls such a grid.
+- Haiku: the icon of a file type is read and drawn once for all the views that
+  show it at one size. Each view read it again, so a window of thousands of
+  cards spent most of its opening on a few icons.
+- Haiku: a file type's icon changes in every window as soon as it is changed in
+  the system. It stayed as it was first shown.
+
 ## 0.9.0 (2026-12-23)
 
 - `Sidebar.make ~resizable`: a sidebar has the system's divider to drag, to

@@ -1,7 +1,10 @@
 #include "columns.h"
 #include "fingerprint.h"
 #include "picture.h"
+#include "rows.h"
 #include "runs.h"
+#include "scrolling.h"
+#include "sharing.h"
 #include "sidebar.h"
 #include "snap.h"
 #include <Alert.h>
@@ -84,9 +87,11 @@
 #include <atomic>
 #include <condition_variable>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <map>
 #include <set>
 #include <string>
@@ -121,7 +126,8 @@ enum Kind : int32 {
   kReceived = 11,
   kInWindow = 12,
   kLive = 13,
-  kApplied = 14
+  kInView = 14,
+  kApplied = 15
 };
 
 enum Op_tag {
@@ -228,6 +234,7 @@ enum Op_tag {
   kDropdownCreate,
   kDropdownShow,
   kSetFieldColors,
+  kGridPart,
 };
 
 enum Canvas_event { kSized, kPressed, kMoved, kKey, kFocused, kScrolled, kRead, kSeen, kPressedSecondary, kLeftIt, kLetGo };
@@ -329,6 +336,7 @@ struct Event {
   Live_event live{};
   Live_key live_key{};
   int32 held = 0;
+  std::vector<rows::Range> parts;
 
   bool Press(char byte) {
     const char* named = std::find(std::begin(kKeyBytes), std::end(kKeyBytes), byte);
@@ -395,6 +403,7 @@ struct Op {
   std::vector<std::pair<BRect, std::string>> tips;
   int32 from = 0, upto = 0;
   std::vector<bool> ticks;
+  std::vector<std::optional<int>> places;
 };
 
 std::mutex shared;
@@ -677,6 +686,8 @@ enum {
 
 bool ask_window(int32 asked, BMessage& message);
 void main_window_to_front();
+void type_changed(const BMessage& message);
+bool redraws_icons(BWindow* window, const BMessage* message);
 
 class Alert : public BAlert {
  public:
@@ -747,6 +758,9 @@ class App : public BApplication {
 
   void MessageReceived(BMessage* message) override {
     switch (message->what) {
+      case B_META_MIME_CHANGED:
+        type_changed(*message);
+        break;
       case kAlertAnswered:
         push({kAnswer, message->GetInt32("gui:id", 0), {}, false, message->GetInt32("which", 0)});
         break;
@@ -1242,6 +1256,7 @@ class Dropdown : public BWindow {
   bool QuitRequested() override { return false; }
 
   void MessageReceived(BMessage* message) override {
+    if (redraws_icons(this, message)) return;
     BRect anchor;
     if (message->what == kEvent)
       report(message);
@@ -1454,6 +1469,7 @@ class Window : public BWindow {
   }
 
   void MessageReceived(BMessage* message) override {
+    if (redraws_icons(this, message)) return;
     if (message->what == kRefit) return Refit();
     if (message->what == kLeadDrops) return LeadDrops();
     if (message->what == kToFront) return Activate(true);
@@ -2929,6 +2945,8 @@ BView* scroll_target(BView* view) {
   return scroll == nullptr ? nullptr : scroll->Target();
 }
 
+class Grid;
+
 class ScrollableGroup : public BView, public Scrolled {
  public:
   ScrollableGroup(bool document, float margin, bool follow)
@@ -2948,6 +2966,34 @@ class ScrollableGroup : public BView, public Scrolled {
   }
 
   BGroupLayout* Content() const { return content_->GroupLayout(); }
+
+  void Follow(Grid* grid) { grids_.push_back(grid); }
+  void Unfollow(Grid* grid) {
+    grids_.erase(std::remove(grids_.begin(), grids_.end(), grid), grids_.end());
+    hold_.Arrive();
+  }
+
+  float Goal() const { return hold_.Goal(); }
+  bool Waits() const { return hold_.Waits(); }
+  void Arrive() { hold_.Arrive(); }
+
+  using BView::ScrollTo;
+  void ScrollTo(BPoint where) override {
+    left_ = where.x;
+    hold_.To(where.y);
+  }
+
+  float Top() const { return Bounds().top; }
+  float Bar(float otherwise) const {
+    BScrollBar* bar = ScrollBar(B_VERTICAL);
+    return bar != nullptr ? bar->Value() : otherwise;
+  }
+  float SetBar(float where) {
+    if (BScrollBar* bar = ScrollBar(B_VERTICAL)) bar->SetValue(where);
+    return Bar(where);
+  }
+  void Move(float top) { BView::ScrollTo(BPoint(left_, top)); }
+  bool Ready() const;
 
   BSize MinSize() override;
 
@@ -3003,10 +3049,17 @@ class ScrollableGroup : public BView, public Scrolled {
     return height;
   }
 
+  std::vector<std::pair<Grid*, int>> Tops() const;
+  float Sum(const std::vector<std::pair<Grid*, int>>& tops) const;
+  void Look();
+
   void Fit() {
     float width = Bounds().Width();
     float visible = Bounds().Height();
+    std::vector<std::pair<Grid*, int>> tops = Tops();
+    float above = Sum(tops);
     float height = HeightFor(width);
+    float moved = Sum(tops) - above;
     content_->MoveTo(0, 0);
     content_->ResizeTo(width, std::max(height, visible));
     BScrollBar* bar = ScrollBar(B_VERTICAL);
@@ -3015,6 +3068,8 @@ class ScrollableGroup : public BView, public Scrolled {
     bar->GetRange(&first, &last);
     bool at_end = bar->Value() >= last - 1;
     bar->SetRange(0, std::max(0.0f, height - visible));
+    hold_.Shift(moved);
+    if (moved != 0) bar->SetValue(bar->Value() + moved);
     if (follow_ && at_end) bar->SetValue(std::max(0.0f, height - visible));
     bar->SetProportion(height > 0 ? std::min(1.0f, visible / height) : 1);
     bar->SetSteps(be_plain_font->Size() * 2, visible);
@@ -3023,6 +3078,9 @@ class ScrollableGroup : public BView, public Scrolled {
  private:
   static constexpr float kMinimumLines = 6;
   static constexpr float kPreferredLines = 30;
+  std::vector<Grid*> grids_;
+  scrolling::Hold<ScrollableGroup> hold_{*this};
+  float left_ = 0;
   BGroupView* content_;
   bool follow_;
 };
@@ -3474,8 +3532,7 @@ static BBitmap* thumbnail_icon(const char* path, float pixels) {
 
 enum Icon_kind : int32 { kIconFile, kIconType, kIconPicture, kIconNone };
 
-static BBitmap* load_icon(int32 kind, const char* source, float points) {
-  float pixels = roundf(points * screen_density());
+static BBitmap* read_icon(int32 kind, const char* source, float pixels) {
   if (kind == kIconPicture) return picture_icon(source, pixels);
   BBitmap* bitmap = new BBitmap(BRect(0, 0, pixels - 1, pixels - 1), B_RGBA32);
   status_t status = B_ERROR;
@@ -3504,15 +3561,76 @@ static BBitmap* load_icon(int32 kind, const char* source, float points) {
   return bitmap;
 }
 
-class Icon : public BView {
+static sharing::Shared<std::pair<std::string, float>, BBitmap> type_icons;
+
+static std::shared_ptr<BBitmap> load_icon(int32 kind, const char* source, float points) {
+  float pixels = roundf(points * screen_density());
+  auto read = [&] { return std::shared_ptr<BBitmap>(read_icon(kind, source, pixels)); };
+  if (kind != kIconType) return read();
+  static std::once_flag watched;
+  std::call_once(watched, [] {
+    if (dynamic_cast<App*>(be_app) != nullptr) BMimeType::StartWatching(BMessenger(be_app));
+  });
+  return type_icons.Get({source, pixels}, [&] {
+    std::shared_ptr<BBitmap> icon = read();
+    if (icon != nullptr) return icon;
+    icon = std::make_shared<BBitmap>(BRect(0, 0, pixels - 1, pixels - 1), B_RGBA32);
+    memset(icon->Bits(), 0, icon->BitsLength());
+    return icon;
+  });
+}
+
+const uint32 kIconsChanged = 'gicn';
+
+class Shows_icons {
+ public:
+  virtual ~Shows_icons() = default;
+  virtual void IconsChanged() = 0;
+};
+
+void type_changed(const BMessage& message) {
+  const char* type = message.GetString("be:type", nullptr);
+  int32 what = message.GetInt32("be:which", 0);
+  if (type == nullptr || (what != B_ICON_CHANGED && what != B_MIME_TYPE_DELETED)) return;
+  bool changed = false;
+  type_icons.Each([&](const std::pair<std::string, float>& key, BBitmap& shown) {
+    if (strcasecmp(key.first.c_str(), type) != 0) return;
+    std::unique_ptr<BBitmap> now(read_icon(kIconType, type, key.second));
+    size_t length = shown.BitsLength();
+    if (now == nullptr) {
+      memset(shown.Bits(), 0, length);
+    } else {
+      if (static_cast<size_t>(now->BitsLength()) != length ||
+          memcmp(now->Bits(), shown.Bits(), length) == 0)
+        return;
+      memcpy(shown.Bits(), now->Bits(), length);
+    }
+    changed = true;
+  });
+  if (!changed) return;
+  for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) window->PostMessage(kIconsChanged);
+}
+
+static void redraw_icons(BView* view) {
+  for (; view != nullptr; view = view->NextSibling()) {
+    if (Shows_icons* shows = dynamic_cast<Shows_icons*>(view)) shows->IconsChanged();
+    redraw_icons(view->ChildAt(0));
+  }
+}
+
+bool redraws_icons(BWindow* window, const BMessage* message) {
+  if (message->what != kIconsChanged) return false;
+  redraw_icons(window->ChildAt(0));
+  return true;
+}
+
+class Icon : public BView, public Shows_icons {
  public:
   explicit Icon(float size)
       : BView(nullptr, B_WILL_DRAW), pixels_(roundf(size * be_plain_font->Size() / 12)) {
     BSize square(pixels_ - 1, pixels_ - 1);
     own_size(this, square, kUnset, square);
   }
-
-  ~Icon() override { delete bitmap_; }
 
   void AttachedToWindow() override {
     BView::AttachedToWindow();
@@ -3521,8 +3639,9 @@ class Icon : public BView {
 
   void MouseDown(BPoint where) override { pass_click(this, where); }
 
+  void IconsChanged() override { Invalidate(); }
+
   void Set(int32 kind, const char* source) {
-    delete bitmap_;
     bitmap_ = load_icon(kind, source, pixels_);
     Invalidate();
   }
@@ -3531,13 +3650,13 @@ class Icon : public BView {
     if (bitmap_ == nullptr) return;
     SetDrawingMode(B_OP_ALPHA);
     SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-    DrawBitmap(bitmap_, bitmap_->Bounds(), Bounds(), B_FILTER_BITMAP_BILINEAR);
+    DrawBitmap(bitmap_.get(), bitmap_->Bounds(), Bounds(), B_FILTER_BITMAP_BILINEAR);
     SetDrawingMode(B_OP_COPY);
   }
 
  private:
   float pixels_;
-  BBitmap* bitmap_ = nullptr;
+  std::shared_ptr<BBitmap> bitmap_;
 };
 
 bool is_canvas(BView* view);
@@ -3629,6 +3748,8 @@ class Item : public BGroupView {
   bool lit_ = false;
 };
 
+bool all_drawn(BView* view);
+
 class FlowLayout : public BAbstractLayout {
  public:
   FlowLayout(float em, float spacing) : em_(em), spacing_(spacing) {}
@@ -3643,6 +3764,31 @@ class FlowLayout : public BAbstractLayout {
   }
   BSize BaseMaxSize() override { return BSize(Widest(), B_SIZE_UNLIMITED); }
 
+  bool InPart() const { return total_ >= 0; }
+
+  bool Measured() const { return rows_.Usual() > 0; }
+  rows::Range FirstOnes() const { return {0, std::min(total_, fitted_.count)}; }
+
+  bool Shows(const rows::Range& seen) const {
+    return places_.Shows(seen, [this](int child) { return all_drawn(ItemAt(child)->View()); });
+  }
+
+  void SetPart(int total, const std::vector<std::optional<int>>& places, bool fresh) {
+    if (fresh) rows_.Forget();
+    total_ = total;
+    places_.Set(places);
+    InvalidateLayout();
+  }
+
+  int RowAt(float y) const { return rows_.At(y, Rows(fitted_.count), fitted_.spacing); }
+  float TopOf(int row) const { return rows_.Top(row, fitted_.spacing); }
+
+  rows::Range Between(float top, float bottom) const {
+    rows::Range range = rows_.Between(top, bottom, Rows(fitted_.count), fitted_.spacing);
+    return {std::min(total_, range.first * fitted_.count),
+            std::min(total_, range.upto * fitted_.count)};
+  }
+
   void SetMost(int most) {
     most_ = most;
     InvalidateLayout();
@@ -3650,7 +3796,7 @@ class FlowLayout : public BAbstractLayout {
 
   float FirstRow() {
     std::vector<BLayoutItem*> items = Visible();
-    if (items.empty()) return 0;
+    if (items.empty()) return InPart() && total_ > 0 ? rows_.Tall(0) : 0;
     columns::Columns columns = Fit(BaseMinSize().width);
     return Tallest(Row(items, 0, columns), columns);
   }
@@ -3666,6 +3812,7 @@ class FlowLayout : public BAbstractLayout {
   void DoLayout() override {
     BRect area = LayoutArea();
     columns::Columns columns = Fit(area.Width());
+    if (InPart()) return LayOutPart(area, columns);
     float y = area.top;
     std::vector<BLayoutItem*> items = Visible();
     for (size_t start = 0; start < items.size(); start += columns.count) {
@@ -3712,9 +3859,62 @@ class FlowLayout : public BAbstractLayout {
     return ceilf(tallest);
   }
 
+  int Rows(int count) const { return (total_ + count - 1) / std::max(1, count); }
+
+  void Learn(const columns::Columns& columns, rows::Rows* rows) {
+    int count = columns.count;
+    places_.Each([&](int index) {
+      if (index % count != 0) return;
+      std::vector<BLayoutItem*> row;
+      int upto = std::min(total_, index + count);
+      for (int i = index; i < upto; i++)
+        if (std::optional<int> child = places_.Child(i)) row.push_back(ItemAt(*child));
+      if (static_cast<int>(row.size()) == upto - index)
+        rows->Learn(index / count, Tallest(row, columns));
+    });
+  }
+
+  static bool Same(const columns::Columns& a, const columns::Columns& b) {
+    return a.count == b.count && a.width == b.width && a.wider == b.wider;
+  }
+
+  void LayOutPart(BRect area, const columns::Columns& columns) {
+    if (!Same(columns, fitted_)) {
+      fitted_ = columns;
+      rows_.Forget();
+    }
+    Learn(columns, &rows_);
+    for (int child = 0; child < CountItems(); child++) {
+      BLayoutItem* item = ItemAt(child);
+      std::optional<int> index = places_.Of(child);
+      if (!index) {
+        BRect frame = item->Frame();
+        item->SetFrame(frame.OffsetToCopy(frame.left, -frame.Height() - 1));
+        continue;
+      }
+      int row = *index / columns.count, column = *index % columns.count;
+      float x = area.left + columns.Left(column);
+      float y = area.top + rows_.Top(row, columns.spacing);
+      item->AlignInFrame(BRect(x, y, x + columns.Width(column), y + rows_.Tall(row)));
+    }
+    places_.LaidOut();
+  }
+
+  float HeightOfPart(const columns::Columns& columns) {
+    if (Same(columns, fitted_)) {
+      Learn(columns, &rows_);
+      return rows_.Height(Rows(columns.count), columns.spacing);
+    }
+    rows::Rows rows = rows_;
+    rows.Forget();
+    Learn(columns, &rows);
+    return rows.Height(Rows(columns.count), columns.spacing);
+  }
+
   float Height(float width) {
     std::vector<BLayoutItem*> items = Visible();
     columns::Columns columns = Fit(width);
+    if (InPart()) return HeightOfPart(columns);
     float height = 0;
     for (size_t start = 0; start < items.size(); start += columns.count)
       height += Tallest(Row(items, start, columns), columns) + (start > 0 ? columns.spacing : 0);
@@ -3723,25 +3923,110 @@ class FlowLayout : public BAbstractLayout {
 
   float em_, spacing_;
   int most_ = 0;
+  int total_ = -1;
+  rows::Places places_;
+  columns::Columns fitted_{1, 0, 0, 0};
+  rows::Rows rows_;
 };
 
 class Grid : public BView {
  public:
-  Grid(float em, float spacing)
-      : BView(nullptr, 0), layout_(new Held<FlowLayout>(em, spacing)) {
+  Grid(int32 id, float em, float spacing)
+      : BView(nullptr, 0), id_(id), layout_(new Held<FlowLayout>(em, spacing)) {
     SetLayout(layout_);
   }
 
   void AttachedToWindow() override {
     BView::AttachedToWindow();
     adopt_background(this);
+    for (BView* view = Parent(); view != nullptr && within_ == nullptr; view = view->Parent())
+      within_ = dynamic_cast<ScrollableGroup*>(view);
+    if (within_ != nullptr) within_->Follow(this);
+  }
+
+  void DetachedFromWindow() override {
+    if (within_ != nullptr) within_->Unfollow(this);
+    within_ = nullptr;
+    BView::DetachedFromWindow();
+  }
+
+  void DoLayout() override {
+    BView::DoLayout();
+    Look();
+    if (within_ != nullptr) within_->Arrive();
   }
 
   FlowLayout* Flow() const { return layout_; }
 
+  bool Ready() const {
+    if (!layout_->InPart() || IsHidden()) return true;
+    float top = within_->Goal() - Down();
+    rows::Range seen = layout_->Between(top, top + within_->Bounds().Height());
+    return layout_->Shows(seen);
+  }
+
+  void SetPart(int32 total, const std::vector<std::optional<int>>& places, bool fresh) {
+    layout_->SetPart(total, places, fresh);
+    if (fresh) told_ = {{-1, -1}};
+    if (within_ != nullptr && within_->Waits()) Window()->Layout(false);
+  }
+
+  float Down() const {
+    float down = 0;
+    for (const BView* view = this; view != nullptr && view != within_; view = view->Parent())
+      down += view->Frame().top;
+    return down;
+  }
+
+  void Look() {
+    if (!layout_->InPart() || Window() == nullptr || IsHidden()) return;
+    std::vector<rows::Range> wanted{{0, std::numeric_limits<int32>::max()}};
+    if (within_ != nullptr) {
+      BRect bounds = within_->Bounds();
+      float tall = bounds.Height();
+      if (tall <= 0) return;
+      float top = within_->Goal() - Down();
+      float now = bounds.top - Down();
+      wanted = rows::Together(layout_->Between(top - tall, top + 2 * tall),
+                              layout_->Between(now, now + tall));
+      if (!layout_->Measured()) wanted = {layout_->FirstOnes()};
+    }
+    if (wanted == told_) return;
+    told_ = wanted;
+    Event event{kInView, id_, {}, false};
+    event.parts = wanted;
+    push(std::move(event));
+  }
+
  private:
+  int32 id_;
   FlowLayout* layout_;
+  ScrollableGroup* within_ = nullptr;
+  std::vector<rows::Range> told_{{-1, -1}};
 };
+
+bool ScrollableGroup::Ready() const {
+  return std::all_of(grids_.begin(), grids_.end(), [](Grid* grid) { return grid->Ready(); });
+}
+
+std::vector<std::pair<Grid*, int>> ScrollableGroup::Tops() const {
+  std::vector<std::pair<Grid*, int>> tops;
+  for (Grid* grid : grids_) {
+    float y = Goal() - grid->Down();
+    if (grid->Flow()->InPart() && y > 0) tops.emplace_back(grid, grid->Flow()->RowAt(y));
+  }
+  return tops;
+}
+
+float ScrollableGroup::Sum(const std::vector<std::pair<Grid*, int>>& tops) const {
+  float sum = 0;
+  for (auto& [grid, row] : tops) sum += grid->Flow()->TopOf(row);
+  return sum;
+}
+
+void ScrollableGroup::Look() {
+  for (Grid* grid : grids_) grid->Look();
+}
 
 static float tallest_first_row(BView* view) {
   float tallest = 0;
@@ -3793,8 +4078,6 @@ class SideItem : public BListItem {
     if (!heading_ && !iconless_) icon_ = load_icon(line.icon_kind, line.icon.c_str(), IconPixels());
   }
 
-  ~SideItem() override { delete icon_; }
-
   static float IconPixels() { return be_control_look->ComposeIconSize(16).Width() + 1; }
 
   bool IsHeading() const { return heading_; }
@@ -3809,8 +4092,8 @@ class SideItem : public BListItem {
 
   void MakeButton() {
     float pixels = roundf(IconPixels() * screen_density());
-    icon_ = new BBitmap(BRect(0, 0, pixels - 1, pixels - 1), B_RGBA32);
-    button_ = BIconUtils::GetVectorIcon(kExpandIcon, sizeof(kExpandIcon), icon_) == B_OK;
+    icon_ = std::make_shared<BBitmap>(BRect(0, 0, pixels - 1, pixels - 1), B_RGBA32);
+    button_ = BIconUtils::GetVectorIcon(kExpandIcon, sizeof(kExpandIcon), icon_.get()) == B_OK;
   }
 
   BRect Button(BRect frame) const {
@@ -3902,7 +4185,7 @@ class SideItem : public BListItem {
     icon.OffsetTo(left, frame.top + roundf((frame.Height() - icon.Height()) / 2));
     owner->SetDrawingMode(B_OP_ALPHA);
     owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-    owner->DrawBitmap(icon_, icon_->Bounds(), icon, B_FILTER_BITMAP_BILINEAR);
+    owner->DrawBitmap(icon_.get(), icon_->Bounds(), icon, B_FILTER_BITMAP_BILINEAR);
     owner->SetDrawingMode(B_OP_COPY);
   }
 
@@ -3912,10 +4195,10 @@ class SideItem : public BListItem {
 
   bool heading_, iconless_ = false, folded_ = false, button_ = false;
   std::string text_;
-  BBitmap* icon_ = nullptr;
+  std::shared_ptr<BBitmap> icon_;
 };
 
-class SideList : public BListView, public Scrolled {
+class SideList : public BListView, public Scrolled, public Shows_icons {
  public:
   SideList(int32 id, bool field, int32 menu)
       : BListView("side list", B_SINGLE_SELECTION_LIST,
@@ -3929,6 +4212,8 @@ class SideList : public BListView, public Scrolled {
   }
 
   ~SideList() override { Clear(); }
+
+  void IconsChanged() override { Invalidate(); }
 
   void SetItems(const std::vector<Op::Line>& items) {
     quiet_ = true;
@@ -4562,6 +4847,7 @@ class Popover : public BWindow {
   }
 
   void MessageReceived(BMessage* message) override {
+    if (redraws_icons(this, message)) return;
     if (message->what == kEvent)
       report(message);
     else
@@ -4939,7 +5225,7 @@ bool keeps_keyboard(BWindow* window);
 
 constexpr int32 kNoId = INT32_MIN;
 
-class Canvas : public BView {
+class Canvas : public BView, public Shows_icons {
  public:
   Canvas(int32 id, const bool (&traits)[6])
       : BView("canvas", B_WILL_DRAW | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE |
@@ -4954,7 +5240,6 @@ class Canvas : public BView {
 
   ~Canvas() override {
     for (auto& [key, picture] : pictures_) delete picture.bitmap;
-    for (auto& [key, icon] : icons_) delete icon;
   }
 
   void SetFit(float width, float height) {
@@ -4992,6 +5277,8 @@ class Canvas : public BView {
              ConvertToScreen(Bounds()), true);
   }
 
+  bool Drawn() const { return drawn_ || !Bounds().IsValid(); }
+
   void Set(const std::vector<Shape>& shapes) {
     size_t before = shapes_.size();
     bool adds = before > 0 && shapes.size() > before && Window() != nullptr;
@@ -4999,7 +5286,7 @@ class Canvas : public BView {
       adds = shapes[i].kind != Shape::kPixels &&
              (i >= before || shapes[i].print == shapes_[i].print);
     shapes_ = shapes;
-    std::map<std::string, BBitmap*> icons;
+    std::map<std::string, std::shared_ptr<BBitmap>> icons;
     for (const Shape& shape : shapes_) {
       if (shape.kind != Shape::kIcon) continue;
       std::string key = IconKey(shape);
@@ -5012,8 +5299,7 @@ class Canvas : public BView {
         icons[key] = load_icon(shape.icon, shape.text.c_str(), shape.frame.Width() + 1);
       }
     }
-    for (auto& [key, icon] : icons_) delete icon;
-    icons_ = icons;
+    icons_ = std::move(icons);
     Cover();
     if (adds) {
       Paint(*this, before, Bounds());
@@ -5023,6 +5309,16 @@ class Canvas : public BView {
       standing_.reset();
       Invalidate();
     }
+    if (drawn_ || !sized_) return;
+    drawn_ = true;
+    for (BView* view = Parent(); view != nullptr; view = view->Parent())
+      if (auto scroll = dynamic_cast<ScrollableGroup*>(view)) scroll->Arrive();
+  }
+
+  void IconsChanged() override {
+    if (icons_.empty()) return;
+    standing_.reset();
+    Invalidate();
   }
 
   void KeepPicture(int32 id, int32 width, int32 height, const std::string& pixels) {
@@ -5166,7 +5462,7 @@ class Canvas : public BView {
         case Shape::kIcon:
           if (auto found = of.icons_.find(IconKey(shape));
               found != of.icons_.end() && found->second != nullptr)
-            DrawBitmap(found->second, found->second->Bounds(), Whole(shape.frame),
+            DrawBitmap(found->second.get(), found->second->Bounds(), Whole(shape.frame),
                        B_FILTER_BITMAP_BILINEAR);
           break;
         case Shape::kGradient: {
@@ -5333,6 +5629,7 @@ class Canvas : public BView {
     BRect bounds = Bounds();
     if (bounds.Width() <= 0 || bounds.Height() < 0) return;
     TellSeen();
+    sized_ = true;
     Event event = Happened(kSized, BPoint(bounds.Width() + 1, bounds.Height() + 1));
     event.em = be_plain_font->Size();
     push(std::move(event));
@@ -5438,7 +5735,8 @@ class Canvas : public BView {
     bool alpha = false;
   };
   std::map<std::pair<std::string, float>, Picture> pictures_;
-  std::map<std::string, BBitmap*> icons_;
+  bool sized_ = false, drawn_ = false;
+  std::map<std::string, std::shared_ptr<BBitmap>> icons_;
   std::vector<std::pair<BRect, std::string>> tips_;
   std::string tip_;
 };
@@ -5594,6 +5892,15 @@ Canvas* keyed_canvas(BView* view) {
   return nullptr;
 }
 
+bool all_drawn(BView* view) {
+  if (view == nullptr || view->IsHidden(view)) return true;
+  auto canvas = dynamic_cast<Canvas*>(view);
+  if (canvas != nullptr && !canvas->Drawn()) return false;
+  for (BView* child = view->ChildAt(0); child != nullptr; child = child->NextSibling())
+    if (!all_drawn(child)) return false;
+  return true;
+}
+
 bool is_canvas(BView* view) { return dynamic_cast<Canvas*>(view) != nullptr; }
 
 class Palette : public BWindow {
@@ -5671,6 +5978,7 @@ class Palette : public BWindow {
   }
 
   void MessageReceived(BMessage* message) override {
+    if (redraws_icons(this, message)) return;
     if (message->what == kEvent)
       report(message);
     else
@@ -7027,6 +7335,14 @@ Op decode(value v) {
     case kParagraphCreate:
       op.index = Int_val(Field(v, 1));
       break;
+    case kGridPart:
+      op.index = Int_val(Field(v, 1));
+      for (value l = Field(v, 2); l != Val_emptylist; l = Field(l, 1))
+        op.places.push_back(Is_block(Field(l, 0))
+                                ? std::optional<int>(Int_val(Field(Field(l, 0), 0)))
+                                : std::nullopt);
+      op.flag = Bool_val(Field(v, 3));
+      break;
     case kSliderCreate:
       op.flag = Bool_val(Field(v, 1));
       op.index = Int_val(Field(v, 2));
@@ -7368,7 +7684,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       keep(op.id, new Glue());
       break;
     case kGridCreate: {
-      Grid* grid = new Grid(op.width, op.spacing);
+      Grid* grid = new Grid(op.id, op.width, op.spacing);
       keep(op.id, grid);
       layouts[op.id] = grid->Flow();
       break;
@@ -7567,6 +7883,10 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       layouts[op.id] = split->GetLayout();
       break;
     }
+    case kGridPart:
+      if (auto grid = dynamic_cast<Grid*>(view_of(op.id)))
+        grid->SetPart(op.index, op.places, op.flag);
+      break;
     case kGridColumns:
       if (auto grid = dynamic_cast<Grid*>(view_of(op.id))) grid->Flow()->SetMost(op.index);
       break;
@@ -8117,6 +8437,20 @@ value gui_poll(value unit) {
       event = caml_alloc_small(2, kCanvas);
       Field(event, 0) = Val_int(e->id);
       Field(event, 1) = file;
+    } else if (e->kind == kInView) {
+      files = Val_emptylist;
+      for (auto part = e->parts.rbegin(); part != e->parts.rend(); ++part) {
+        text = caml_alloc_small(2, 0);
+        Field(text, 0) = Val_int(part->first);
+        Field(text, 1) = Val_int(part->upto);
+        file = caml_alloc_small(2, 0);
+        Field(file, 0) = text;
+        Field(file, 1) = files;
+        files = file;
+      }
+      event = caml_alloc_small(2, kInView);
+      Field(event, 0) = Val_int(e->id);
+      Field(event, 1) = files;
     } else if (e->kind == kLive) {
       file = live_event(*e);
       event = caml_alloc_small(2, kLive);
