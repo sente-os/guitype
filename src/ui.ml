@@ -12,6 +12,7 @@ type handler =
   | On_pointer of (Native.pointer -> int -> int -> unit)
   | On_edited of (int -> string -> int -> int -> unit)
   | On_live of (Live.event -> unit)
+  | On_in_view of ((int * int) list -> unit)
 
 type t = {
   pending : Native.op Queue.t;
@@ -127,7 +128,8 @@ let id_of : Native.event -> Native.id = function
   | Edited (id, _, _, _, _)
   | Received (id, _)
   | In_window id
-  | Live (id, _) ->
+  | Live (id, _)
+  | In_view (id, _) ->
       id
 
 let dispatch t (event : Native.event) =
@@ -157,6 +159,7 @@ let dispatch t (event : Native.event) =
   | Edited (_, revision, text, from, upto), Some (On_edited f) ->
       run (fun () -> f revision text from upto)
   | Live (_, event), Some (On_live f) -> run (fun () -> f event)
+  | In_view (_, parts), Some (On_in_view f) -> run (fun () -> f parts)
   | Received (_, received), _ ->
       let own = Hashtbl.find_opt t.listeners received.program in
       let heard =
@@ -164,10 +167,10 @@ let dispatch t (event : Native.event) =
       in
       Option.iter (fun f -> run (fun () -> f received)) heard
   | ( ( Click _ | Change _ | Close _ | Toggle _ | Select _ | Answer _ | Chosen _
-      | Placed _ | Canvas _ | Pointer _ | Edited _ | Live _ ),
+      | Placed _ | Canvas _ | Pointer _ | Edited _ | Live _ | In_view _ ),
       ( Some
           ( On_click _ | On_change _ | On_close _ | On_toggle _ | On_select _
           | On_answer _ | On_chosen _ | On_placed _ | On_canvas _ | On_query _
-          | On_pointer _ | On_edited _ | On_live _ )
+          | On_pointer _ | On_edited _ | On_live _ | On_in_view _ )
       | None ) ) ->
       ()

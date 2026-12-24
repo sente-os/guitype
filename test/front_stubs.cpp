@@ -185,7 +185,14 @@ extern "C" value test_front_open_choice(value title) {
     press.AddInt32("buttons", B_PRIMARY_MOUSE_BUTTON);
     press.AddInt32("modifiers", 0);
     press.AddInt32("clicks", 1);
-    return field->Window()->PostMessage(&press, field) == B_OK ? 0 : -1;
+    if (field->Window()->PostMessage(&press, field) != B_OK) return -1;
+    BMessage release(B_MOUSE_UP);
+    release.AddInt64("when", system_time());
+    release.AddPoint("be:view_where", where);
+    release.AddPoint("screen_where", field->ConvertToScreen(where));
+    release.AddInt32("buttons", 0);
+    release.AddInt32("modifiers", 0);
+    return field->Window()->PostMessage(&release, field) == B_OK ? 0 : -1;
   })));
 }
 

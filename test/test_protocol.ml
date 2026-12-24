@@ -82,7 +82,15 @@ let events_in_order () =
   let blocks, constants = by_shape (constructors "event") in
   Alcotest.check names "Kind is Native.event"
     (List.map (fun (name, _) -> constant name) (blocks @ constants))
-    (enum "enum Kind : int32 {")
+    (enum "enum Kind : int32 {");
+  let numbers =
+    all "= \\([0-9]+\\)" (between cpp "enum Kind : int32 {" "}") (fun group ->
+        int_of_string (group 1))
+  in
+  Alcotest.(check (list int))
+    "each has the number of its place"
+    (List.init (List.length numbers) Fun.id)
+    numbers
 
 let blocks_first constructors =
   let blocks, constants = by_shape constructors in

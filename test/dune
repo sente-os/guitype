@@ -143,6 +143,48 @@
 
 (test
  (package guitype)
+ (name test_rows)
+ (modules test_rows)
+ (libraries alcotest qcheck-core qcheck-alcotest)
+ (foreign_stubs
+  (language cxx)
+  (names rows_stubs)
+  (flags
+   (:standard -std=c++17 -Wall))
+  (extra_deps ../src/rows.h))
+ (link_flags
+  (:include link_flags.sexp)))
+
+(test
+ (package guitype)
+ (name test_scrolling)
+ (modules test_scrolling)
+ (libraries alcotest)
+ (foreign_stubs
+  (language cxx)
+  (names scrolling_stubs)
+  (flags
+   (:standard -std=c++17 -Wall))
+  (extra_deps ../src/rows.h ../src/scrolling.h))
+ (link_flags
+  (:include link_flags.sexp)))
+
+(test
+ (package guitype)
+ (name test_sharing)
+ (modules test_sharing)
+ (libraries alcotest)
+ (foreign_stubs
+  (language cxx)
+  (names sharing_stubs)
+  (flags
+   (:standard -std=c++17 -Wall))
+  (extra_deps ../src/sharing.h))
+ (link_flags
+  (:include link_flags.sexp)))
+
+(test
+ (package guitype)
  (name test_columns)
  (modules test_columns)
  (libraries alcotest qcheck-core qcheck-alcotest)

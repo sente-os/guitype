@@ -1373,6 +1373,7 @@ module For : sig
   val make :
     ?layout:layout Reactive.fixed ->
     ?spacing:spacing Reactive.fixed ->
+    ?as_seen:bool Reactive.fixed ->
     key:('a -> string) Reactive.fixed ->
     each:'a list Reactive.accessor ->
     children:('a Reactive.accessor -> View.t) Reactive.fixed list ->
@@ -1381,6 +1382,13 @@ module For : sig
   (** The children of each item in [each], laid out by [layout], [Vertical]
       unless given, [spacing] apart. An item whose key was there before keeps
       its views, given the new item, and moves with it; a key gone is disposed.
+
+      A grid in a {!Scroll}, given [as_seen], has views for the items in view,
+      and for a screen of them each way, and no more: as it scrolls, those of
+      the items left behind are given the items ahead, so that thousands cost no
+      more than a few. It looks and scrolls as with all of them. A view is then
+      not one item's: what the children show is to come from the item they are
+      given, not from a signal of their own. No other layout heeds it.
 
       @raise Invalid_argument
         if two items have the same key: here, or later where [each] is set so.

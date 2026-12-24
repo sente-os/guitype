@@ -6,6 +6,7 @@ type node = {
   mutable lines : string list;
   mutable selected : int;
   mutable children : Native.id list;
+  mutable places : int option list option;
   mutable enabled : bool;
   mutable checked : bool;
   mutable shown : bool;
@@ -35,9 +36,21 @@ type t = {
   mutable reads : bool;
   mutable unsized : (Native.id * float * float) list;
   mutable unseen : (Native.id * (float * float)) list;
+  mutable unviewed : (Native.id * int) list;
   mutable form_rows : (Native.id * Native.id) list;
   mutable front : Native.id option;
 }
+
+let children n =
+  match n.places with
+  | None -> n.children
+  | Some places ->
+      Seq.zip (List.to_seq places) (List.to_seq n.children)
+      |> Seq.filter_map (fun (place, id) ->
+          Option.map (fun place -> (place, id)) place)
+      |> List.of_seq
+      |> List.sort (fun (a, _) (b, _) -> Int.compare a b)
+      |> List.map snd
 
 let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1)
     ?(hears_keys = true) ?(points = true) ?(asked_in = Native.no_window) kind =
@@ -47,6 +60,7 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1)
     lines;
     selected = -1;
     children = [];
+    places = None;
     enabled = true;
     checked = false;
     shown;
@@ -227,6 +241,9 @@ let apply t (op : Native.op) =
   | Grid_create (id, _, _) -> add id (node "grid")
   | Grid_columns (id, most) ->
       on id (fun n -> n.note <- Printf.sprintf "at most %d columns" most)
+  | Grid_part (id, total, places, fresh) ->
+      on id (fun n -> n.places <- Some places);
+      if fresh then t.unviewed <- (id, total) :: t.unviewed
   | Icon_create (id, size) ->
       add id (node "icon");
       on id (fun n -> n.look <- Printf.sprintf "%g pixels" size)
@@ -446,8 +463,8 @@ let roots t =
 
 let visible_children n =
   if String.equal n.kind "pages" || String.equal n.kind "tabs" then
-    Option.to_list (at n.selected n.children)
-  else n.children
+    Option.to_list (at n.selected (children n))
+  else children n
 
 let rec lines_of t ~indent id =
   match Ids.find_opt id t.nodes with
@@ -542,6 +559,11 @@ let rec settle t =
       (fun (id, (top, bottom)) ->
         Ui.dispatch t.ui (Canvas (id, Seen (top, bottom))))
       (List.rev unseen);
+    let unviewed = t.unviewed in
+    t.unviewed <- [];
+    List.iter
+      (fun (id, total) -> Ui.dispatch t.ui (In_view (id, [ (0, total) ])))
+      (List.rev unviewed);
     if t.reads then read_pictures t;
     settle t)
 
@@ -584,7 +606,7 @@ let press t text =
            match Ids.find_opt id t.nodes with
            | None | Some { kind = "button" | "checkbox"; _ } -> false
            | Some n -> says (id, n))
-         n.children
+         (children n)
   in
   let pressed (id, n) =
     match n.kind with
@@ -630,7 +652,7 @@ let escaped t =
       match Ids.find_opt id t.nodes with
       | None -> None
       | Some n when String.equal n.kind "query" -> Some (id, n)
-      | Some n -> List.find_map within n.children
+      | Some n -> List.find_map within (children n)
     in
     Option.bind (within id) (fun (id, n) ->
         if String.equal n.text "" then None else Some (id, n))
@@ -716,6 +738,13 @@ let scroll t ~top ~bottom =
          if String.equal n.kind "canvas" then (
            n.seen <- Some (top, bottom);
            Some (Native.Canvas (id, Seen (top, bottom))))
+         else None))
+
+let view t ~first ~upto =
+  send t
+    (find t "grid" (fun (id, n) ->
+         if String.equal n.kind "grid" then
+           Some (Native.In_view (id, [ (first, upto) ]))
          else None))
 
 let resize t ~width =
@@ -904,6 +933,7 @@ let run app f =
       shortcuts = [];
       unsized = [];
       unseen = [];
+      unviewed = [];
       unread = [];
       reads = true;
       form_rows = [];

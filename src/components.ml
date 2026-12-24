@@ -3084,6 +3084,12 @@ module For = struct
 
   type 'a row = { set : 'a R.setter; view : View.t; dispose : unit -> unit }
 
+  type 'a slot = {
+    row : 'a row;
+    mutable holds : string;
+    mutable at : int option;
+  }
+
   let[@tail_mod_cons] rec place ui (holder : View.t) rows index order = function
     | [] -> []
     | key :: keys ->
@@ -3098,8 +3104,115 @@ module For = struct
         in
         key :: place ui holder rows (index + 1) order keys
 
-  let make ?(layout = fixed Vertical) ?(spacing = fixed Default) ~key ~each
-      ~children () =
+  let keyed key items =
+    let seen = Hashtbl.create (Array.length items) in
+    Array.map
+      (fun item ->
+        let k = key item in
+        if Hashtbl.mem seen k then
+          invalid_arg ("Guitype.For: two items have the key " ^ k);
+        Hashtbl.add seen k ();
+        (k, item))
+      items
+
+  let as_seen_rows ui (holder : View.t) ~key ~few ~make_row each =
+    let view, set_view =
+      R.create_signal ~equals:(fun _ _ -> false) [ (0, few) ]
+    in
+    Ui.handle ui holder.id (On_in_view (fun parts -> R.set set_view parts));
+    let each = R.create_memo (fun () -> R.get each) in
+    let items =
+      R.create_memo (fun () -> keyed key (Array.of_list (R.get each)))
+    in
+    let pool = ref [] and shown = ref None in
+    R.on_cleanup (fun () ->
+        List.iter (fun slot -> slot.row.dispose ()) !pool;
+        pool := []);
+    let make_slot child index (k, item) =
+      let row =
+        R.create_root (fun dispose ->
+            let get, set = R.create_signal item in
+            let (view : View.t) = make_row get in
+            R.on_cleanup (fun () -> Ui.push ui (Take_out (holder.id, view.id)));
+            { set; view; dispose })
+      in
+      Ui.push ui (Insert (holder.id, child, row.view.id));
+      { row; holds = k; at = Some index }
+    in
+    R.create_effect (fun () ->
+        let given = R.get each in
+        let items = R.get items in
+        let parts = R.get view in
+        R.untrack (fun () ->
+            let is_fresh =
+              match !shown with Some before -> before != given | None -> true
+            in
+            shown := Some given;
+            let total = Array.length items in
+            let wanted = Hashtbl.create 64 in
+            let indices =
+              List.concat_map
+                (fun (first, upto) ->
+                  List.init
+                    (Int.max 0 (Int.min total upto - first))
+                    (fun i -> first + i))
+                parts
+            in
+            List.iter
+              (fun index -> Hashtbl.replace wanted (fst items.(index)) index)
+              indices;
+            List.iter
+              (fun slot ->
+                slot.at <- Hashtbl.find_opt wanted slot.holds;
+                Option.iter
+                  (fun index ->
+                    Hashtbl.remove wanted slot.holds;
+                    if is_fresh then R.set slot.row.set (snd items.(index)))
+                  slot.at)
+              !pool;
+            let missing =
+              List.filter
+                (fun index -> Hashtbl.mem wanted (fst items.(index)))
+                indices
+            in
+            let rec fill slots missing =
+              match (slots, missing) with
+              | _, [] -> []
+              | [], missing -> missing
+              | slot :: slots, index :: missing ->
+                  let k, item = items.(index) in
+                  slot.holds <- k;
+                  slot.at <- Some index;
+                  R.set slot.row.set item;
+                  fill slots missing
+            in
+            let left =
+              fill
+                (List.filter (fun slot -> Option.is_none slot.at) !pool)
+                missing
+            in
+            let children = List.length !pool in
+            let made =
+              List.mapi
+                (fun i index -> make_slot (children + i) index items.(index))
+                left
+            in
+            pool := !pool @ made;
+            if is_fresh then (
+              let kept, gone =
+                List.partition (fun slot -> Option.is_some slot.at) !pool
+              in
+              pool := kept;
+              List.iter (fun slot -> slot.row.dispose ()) gone);
+            Ui.push ui
+              (Grid_part
+                 ( holder.id,
+                   total,
+                   List.map (fun slot -> slot.at) !pool,
+                   is_fresh ))))
+
+  let make ?(layout = fixed Vertical) ?(spacing = fixed Default)
+      ?(as_seen = fixed false) ~key ~each ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
     let key = once key in
@@ -3135,46 +3248,58 @@ module For = struct
     R.on_cleanup (fun () ->
         Hashtbl.iter (fun _key row -> row.dispose ()) rows;
         Hashtbl.reset rows);
-    R.create_effect (fun () ->
-        let items = R.get each in
-        R.untrack (fun () ->
-            let wanted = Hashtbl.create 16 in
-            let keys =
-              List.map
-                (fun item ->
-                  let k = key item in
-                  if Hashtbl.mem wanted k then
-                    invalid_arg ("Guitype.For: two items have the key " ^ k);
-                  Hashtbl.add wanted k ();
-                  (k, item))
-                items
-            in
-            let kept =
-              List.filter
-                (fun k ->
-                  Hashtbl.mem wanted k
-                  ||
-                  (Option.iter
-                     (fun row -> row.dispose ())
-                     (Hashtbl.find_opt rows k);
-                   Hashtbl.remove rows k;
-                   false))
-                !order
-            in
-            List.iter
-              (fun (k, item) ->
-                match Hashtbl.find_opt rows k with
-                | Some row -> R.set row.set item
-                | None ->
-                    Hashtbl.replace rows k
-                      (R.create_root (fun dispose ->
-                           let get, set = R.create_signal item in
-                           let (view : View.t) = make_row get in
-                           R.on_cleanup (fun () ->
-                               Ui.push ui (Take_out (holder.id, view.id)));
-                           { set; view; dispose })))
-              keys;
-            order := place ui holder rows 0 kept (List.map fst keys)));
+    let seen =
+      match once layout with
+      | Grid _ | Bounded_grid _ -> once as_seen
+      | Vertical | Horizontal -> false
+    in
+    let few =
+      match once layout with
+      | Bounded_grid { most_columns; _ } -> most_columns
+      | Grid _ | Vertical | Horizontal -> 1
+    in
+    if seen then as_seen_rows ui holder ~key ~few ~make_row each
+    else
+      R.create_effect (fun () ->
+          let items = R.get each in
+          R.untrack (fun () ->
+              let wanted = Hashtbl.create 16 in
+              let keys =
+                List.map
+                  (fun item ->
+                    let k = key item in
+                    if Hashtbl.mem wanted k then
+                      invalid_arg ("Guitype.For: two items have the key " ^ k);
+                    Hashtbl.add wanted k ();
+                    (k, item))
+                  items
+              in
+              let kept =
+                List.filter
+                  (fun k ->
+                    Hashtbl.mem wanted k
+                    ||
+                    (Option.iter
+                       (fun row -> row.dispose ())
+                       (Hashtbl.find_opt rows k);
+                     Hashtbl.remove rows k;
+                     false))
+                  !order
+              in
+              List.iter
+                (fun (k, item) ->
+                  match Hashtbl.find_opt rows k with
+                  | Some row -> R.set row.set item
+                  | None ->
+                      Hashtbl.replace rows k
+                        (R.create_root (fun dispose ->
+                             let get, set = R.create_signal item in
+                             let (view : View.t) = make_row get in
+                             R.on_cleanup (fun () ->
+                                 Ui.push ui (Take_out (holder.id, view.id)));
+                             { set; view; dispose })))
+                keys;
+              order := place ui holder rows 0 kept (List.map fst keys)));
     holder
 end
 
