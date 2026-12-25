@@ -24,8 +24,11 @@ type node = {
   mutable look : string;
   hears_keys : bool;
   points : bool;
+  takes : bool;
   keys : Native.id;
   asked_in : Native.id;
+  mutable active : Native.id option;
+  has_bar : bool;
 }
 
 type t = {
@@ -39,6 +42,10 @@ type t = {
   mutable unviewed : (Native.id * int) list;
   mutable form_rows : (Native.id * Native.id) list;
   mutable front : Native.id option;
+  mutable used : Native.id option;
+  mutable held : Native.id option;
+  mutable carried : Native.id option;
+  mutable activated : Native.id list;
 }
 
 let children n =
@@ -52,8 +59,9 @@ let children n =
       |> List.sort (fun (a, _) (b, _) -> Int.compare a b)
       |> List.map snd
 
-let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1)
-    ?(hears_keys = true) ?(points = true) ?(asked_in = Native.no_window) kind =
+let node ?(text = "") ?(lines = []) ?(shown = true) ?(has_bar = true)
+    ?(keys = -1) ?(hears_keys = true) ?(points = true) ?(takes = false)
+    ?(asked_in = Native.no_window) kind =
   {
     kind;
     text;
@@ -77,9 +85,12 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(keys = -1)
     look = "";
     hears_keys;
     points;
+    takes;
     read = [];
     keys;
     asked_in;
+    active = None;
+    has_bar;
   }
 
 let em = 10.
@@ -172,11 +183,25 @@ let apply t (op : Native.op) =
         n.children <- before @ (child :: after))
   in
   let append holder child = put holder Int.max_int child in
+  let has_bar window =
+    Option.fold ~none:false
+      ~some:(fun n -> n.has_bar)
+      (Ids.find_opt window t.nodes)
+  in
+  let bring_up id =
+    t.used <- Some id;
+    t.activated <- id :: t.activated
+  in
   match op with
-  | Window_create (id, _, _, _) -> add id (node ~shown:false "window")
+  | Window_create (id, _, _, _, main) ->
+      let is_window _ n = String.equal n.kind "window" in
+      let has_bar = main || not (Ids.exists is_window t.nodes) in
+      add id (node ~shown:false ~has_bar "window")
   | Window_set_title (id, text) | Set_text (id, text) ->
       on id (fun n -> n.text <- text)
-  | Window_show (id, _, _) -> on id (fun n -> n.shown <- true)
+  | Window_show (id, _, _) ->
+      on id (fun n -> n.shown <- true);
+      bring_up id
   | Window_destroy id | Remove id | Dialog_dismiss id ->
       t.shortcuts <-
         List.filter
@@ -216,6 +241,7 @@ let apply t (op : Native.op) =
       on id (fun n ->
           n.note <- Option.fold search ~none:label ~some:fst;
           n.hidden <- hidden)
+  | Tinted_create (id, _, _, _, _) -> add id (node "tinted")
   | Group_create (id, vertical, _) ->
       add id (node (if vertical then "column" else "row"))
   | Insert (holder, index, child) -> put holder index child
@@ -273,6 +299,11 @@ let apply t (op : Native.op) =
   | Menu_separator_create id -> add id (node "separator")
   | Menu_choice_create (id, text) -> add id (node ~text "submenu")
   | Add_menu_item (menu, item) -> append menu item
+  | Add_menu (window, _)
+  | Add_program_item (window, _)
+  | Add_settings (window, _)
+    when not (has_bar window) ->
+      ()
   | Add_menu (window, menu) -> append window menu
   | Add_program_item (window, item) -> append window item
   | Add_settings (window, id) ->
@@ -327,11 +358,12 @@ let apply t (op : Native.op) =
   | Popover_create (id, _) -> add id (node ~shown:false "popover")
   | Popover_show (id, _, _, _, _) -> on id (fun n -> n.shown <- true)
   | Popover_dismiss id -> on id (fun n -> n.shown <- false)
-  | Dropdown_create (id, _, radius, outline, width, keyboard) ->
+  | Dropdown_create (id, _, radius, outline, width, keyboard, background) ->
       add id (node ~shown:false "dropdown");
       on id (fun n ->
           n.look <-
-            Printf.sprintf "radius %g, %s%s" radius
+            Printf.sprintf "radius %g on %s, %s%s" radius
+              (color_name background)
               (match outline with
               | Some color ->
                   Printf.sprintf "outline %s, %g" (color_name color) width
@@ -352,8 +384,16 @@ let apply t (op : Native.op) =
               t.unseen <- (id, seen) :: t.unseen)
             n.seen)
   | Window_full_screen _ -> ()
-  | Window_front id -> t.front <- Some id
-  | Canvas_create (id, { keys; _ }) -> add id (node ~hears_keys:keys "canvas")
+  | Window_front id ->
+      t.front <- Some id;
+      bring_up id
+  | Tell_active (id, active) -> on id (fun n -> n.active <- Some active)
+  | Canvas_create (id, { keys; takes; _ }) ->
+      add id (node ~hears_keys:keys ~takes "canvas")
+  | Carry (id, _, _, _, _) ->
+      if Option.equal Int.equal t.held (Some id) then t.carried <- Some id
+  | Window_at (id, x, y) ->
+      on id (fun n -> n.frame <- Printf.sprintf "at %g, %g" x y)
   | Backdrop_create (id, { keys; points; _ }) ->
       add id (node ~hears_keys:keys ~points "backdrop");
       t.unsized <- (id, 40., 20.) :: t.unsized
@@ -466,6 +506,17 @@ let visible_children n =
     Option.to_list (at n.selected (children n))
   else children n
 
+let rec window_of t id =
+  match Ids.find_opt id t.nodes with
+  | Some n
+    when String.equal n.kind "window" || String.equal n.kind "skin window" ->
+      id
+  | Some _ | None -> (
+      let holds _ n = List.exists (Int.equal id) n.children in
+      match Ids.choose_opt (Ids.filter holds t.nodes) with
+      | Some (holder, _) -> window_of t holder
+      | None -> Native.no_window)
+
 let rec lines_of t ~indent id =
   match Ids.find_opt id t.nodes with
   | None -> []
@@ -504,7 +555,7 @@ let rec lines_of t ~indent id =
           @ (if n.enabled then [] else [ "disabled" ])
           @ (if Option.equal Int.equal t.front (Some id) then [ "in front" ]
              else [])
-          @ (match Ids.find_opt n.asked_in t.nodes with
+          @ (match Ids.find_opt (window_of t n.asked_in) t.nodes with
             | Some window -> [ "of \"" ^ window.text ^ "\"" ]
             | None -> [])
           @ List.filter_map
@@ -527,7 +578,12 @@ let on_screen t =
     | None -> []
     | Some n -> (id, n) :: List.concat_map all (visible_children n)
   in
-  List.concat_map (fun (id, _) -> all id) (Ids.bindings (roots t))
+  let used, others =
+    List.partition
+      (fun (id, _) -> Option.equal Int.equal t.used (Some id))
+      (Ids.bindings (roots t))
+  in
+  List.concat_map (fun (id, _) -> all id) (used @ others)
 
 let turns = 8
 
@@ -547,6 +603,14 @@ let rec settle t =
   if not (Ui.is_idle t.ui) then (
     Ui.flush t.ui;
     Ui.dispatch t.ui Applied;
+    let activated = t.activated in
+    t.activated <- [];
+    List.iter
+      (fun id ->
+        Option.iter
+          (fun active -> Ui.dispatch t.ui (Click active))
+          (Option.bind (Ids.find_opt id t.nodes) (fun n -> n.active)))
+      (List.rev activated);
     let unsized = t.unsized in
     t.unsized <- [];
     List.iter
@@ -582,18 +646,21 @@ let find t what f =
   | Some found -> found
   | None -> absent t what
 
-let rec window_of t id =
-  match Ids.find_opt id t.nodes with
-  | Some n
-    when String.equal n.kind "window" || String.equal n.kind "skin window" ->
-      id
-  | Some _ | None -> (
-      let holds _ n = List.exists (Int.equal id) n.children in
-      match Ids.choose_opt (Ids.filter holds t.nodes) with
-      | Some (holder, _) -> window_of t holder
-      | None -> Native.no_window)
-
-let send t event =
+let send t (event : Native.event) =
+  (match event with
+  | Canvas (id, Pressed _) -> t.held <- Some id
+  | Canvas (_, Let_go) ->
+      t.held <- None;
+      t.carried <- None
+  | Canvas
+      ( _,
+        ( Sized _ | Moved _ | Key _ | Focused _ | Scrolled _ | Read _ | Seen _
+        | Pressed_secondary _ | Carried _ | Taken _ | Put_down _ | Left_it
+        | Carried_off ) )
+  | Click _ | Change _ | Close _ | Toggle _ | Select _ | Answer _ | Chosen _
+  | Placed _ | Pointer _ | Edited _ | Applied | Received _ | In_window _
+  | Live _ | In_view _ ->
+      ());
   Ui.dispatch t.ui (In_window (window_of t (Ui.id_of event)));
   Ui.dispatch t.ui event;
   settle t
@@ -678,7 +745,12 @@ let shortcut t name =
   match over with
   | Some event -> send t event
   | None -> (
-      match List.find_map own t.shortcuts with
+      let used, others =
+        List.partition
+          (fun (window, _, _) -> Option.equal Int.equal t.used (Some window))
+          t.shortcuts
+      in
+      match List.find_map own (used @ others) with
       | Some event -> send t event
       | None -> absent t ("shortcut " ^ name))
 
@@ -704,6 +776,7 @@ let key t (key : Key.t) =
   | None -> absent t ("canvas that takes " ^ Key.name key)
 
 let point_at t (what : Components.Canvas.pointer) ~x ~y =
+  let is_carrying = Option.is_some t.carried in
   let event : Native.canvas_event =
     match what with
     | Pressed -> Pressed (x, y, 1)
@@ -713,14 +786,43 @@ let point_at t (what : Components.Canvas.pointer) ~x ~y =
     | Released -> Let_go
     | Scrolled by -> Scrolled (x, y, by)
   in
-  send t
-    (find t "canvas" (fun (id, n) ->
-         if
-           (String.equal n.kind "canvas"
-           || (String.equal n.kind "backdrop" && n.points))
-           && n.enabled
-         then Some (Native.Canvas (id, event))
-         else None))
+  let pointed =
+    find t "canvas" (fun (id, n) ->
+        if
+          (String.equal n.kind "canvas"
+          || (String.equal n.kind "backdrop" && n.points))
+          && n.enabled
+        then Some (Native.Canvas (id, event))
+        else None)
+  in
+  match what with
+  | Dragged when is_carrying -> ()
+  | Pressed | Double_pressed | Secondary_pressed | Dragged | Released
+  | Scrolled _ ->
+      send t pointed
+
+let let_go t f =
+  match t.carried with
+  | None -> absent t "part carried"
+  | Some id ->
+      f id;
+      send t (Canvas (id, Let_go))
+
+let put_down t ~x ~y =
+  let_go t (fun id -> send t (Canvas (id, Put_down (x, y))))
+
+let carry t (what : Components.Canvas.carried) =
+  let id =
+    find t "canvas that takes what is carried" (fun (id, n) ->
+        if n.takes then Some id else None)
+  in
+  match what with
+  | Taken { x; y } ->
+      let_go t ignore;
+      send t (Canvas (id, Taken (x, y)))
+  | (Over _ | Away) when Option.is_none t.carried -> absent t "part carried"
+  | Over { x; y } -> send t (Canvas (id, Carried (x, y)))
+  | Away -> send t (Canvas (id, Carried_off))
 
 let press_at t ~x ~y =
   send t
@@ -866,6 +968,16 @@ let close t title =
              Some (Native.Close id)
          | _ -> None))
 
+let use t title =
+  let id, active =
+    find t (Printf.sprintf "window %S" title) (fun (id, n) ->
+        match n.kind with
+        | "window" when String.equal n.text title -> Some (id, n.active)
+        | _ -> None)
+  in
+  t.used <- Some id;
+  Option.iter (fun active -> send t (Click active)) active
+
 let point t events =
   let id =
     find t "pixels" (fun (id, n) ->
@@ -938,6 +1050,10 @@ let run app f =
       reads = true;
       form_rows = [];
       front = None;
+      used = None;
+      held = None;
+      carried = None;
+      activated = [];
     }
   in
   applied := apply t;

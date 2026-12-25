@@ -26,6 +26,14 @@ val read_slowly : t -> (unit -> unit) -> unit
 (** Runs [f] while no picture is read; then those still asked for are, and the
     program is settled. *)
 
+val use : t -> string -> unit
+(** Makes the window of that title the one in use, as pressing its title does:
+    its [on_active] is called, and what is pressed, typed or asked of the screen
+    after this is looked for in it before the others. So is a window that opens
+    or is brought to the front.
+
+    @raise Invalid_argument if there is none. *)
+
 val press : t -> string -> unit
 (** Presses what says the text, in an alert or an asked menu if one that is open
     has it: an enabled button, menu item or checkbox, a tile, though not by what
@@ -36,10 +44,10 @@ val press : t -> string -> unit
     @raise Invalid_argument if none is on the screen. *)
 
 val shortcut : t -> string -> unit
-(** Presses the shortcut of that name of the latest window that has it, as
-    {!Key.name} writes it: [Alt+W] or [Escape]. A dropdown, a popover or a
-    palette shown takes Escape first, and a palette's search field, to empty it,
-    before the palette.
+(** Presses the shortcut of that name, as {!Key.name} writes it, [Alt+W] or
+    [Escape], of the window in use, or else of the latest that has it. A
+    dropdown, a popover or a palette shown takes Escape first, and a palette's
+    search field, to empty it, before the palette.
 
     @raise Invalid_argument if no window has one. *)
 
@@ -60,9 +68,22 @@ val double_press : t -> string -> unit
 
 val point_at : t -> Components.Canvas.pointer -> x:float -> y:float -> unit
 (** Points at the first enabled canvas, or backdrop that hears the pointer, at
-    [x], [y] pixels.
+    [x], [y] pixels. While a part of a canvas is carried, [Dragged] is heard by
+    none, and [Released] lets go of it.
 
     @raise Invalid_argument if there is none. *)
+
+val carry : t -> Components.Canvas.carried -> unit
+(** Has the pointer do so with what it carries, to the first canvas given
+    [on_carried]. [Taken] lets go of it first.
+
+    @raise Invalid_argument if nothing is carried, or there is none. *)
+
+val put_down : t -> x:float -> y:float -> unit
+(** Lets go of what the pointer carries where no canvas takes it, its top left
+    corner at [x], [y] on the screen.
+
+    @raise Invalid_argument if nothing is carried. *)
 
 val press_at : t -> x:float -> y:float -> unit
 (** Presses the first enabled canvas at [x] and [y] of the way across and down

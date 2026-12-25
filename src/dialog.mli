@@ -7,7 +7,8 @@
     one whose button, menu or key the handler answers, whatever fibers it forked
     and however long it waited since. A system shows them as that window's, a
     sheet or a window over it. One asked from no window, as when a message from
-    another program is heard, is the window's last used. *)
+    another program is heard, is the window's last used, unless it is asked in
+    {!Components.View.asking}. *)
 
 (** The icon an alert shows: information, an idea, a warning, or a stop. *)
 type kind = Info | Idea | Warning | Stop

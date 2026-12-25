@@ -85,5 +85,6 @@ What may be left out is passed on as it is, given or not:
   $ mlx-pp optional.mlx > optional.ast && ./print.exe -impl optional.ast
   let label =
     Label.make
-      ?bold:(Stdlib.Option.map (fun v -> Guitype.Reactive.Const v) bold)
-      ?on_click ()
+      ?bold:(match bold with
+             | None -> None
+             | Some v -> Some (Guitype.Reactive.Const v)) ?on_click ()

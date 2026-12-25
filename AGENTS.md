@@ -81,6 +81,16 @@ examples/  never released
   as pkgman does: on a thread of its own, the plan answered before anything
   changes, and each package at its newest version, whatever its repository's
   priority. Bento and Games share it.
+- A carried part lands once, by the system's drop alone: pointer moves are lost
+  when the system is busy, and each window hears a release by itself. The
+  source waits for the drop to be sent, by a change of its event mask, and
+  every window then says it has heard what it was sent. That question goes
+  round `kRoundsPastPort` times, as what a program posts to its own window goes
+  ahead of what waits in the window's port.
+- `kDenseDrag`, in the Haiku backend, is air/OS's private flag that a dragged
+  picture is drawn at the screen's density, as its Tracker sets it: without it
+  the picture is the wrong size. It is set on a scaled screen alone, which
+  Haiku has none of.
 - guitype takes capabilities, native defaults and fixes. A measurement or a
   design stays in its app, until several apps share it: it is then one
   component, as `Search_panel` is, and what is one app's own is an argument.

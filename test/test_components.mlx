@@ -684,6 +684,19 @@ let a_backdrop_is_behind_its_children () =
       shown t [ "backdrop \"behind, clicked\""; "  button \"Front\"" ])
     ()
 
+let a_tinted_part_holds_its_children () =
+  let app () =
+    let panel = Color.of_hex 0x35285a and document = Color.of_hex 0x241b3d in
+    let text = Color.of_hex 0xf3f0ff in
+    window
+      <Tinted panel panel_text=text document document_text=text>
+        <Label>"One"</Label> <Label>"Two"</Label>
+      </Tinted>
+  in
+  headless app
+    (fun t -> shown t [ "tinted"; "  label \"One\""; "  label \"Two\"" ])
+    ()
+
 let a_backdrop_is_pointed_at () =
   let said = ref [] in
   let say what = said := what :: !said in
@@ -704,6 +717,94 @@ let a_backdrop_is_pointed_at () =
       Headless.press t "Front";
       Alcotest.(check (list string))
         "heard" [ "3,4"; "key"; "button" ] (List.rev !said))
+    ()
+
+let a_part_of_a_canvas_is_carried_to_another () =
+  let said = ref [] in
+  let say who = Printf.ksprintf (fun text -> said := (who ^ text) :: !said) in
+  let carries, carry = R.create_signal None in
+  let side name =
+    Window.make
+      ~at:(Const { x = 40.; y = 30. })
+      ~title:(Const name) ~on_close:ignore
+      ~children:
+        [
+          Const
+            (Canvas.make ~width:(Const 4.)
+               ~height:(Const (fun _ -> 2.))
+               ~draw:(Const (fun _ -> []))
+               ~on_pointer:(fun what _ ->
+                 match what with
+                 | Released -> say name " let go"
+                 | Dragged -> say name " dragged"
+                 | _ -> ())
+               ~carries:
+                 (Derived
+                    (fun () ->
+                      if String.equal name "left" then R.get carries else None))
+               ~on_put_down:(fun { x; y } -> say name " put down at %g,%g" x y)
+               ~on_carried:(function
+                 | Over { x; y } -> say name " under %g,%g" x y
+                 | Away -> say name " left"
+                 | Taken { x; y } -> say name " takes at %g,%g" x y)
+               ());
+        ]
+      ()
+  in
+  let heard title expected =
+    Alcotest.(check (list string)) title expected (List.rev !said);
+    said := []
+  in
+  let ask t =
+    R.set carry (Some { Drawing.left = 0.; top = 0.; right = 9.; bottom = 9. });
+    Headless.settle t;
+    R.set carry None;
+    Headless.settle t
+  in
+  let lift t =
+    Headless.use t "left";
+    Headless.point_at t Pressed ~x:3. ~y:4.;
+    ask t
+  in
+  let carries_nothing t =
+    Alcotest.(check bool)
+      "nothing is carried" true
+      (match Headless.put_down t ~x:0. ~y:0. with
+      | () -> false
+      | exception Invalid_argument _ -> true)
+  in
+  headless
+    (fun () ->
+      side "left";
+      side "right")
+    (fun t ->
+      Alcotest.(check bool)
+        "it opens there" true
+        (List.mem {|window "left" [at 40, 30]|}
+           (String.split_on_char '\n' (Headless.screen t)));
+      Alcotest.(check bool)
+        "nothing is carried" true
+        (match Headless.carry t Away with
+        | () -> false
+        | exception Invalid_argument _ -> true);
+      ask t;
+      carries_nothing t;
+      heard "what is not pressed is not carried" [];
+      lift t;
+      Headless.point_at t Dragged ~x:5. ~y:6.;
+      Headless.point_at t Released ~x:5. ~y:6.;
+      carries_nothing t;
+      heard "carried, then let go" [ "left let go" ];
+      lift t;
+      Headless.use t "right";
+      Headless.carry t (Over { x = 1.; y = 2. });
+      Headless.carry t Away;
+      Headless.carry t (Taken { x = 5.; y = 6. });
+      heard "to the other"
+        [ "right under 1,2"; "right left"; "left let go"; "right takes at 5,6" ];
+      lift t;
+      Headless.put_down t ~x:70. ~y:80.;
+      heard "to none" [ "left put down at 70,80"; "left let go" ])
     ()
 
 let a_backdrop_that_hears_no_pointer_passes_it_on () =
@@ -765,6 +866,7 @@ let a_program_sets_sizes_and_colours () =
       under=field
       outline=link_outline
       outline_width=2.
+      background=Drawing.Document
       shown=true
       on_dismiss=ignore>
       <Label>"Haiku"</Label>
@@ -784,7 +886,7 @@ let a_program_sets_sizes_and_colours () =
           "[thumb #123456]";
           "button \"Stop\" [lit #abcdef]";
           "query \"\" [link on panel, hint panel text]";
-          "dropdown [radius 0, outline link, 2]";
+          "dropdown [radius 0 on document, outline link, 2]";
         ])
     ()
 
@@ -1627,6 +1729,165 @@ let an_open_window_comes_to_the_front () =
         (Headless.screen t);
       Headless.close t "Settings";
       check "gone" main (Headless.screen t))
+    ()
+
+let an_opener_opens_or_fronts () =
+  let app () =
+    let open_settings =
+      Window.opener (fun ~close ->
+          <Window title="Settings" on_close=close>
+            <Button on_click=close>"Done"</Button>
+          </Window>)
+    in
+    <Window title="Main" on_close=(fun () -> ())>
+      <Button on_click=open_settings>"Settings…"</Button>
+    </Window>
+  in
+  let main = "window \"Main\"\n  button \"Settings…\"" in
+  let settings front =
+    main ^ "\nwindow \"Settings\"" ^ front ^ "\n  button \"Done\""
+  in
+  headless app
+    (fun t ->
+      check "not before it is asked for" main (Headless.screen t);
+      Headless.press t "Settings…";
+      check "opened" (settings "") (Headless.screen t);
+      Headless.press t "Settings…";
+      check "one, in front" (settings " in front") (Headless.screen t);
+      Headless.press t "Done";
+      check "closed" main (Headless.screen t);
+      Headless.press t "Settings…";
+      check "opened again" (settings "") (Headless.screen t))
+    ()
+
+let every_window_with_menus_shows_them () =
+  let app () =
+    let edit =
+      <Menu title="Edit">
+        <Menu.Item on_click=(fun () -> ())>"Do"</Menu.Item>
+      </Menu>
+    in
+    <Window title="First" on_close=(fun () -> ())><Glue /></Window>;
+    <Window title="Second" menus=[ edit ] on_close=(fun () -> ())>
+      <Glue />
+    </Window>;
+    <Window title="Third" on_settings=(fun () -> ()) on_close=(fun () -> ())>
+      <Glue />
+    </Window>
+  in
+  headless app
+    (fun t ->
+      check "each its own"
+        "window \"First\"\n\
+        \  glue\n\
+         window \"Second\"\n\
+        \  glue\n\
+        \  menu \"Edit\"\n\
+        \    item \"Do\"\n\
+         window \"Third\"\n\
+        \  glue\n\
+        \  item \"Settings…\""
+        (Headless.screen t))
+    ()
+
+let a_window_in_use_is_heard () =
+  let app () =
+    let used, use = R.create_signal "" in
+    let window title =
+      <Window
+        title
+        program_menu=[]
+        shortcuts=[
+                    (Key.Command (Char 's'), fun () -> R.set use (title ^ "!"));
+                  ]
+        on_active=(fun () -> R.set use title)
+        on_close=(fun () -> ())>
+        <Label>"Here"</Label>
+      </Window>
+    in
+    window "First";
+    window "Second";
+    <Window title="Used" on_close=(fun () -> ())>
+      <Label>(R.get used)</Label>
+    </Window>
+  in
+  let is what used t =
+    check what
+      (Printf.sprintf
+         "window \"First\"\n\
+         \  label \"Here\"\n\
+          window \"Second\"\n\
+         \  label \"Here\"\n\
+          window \"Used\"\n\
+         \  label \"%s\""
+         used)
+      (Headless.screen t)
+  in
+  headless app
+    (fun t ->
+      is "the last to open" "Second" t;
+      Headless.use t "First";
+      is "the one turned to" "First" t;
+      Headless.shortcut t "Alt+S";
+      is "its keys are heard" "First!" t)
+    ()
+
+let a_window_that_opens_is_in_use () =
+  let said = ref [] in
+  let app () =
+    let window title =
+      Window.make ~title:(Const title)
+        ~shortcuts:
+          (Const [ (Key.Command (Char 's'), fun () -> said := title :: !said) ])
+        ~on_close:ignore
+    in
+    let open_settings =
+      Window.opener (fun ~close:_ ->
+          window "Settings" ~children:[ Const (Glue.make ()) ] ())
+    in
+    window "Main"
+      ~children:[ Const <Button on_click=open_settings>"Settings…"</Button> ]
+      ()
+  in
+  headless app
+    (fun t ->
+      Headless.use t "Main";
+      Headless.press t "Settings…";
+      Headless.shortcut t "Alt+S";
+      Headless.use t "Main";
+      Headless.shortcut t "Alt+S";
+      Headless.press t "Settings…";
+      Headless.shortcut t "Alt+S";
+      Alcotest.(check (list string))
+        "opened, turned from, brought to the front"
+        [ "Settings"; "Main"; "Settings" ]
+        (List.rev !said))
+    ()
+
+let a_question_is_asked_in_its_window () =
+  let app () =
+    let page = <Label>"Here"</Label> in
+    <Window title="Behind" on_close=(fun () -> ())>page</Window>;
+    <Window title="Used" on_close=(fun () -> ())>
+      <Button
+        on_click=(fun () ->
+                     View.asking page (fun () ->
+                         App.fork (fun () -> Dialog.tell "Leave?")))>
+        "Ask"
+      </Button>
+    </Window>
+  in
+  headless app
+    (fun t ->
+      Headless.press t "Ask";
+      check "of the page's window"
+        "window \"Behind\"\n\
+        \  label \"Here\"\n\
+         window \"Used\"\n\
+        \  button \"Ask\"\n\
+         alert \"Leave?\" of \"Behind\"\n\
+        \  - OK"
+        (Headless.screen t))
     ()
 
 let a_run_fronts_its_own_windows () =
@@ -3569,6 +3830,8 @@ let () =
             a_window_is_no_wider_than_asked;
           Alcotest.test_case "a frame sizes a computed view" `Quick
             a_frame_sizes_a_computed_view;
+          Alcotest.test_case "a tinted part holds its children" `Quick
+            a_tinted_part_holds_its_children;
           Alcotest.test_case "a backdrop is behind its children" `Quick
             a_backdrop_is_behind_its_children;
           Alcotest.test_case "tools are as large as asked" `Quick
@@ -3585,6 +3848,16 @@ let () =
             a_grid_has_its_most_columns;
           Alcotest.test_case "an open window comes to the front" `Quick
             an_open_window_comes_to_the_front;
+          Alcotest.test_case "an opener opens a window or fronts it" `Quick
+            an_opener_opens_or_fronts;
+          Alcotest.test_case "every window with menus shows them" `Quick
+            every_window_with_menus_shows_them;
+          Alcotest.test_case "a window in use is heard" `Quick
+            a_window_in_use_is_heard;
+          Alcotest.test_case "a window that opens is in use" `Quick
+            a_window_that_opens_is_in_use;
+          Alcotest.test_case "a question is asked in its window" `Quick
+            a_question_is_asked_in_its_window;
           Alcotest.test_case "a run fronts its own windows" `Quick
             a_run_fronts_its_own_windows;
           Alcotest.test_case "a run that fails disposes" `Quick
@@ -3626,6 +3899,8 @@ let () =
             a_backdrop_is_pointed_at;
           Alcotest.test_case "a backdrop that hears no pointer passes it on"
             `Quick a_backdrop_that_hears_no_pointer_passes_it_on;
+          Alcotest.test_case "a part of a canvas is carried to another" `Quick
+            a_part_of_a_canvas_is_carried_to_another;
           Alcotest.test_case "a program sets sizes and colours" `Quick
             a_program_sets_sizes_and_colours;
           Alcotest.test_case "a search is chosen from" `Quick

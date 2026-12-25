@@ -16,6 +16,7 @@ module View = struct
 
   let of_id id = { id; focused = id; frame = unframed }
   let focus (view : t) = Ui.push (Ui.current ()) (Focus view.focused)
+  let asking (view : t) f = Eio.Fiber.with_binding Ui.asking view.id f
 end
 
 type text = string R.accessor list
@@ -217,18 +218,34 @@ module Window = struct
     Ui.push ui (Insert (id, 0, content.id));
     R.create_effect (fun () -> Ui.push ui (Window_set_title (id, R.get title)))
 
-  let make ?(size = fixed (0., 0.)) ?(margin = fixed Window_spacing) ?toolbar
-      ?(shortcuts = fixed []) ?(menus = fixed []) ?(program_menu = fixed [])
+  let make ?(size = fixed (0., 0.)) ?at ?(margin = fixed Window_spacing)
+      ?toolbar ?(shortcuts = fixed []) ?menus ?program_menu
       ?(resizable = fixed true) ?(document = fixed false) ?max_width ?max_height
-      ?full_screen ?on_settings ?on_drop ~title ~on_close ~children () =
+      ?full_screen ?on_settings ?on_drop ?on_active ~title ~on_close ~children
+      () =
     component @@ fun () ->
     let ui = Ui.current () in
     let id = Ui.fresh ui in
     Option.iter (fun made -> made := id :: !made) ui.making;
+    let is_main =
+      Option.is_some program_menu
+      || Option.is_some menus || Option.is_some on_settings
+    in
+    let menus = Option.value menus ~default:(fixed []) in
     Ui.push ui
       (Window_create
-         (id, native_spacing (once margin), once resizable, once document));
+         ( id,
+           native_spacing (once margin),
+           once resizable,
+           once document,
+           is_main ));
     Ui.handle ui id (On_close on_close);
+    Option.iter
+      (fun on_active ->
+        let active = Ui.fresh ui in
+        Ui.handle ui active (On_click on_active);
+        Ui.push ui (Tell_active (id, active)))
+      on_active;
     furnish ui id ~menus ~shortcuts ?on_drop
       ?max_width:(Option.map once max_width)
       ?max_height:(Option.map once max_height)
@@ -242,13 +259,18 @@ module Window = struct
     List.iter
       (fun (item : Menu.entry) ->
         Ui.push ui (Add_program_item (id, item.entry)))
-      (once program_menu);
+      (Option.fold ~none:[] ~some:once program_menu);
     Option.iter
       (fun bar ->
         let (bar : View.t) = once bar in
         Ui.push ui (Set_toolbar (id, bar.id)))
       toolbar;
     let width, height = once size in
+    Option.iter
+      (fun at ->
+        let ({ x; y } : Drawing.point) = once at in
+        Ui.push ui (Window_at (id, x, y)))
+      at;
     Ui.push ui (Window_show (id, width, height));
     Option.iter
       (fun full ->
@@ -281,6 +303,13 @@ module Window = struct
         if other == shown then
           List.iter (fun id -> Ui.push ui (Window_front id)) (List.rev !made))
       ui.shown_windows
+
+  let opener make =
+    let shown, show = R.create_signal ~equals:Bool.equal false in
+    while_ shown (fun () -> make ~close:(fun () -> R.set show false));
+    fun () ->
+      if R.untrack (fun () -> R.get shown) then to_front shown
+      else R.set show true
 end
 
 let aligned : Drawing.align option -> Native.alignment = function
@@ -542,7 +571,8 @@ module Skin_window = struct
              (function
              | Key key -> on_key key
              | Sized _ | Pressed _ | Moved _ | Focused _ | Scrolled _ | Read _
-             | Seen _ | Pressed_secondary _ | Left_it | Let_go ->
+             | Seen _ | Pressed_secondary _ | Left_it | Let_go | Carried _
+             | Taken _ | Put_down _ | Carried_off ->
                  ())))
       on_key;
     Window.furnish ui id ~menus ~shortcuts ?on_drop ~title children;
@@ -667,7 +697,8 @@ module Text_field = struct
            function
            | Key key -> Option.iter (fun f -> f key) on_key
            | Sized _ | Pressed _ | Pressed_secondary _ | Moved _ | Focused _
-           | Scrolled _ | Read _ | Seen _ | Left_it | Let_go ->
+           | Scrolled _ | Read _ | Seen _ | Left_it | Let_go | Carried _
+           | Taken _ | Put_down _ | Carried_off ->
                () ));
     bind_text ui view [ text ];
     bind_enabled ui view enabled;
@@ -895,8 +926,8 @@ end
 module Dropdown = struct
   let make ~under ?(radius = fixed 0.)
       ?(outline = fixed (Some (Drawing.Mixed (Panel, Panel_text, 0.38))))
-      ?(outline_width = fixed 1.) ?(keyboard = fixed false) ~shown ~on_dismiss
-      ~children () =
+      ?(outline_width = fixed 1.) ?(background = fixed Drawing.Panel)
+      ?(keyboard = fixed false) ~shown ~on_dismiss ~children () =
     component @@ fun () ->
     let ui = Ui.current () in
     let id = Ui.fresh ui in
@@ -907,7 +938,8 @@ module Dropdown = struct
            once radius,
            once outline,
            once outline_width,
-           once keyboard ));
+           once keyboard,
+           once background ));
     Ui.handle ui id (On_close on_dismiss);
     Ui.push ui (Insert (id, 0, (one ui children : View.t).id));
     R.create_effect (fun () -> Ui.push ui (Dropdown_show (id, R.get shown)));
@@ -924,6 +956,8 @@ module Canvas = struct
     | Dragged
     | Released
     | Scrolled of float
+
+  type carried = Over of Drawing.point | Away | Taken of Drawing.point
 
   let same_size (a : Drawing.size) (b : Drawing.size) =
     Float.equal a.width b.width
@@ -955,7 +989,7 @@ module Canvas = struct
 
   let paint ui (view : View.t) ?fit ~draw ?visible ?(on_press = fun _ -> ())
       ?on_release ?on_double_press ?on_hover ?on_pointer ?on_key ?on_focus
-      ?on_scroll ?on_size ?tip () =
+      ?on_scroll ?on_size ?tip ?on_put_down ?(on_carried = fun _ -> ()) () =
     let size, set_size =
       R.create_signal ~equals:(Option.equal same_size) None
     in
@@ -1139,6 +1173,11 @@ module Canvas = struct
              held := None;
              Option.iter (fun f -> f ()) on_release
          | Left_it -> Option.iter (fun f -> f None) on_hover
+         | Put_down (x, y) ->
+             Option.iter (fun f -> f ({ x; y } : Drawing.point)) on_put_down
+         | Carried (x, y) -> on_carried (Over { x; y })
+         | Taken (x, y) -> on_carried (Taken { x; y })
+         | Carried_off -> on_carried Away
          | Key k -> Option.iter (fun f -> f k) on_key
          | Focused focused -> Option.iter (fun f -> f focused) on_focus
          | Scrolled (x, y, by) ->
@@ -1213,7 +1252,7 @@ module Canvas = struct
 
   let make ~width ~height ?(grows = fixed Wide) ~draw ?enabled ?visible
       ?on_press ?on_release ?on_double_press ?on_hover ?on_pointer ?on_key
-      ?on_focus ?on_scroll ?on_size ?tip () =
+      ?on_focus ?on_scroll ?on_size ?tip ?carries ?on_put_down ?on_carried () =
     component @@ fun () ->
     let ui = Ui.current () in
     let view =
@@ -1229,12 +1268,25 @@ module Canvas = struct
                 taller =
                   (match once grows with Fixed | Wide -> false | Both -> true);
                 points = Option.is_some on_pointer;
+                takes = Option.is_some on_carried;
               } ))
     in
     bind_enabled ui view enabled;
     paint ui view ~fit:(width, height) ~draw ?visible ?on_press ?on_release
       ?on_double_press ?on_hover ?on_pointer ?on_key ?on_focus ?on_scroll
-      ?on_size ?tip ();
+      ?on_size ?tip ?on_put_down ?on_carried ();
+    Option.iter
+      (fun carries ->
+        let carried =
+          R.create_memo ~equals:(Option.equal Drawing.same_rect) (fun () ->
+              R.get carries)
+        in
+        R.create_effect (fun () ->
+            Option.iter
+              (fun ({ left; top; right; bottom } : Drawing.rect) ->
+                Ui.push ui (Carry (view.id, left, top, right, bottom)))
+              (R.get carried)))
+      carries;
     view
 
   let picture ~width ~height drawing =
@@ -1360,7 +1412,8 @@ module Search_field = struct
            | Key key -> Option.iter (fun f -> f key) on_key
            | Pressed _ -> on_press ()
            | Sized _ | Pressed_secondary _ | Moved _ | Focused _ | Scrolled _
-           | Read _ | Seen _ | Left_it | Let_go ->
+           | Read _ | Seen _ | Left_it | Let_go | Carried _ | Taken _
+           | Put_down _ | Carried_off ->
                () ));
     R.create_effect (fun () -> Ui.push ui (Set_text (view.id, R.get text)));
     view
@@ -1959,10 +2012,24 @@ module Backdrop = struct
                 wider = true;
                 taller = true;
                 points;
+                takes = false;
               } ))
     in
     Canvas.paint ui view ~draw ?on_press ?on_pointer ?on_key ?on_size ();
     Ui.push ui (Insert (view.id, 0, (one ui children : View.t).id));
+    view
+end
+
+module Tinted = struct
+  let make ~panel ~panel_text ~document ~document_text ~children () =
+    component @@ fun () ->
+    let ui = Ui.current () in
+    let view =
+      control ui (fun id ->
+          Tinted_create
+            (id, once panel, once panel_text, once document, once document_text))
+    in
+    insert_all ui view children;
     view
 end
 
@@ -2619,8 +2686,15 @@ module Search_panel = struct
       ~draw:
         (Derived
            (fun () ->
-             draw_rows ~layout ~rows:(R.get rows) ~selected:(R.get selected)
-               ~numbered ~selected_end ~cut))
+             let draw =
+               draw_rows ~layout ~rows:(R.get rows) ~selected:(R.get selected)
+                 ~numbered ~selected_end ~cut
+             in
+             fun ({ width; height; em; _ } as size : Drawing.size) ->
+               Drawing.fill (layout em).style.sheet
+                 (Drawing.rounded
+                    { left = 0.; top = 0.; right = width; bottom = height })
+               :: draw size))
       ~visible:
         (Derived
            (fun () ->
@@ -3012,8 +3086,8 @@ module Search_bar = struct
     Dropdown.make ~under:(Const bar)
       ~radius:(Const (Panel.outer_corner sizes))
       ~outline:(Const style.panel_outline)
-      ~outline_width:(Const sizes.panel_outline) ~shown:(Derived is_open)
-      ~on_dismiss
+      ~outline_width:(Const sizes.panel_outline)
+      ~background:(Const style.around) ~shown:(Derived is_open) ~on_dismiss
       ~children:
         [
           Const

@@ -1,5 +1,39 @@
 # Changes
 
+## 0.10.0 (2026-12-26)
+
+- A program may have several main windows, as a browser has: each `Window` given
+  `program_menu`, `menus` or `on_settings` has the menu bar, not the first alone.
+  They share one kept place and size, each opens a step from the one last used,
+  or at the screen's edge again if there is no room for one, and what the
+  program is given to open brings that one to the front.
+- `Window.opener` opens a window from a menu item or a button, and brings it to
+  the front if it is open already. With `Window.while_` each program had to
+  remember to, and some did not.
+- `Tinted` has a part of a window in colours of the program's own: what is drawn
+  in it, and `Navigator`'s buttons. The system still draws it, and shades it for
+  a light `panel`.
+- `Window.make ~on_active` is called whenever the window becomes the one in use.
+- `View.asking` has a question asked by the window a view is in, though another
+  was used last.
+- `Canvas.make ~carries` has the pointer carry a part of a canvas away, a picture
+  of it over every window, to any canvas of the program given `on_carried`, or to
+  `on_put_down` where there is none, as a browser's tab. `Headless.carry` and
+  `Headless.put_down` are a test's.
+- `Window.make ~at` opens a window at a place on the screen.
+- `Headless.use` makes a window the one in use.
+- ppx_guitype: a tag passes on an optional argument that is fixed, as `?at`. It
+  was refused as an accessor.
+- `Dropdown.make ~background` is the colour its corners are filled with.
+- `Search_bar` and `Search_panel` draw what they list on their style's `sheet`,
+  corners included. It was on the system's document colour.
+- Breaking: a second window given `program_menu`, `menus` or `on_settings` has a
+  menu bar, or its menu in `Navigator.Menu`. It had none, and the items were
+  lost, though `Headless` showed them.
+- Breaking, for tests: `Headless` looks for what is pressed or typed in the
+  window in use first, the last opened or brought to the front. It looked in the
+  order they were made.
+
 ## 0.9.1 (2026-12-24)
 
 - `For.make ~as_seen`: a grid in a `Scroll` has views for the items in view, and
