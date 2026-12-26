@@ -13,6 +13,9 @@
 - `Search_panel`'s cross and arrow, and the arrows of `Picture_viewer`, are these
   signs too. Breaking: a style's `cross_size` is the side of the sign's square,
   and it has no `cross_width` any more.
+- A row of tabs, or a text field, drawn on a `Canvas` is whole again when a
+  window or a notification that covered a part of it goes. At a display scale
+  of 100%, that part stayed empty.
 
 ## 0.10.0 (2026-12-26)
 
