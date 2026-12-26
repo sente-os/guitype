@@ -12,7 +12,12 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BWindow`, under a Deskbar item | `Popover`, `App.on_tray` | done |
 | `BWindow`, as auto-completion's list, or with the keyboard | `Dropdown` | done |
 | `BView::MakeFocus` | `View.focus` | done |
+| `BView::SetViewColor`, for a part of a window | `Tinted` | partial |
+| `BWindow::WindowActivated` | `Window` (`on_active`) | done |
+| `BAlert`, `BFilePanel`, as a window's own | `Dialog.alert`, `View.asking` | done |
 | `BView`, custom drawing | `Canvas`, `Backdrop`, `Empty` | done |
+| `BView::DragMessage`, within a program | `Canvas` (`carries`, `on_carried`) | partial |
+| `BWindow::MoveTo`, as it opens | `Window` (`at`) | done |
 | `BShape`, `BPicture`, `BGradient`, `BPolygon` | `Canvas` | partial |
 | `BView`, pixel drawing | `Pixel_canvas` | partial |
 | `BView`, showing another program's drawing | `Live_view` | partial |

@@ -192,6 +192,7 @@ let reader = function
   | "spacing" -> Some "spacing_of"
   | "Key.shortcut" -> Some "shortcut_of"
   | "Drawing.color" -> Some "color_of"
+  | "Color.t" -> Some "rgb_of"
   | "canvas" -> Some ""
   | type_ when String.ends_with ~suffix:" list" type_ -> Some ""
   | type_ when String.ends_with ~suffix:" option" type_ -> Some "Is_block"

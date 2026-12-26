@@ -101,14 +101,23 @@ let rewrite =
             | Optional _ ->
                 [
                   ( label,
-                    B.eapply ~loc
-                      (B.evar ~loc "Stdlib.Option.map")
+                    let v = B.evar ~loc "v" in
+                    let name text = Ppxlib.{ txt = Lident text; loc } in
+                    let none = name "None" and some = name "Some" in
+                    B.pexp_match ~loc (self#expression value)
                       [
-                        (let v = B.evar ~loc "v" in
-                         B.eabstract ~loc
-                           [ B.pvar ~loc "v" ]
-                           (accessor ~original:v v));
-                        self#expression value;
+                        B.case
+                          ~lhs:(B.ppat_construct ~loc none None)
+                          ~guard:None
+                          ~rhs:(B.pexp_construct ~loc none None);
+                        B.case
+                          ~lhs:
+                            (B.ppat_construct ~loc some
+                               (Some (B.pvar ~loc "v")))
+                          ~guard:None
+                          ~rhs:
+                            (B.pexp_construct ~loc some
+                               (Some (accessor ~original:v v)));
                       ] );
                 ]
           in

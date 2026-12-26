@@ -42,8 +42,9 @@ val on_open : (string list -> unit) -> unit
 (** Calls [f] with what the program is given to open, on its command line, from
     the file manager, dropped on its icon or by another program: files, by their
     paths, and addresses, as [https://example.org/], as they are. The main
-    window comes to the front, and back if it was hidden. One handler is heard,
-    the latest, until its owner is disposed.
+    window, the one last used if there are several, comes to the front, and back
+    if it was hidden. One handler is heard, the latest, until its owner is
+    disposed.
 
     @raise Invalid_argument outside {!run}. *)
 

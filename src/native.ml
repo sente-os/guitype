@@ -27,6 +27,7 @@ type canvas = {
   wider : bool;
   taller : bool;
   points : bool;
+  takes : bool;
 }
 
 type text_size = Body_size | Heading_size | Title_size
@@ -57,8 +58,12 @@ type canvas_event =
   | Read of string * float * float * float
   | Seen of float * float
   | Pressed_secondary of float * float
+  | Carried of float * float
+  | Taken of float * float
+  | Put_down of float * float
   | Left_it
   | Let_go
+  | Carried_off
 
 type mark =
   | Piece of int * int * int * int * int * int * int
@@ -66,7 +71,7 @@ type mark =
   | Write of int * int * int * int * bool * string
 
 type op =
-  | Window_create of id * spacing * bool * bool
+  | Window_create of id * spacing * bool * bool * bool
   | Window_set_title of id * string
   | Window_show of id * float * float
   | Window_destroy of id
@@ -168,10 +173,15 @@ type op =
   | Set_live of id * int * int * int * int
   | Clear_live of id
   | Set_cursor of id * Live.cursor
-  | Dropdown_create of id * id * float * Drawing.color option * float * bool
+  | Dropdown_create of
+      id * id * float * Drawing.color option * float * bool * Drawing.color
   | Dropdown_show of id * bool
   | Set_field_colors of id * Drawing.color * Drawing.color * Drawing.color
   | Grid_part of id * int * int option list * bool
+  | Tell_active of id * id
+  | Tinted_create of id * Color.t * Color.t * Color.t * Color.t
+  | Carry of id * float * float * float * float
+  | Window_at of id * float * float
 
 let shortcut_name : Key.shortcut -> string = function
   | Escape -> Key.name Escape
@@ -181,13 +191,16 @@ let shortcut_name : Key.shortcut -> string = function
 let arrow_name = function Back -> "Back" | Forward -> "Forward" | Up -> "Up"
 
 let describe = function
-  | Window_create (id, _, _, _) -> Some (Printf.sprintf "%d window" id)
+  | Window_create (id, _, _, _, _) -> Some (Printf.sprintf "%d window" id)
   | Window_set_title (id, title) -> Some (Printf.sprintf "%d title %S" id title)
   | Label_create (id, _, _, _, _, _) -> Some (Printf.sprintf "%d label" id)
   | Button_create (id, _) -> Some (Printf.sprintf "%d button" id)
   | Text_field_create (id, label, _, _, _) ->
       Some (Printf.sprintf "%d text field %S" id label)
   | Group_create (id, _, _) -> Some (Printf.sprintf "%d group" id)
+  | Tinted_create (id, _, _, _, _) -> Some (Printf.sprintf "%d tinted" id)
+  | Carry (id, _, _, _, _) -> Some (Printf.sprintf "%d carried" id)
+  | Window_at (id, x, y) -> Some (Printf.sprintf "%d at %g, %g" id x y)
   | Checkbox_create (id, label) ->
       Some (Printf.sprintf "%d checkbox %S" id label)
   | Scroll_create (id, _, _, _, _, _) -> Some (Printf.sprintf "%d scroll" id)
@@ -267,7 +280,7 @@ let describe = function
   | Popover_show (id, left, top, _, _) ->
       Some (Printf.sprintf "%d popover shown at %g, %g" id left top)
   | Popover_dismiss id -> Some (Printf.sprintf "%d popover dismissed" id)
-  | Dropdown_create (id, under, _, _, _, _) ->
+  | Dropdown_create (id, under, _, _, _, _, _) ->
       Some (Printf.sprintf "%d dropdown under %d" id under)
   | Dropdown_show (id, shown) ->
       Some
@@ -326,8 +339,8 @@ let describe = function
   | Wrap_create (id, _) -> Some (Printf.sprintf "%d wrap" id)
   | Live_create id -> Some (Printf.sprintf "%d live view" id)
   | Set_live _ | Clear_live _ | Set_cursor _ -> None
-  | Window_full_screen _ | Window_front _ | Set_toolbar _ | Focus _
-  | Make_default _ | Set_selected _ | Set_margin _ | Set_frame _ ->
+  | Window_full_screen _ | Window_front _ | Tell_active _ | Set_toolbar _
+  | Focus _ | Make_default _ | Set_selected _ | Set_margin _ | Set_frame _ ->
       None
   | Set_text (id, text) -> Some (Printf.sprintf "%d text %S" id text)
   | Set_page (id, page) -> Some (Printf.sprintf "%d page %d" id page)

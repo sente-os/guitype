@@ -12,6 +12,12 @@ module View : sig
   (** Gives the view the keyboard, or the field of one made around a field.
 
       @raise Invalid_argument outside {!App.run}. *)
+
+  val asking : t -> (unit -> 'a) -> 'a
+  (** Runs [f], and what it asks by {!Dialog}, in it or in the fibers it forks,
+      is asked by the window the view is in. A question no window's button, menu
+      or key led to is otherwise asked by the window last used, though it is of
+      another. *)
 end
 
 type text = string Reactive.accessor list
@@ -121,6 +127,7 @@ end
 module Window : sig
   val make :
     ?size:(float * float) Reactive.fixed ->
+    ?at:Drawing.point Reactive.fixed ->
     ?margin:spacing Reactive.fixed ->
     ?toolbar:View.t Reactive.fixed ->
     ?shortcuts:(Key.shortcut * (unit -> unit)) list Reactive.fixed ->
@@ -133,6 +140,7 @@ module Window : sig
     ?full_screen:bool Reactive.accessor ->
     ?on_settings:(unit -> unit) ->
     ?on_drop:(string list -> unit) ->
+    ?on_active:(unit -> unit) ->
     title:string Reactive.accessor ->
     on_close:(unit -> unit) ->
     children:children ->
@@ -143,34 +151,50 @@ module Window : sig
       ems, its margin aside: the window grows no further. One the person cannot
       resize is as large as its content, and follows it as it changes.
 
-      The first window of a run is the main one: it has the menu bar, with the
-      program menu (About, Quit) and [menus]. Every window's place, and its size
-      if the person can change it, is kept between runs: another's than the main
-      one's under the title it first shows with. [program_menu]'s items go in
-      the program menu, which {!Navigator.Menu} moves into a button, and
-      [on_settings] adds its Settings… item, Command+comma. A [shortcuts] key
-      calls its function. [toolbar] sits under the menu bar, and [on_drop] is
-      given the files dropped on the window. It has a window's margin, is
-      resizable, and fills the screen while [full_screen], unless told
-      otherwise. A [document] window, for what is browsed or edited in it, has a
-      resize knob at its bottom right corner, and a scroll bar that reaches the
-      corner stops short of it. Only it and the main one have a zoom button.
-      [on_close] is called when the person closes it, or the program is asked to
-      quit; the window stays until it is disposed.
+      The first window of a run is a main one, and so is each given
+      [program_menu], [menus] or [on_settings], as a browser's windows are: it
+      has the menu bar, with the program menu (About, Quit) and [menus]. Every
+      window's place, and its size if the person can change it, is kept between
+      runs: the main ones' as one, each opened a step from the one last used,
+      and another's under the title it first shows with. Given [at], a place on
+      the screen, its content's top left corner is there instead, or as near as
+      it is wholly on the screen. [program_menu]'s items go in the program menu,
+      which {!Navigator.Menu} moves into a button, and [on_settings] adds its
+      Settings… item, Command+comma. [on_active] is called whenever the window
+      becomes the one in use, as it does when it opens. A [shortcuts] key calls
+      its function. [toolbar] sits under the menu bar, and [on_drop] is given
+      the files dropped on the window. It has a window's margin, is resizable,
+      and fills the screen while [full_screen], unless told otherwise. A
+      [document] window, for what is browsed or edited in it, has a resize knob
+      at its bottom right corner, and a scroll bar that reaches the corner stops
+      short of it. Only it and a main one have a zoom button. [on_close] is
+      called when the person closes it, or the program is asked to quit; the
+      window stays until it is disposed.
+
+      @raise Invalid_argument outside {!App.run}. *)
+
+  val opener : (close:(unit -> unit) -> unit) -> unit -> unit
+  (** [opener make] is what opens a window from a menu item or a button, as a
+      program's settings: call it once, where the program's windows are made,
+      and what it gives whenever the window is asked for. It calls [make] to
+      make the window, which [close] disposes of, or, while it is open, brings
+      it to the front and makes it active, from behind others or minimised.
 
       @raise Invalid_argument outside {!App.run}. *)
 
   val while_ : bool Reactive.accessor -> (unit -> unit) -> unit
-  (** Calls [make] whenever [shown] turns true, to make windows, and disposes
-      them when it turns false.
+  (** For a window that is open because of what the program is doing, as one
+      that fills the screen; one the person asks for is {!opener}'s. Calls
+      [make] whenever [shown] turns true, to make windows, and disposes them
+      when it turns false.
 
       @raise Invalid_argument outside {!App.run}. *)
 
   val to_front : bool Reactive.accessor -> unit
   (** Brings the windows {!while_} made for [shown] to the front and makes them
-      active, as a menu item that opens a window does when it is open already:
-      setting [shown] to true again changes nothing. [shown] is the accessor
-      {!while_} was given, itself: another that answers alike brings none.
+      active, as {!opener} does by itself: setting [shown] to true again changes
+      nothing. [shown] is the accessor {!while_} was given, itself: another that
+      answers alike brings none.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -674,6 +698,7 @@ module Dropdown : sig
     ?radius:float Reactive.fixed ->
     ?outline:Drawing.color option Reactive.fixed ->
     ?outline_width:float Reactive.fixed ->
+    ?background:Drawing.color Reactive.fixed ->
     ?keyboard:bool Reactive.fixed ->
     shown:bool Reactive.accessor ->
     on_dismiss:(unit -> unit) ->
@@ -690,7 +715,8 @@ module Dropdown : sig
       Given a [radius], in points, they go on from the view as one panel: as
       wide as it, right under it whatever the room, their lower corners rounded
       by as much, and round them a line in [outline], of [outline_width] points,
-      the panel's own grey and 1 unless given, or none if it is [None].
+      the panel's own grey and 1 unless given, or none if it is [None]. The
+      corners are filled with [background], the panel's colour unless given.
       [on_dismiss] is then called when the view moves too.
 
       With [keyboard], [false] unless given, it takes the keyboard as it opens,
@@ -717,6 +743,10 @@ module Canvas : sig
     | Released
     | Scrolled of float
 
+  (** What the pointer does with a part it carries: it is over this canvas,
+      leaves it, or lets go of the part on it. *)
+  type carried = Over of Drawing.point | Away | Taken of Drawing.point
+
   val make :
     width:float Reactive.accessor ->
     height:(Drawing.size -> float) Reactive.accessor ->
@@ -734,6 +764,9 @@ module Canvas : sig
     ?on_scroll:(float -> unit) ->
     ?on_size:(Drawing.size -> unit) ->
     ?tip:('a -> string) ->
+    ?carries:Drawing.rect option Reactive.accessor ->
+    ?on_put_down:(Drawing.point -> unit) ->
+    ?on_carried:(carried -> unit) ->
     unit ->
     View.t
   (** A canvas [width] ems wide and [height] of its size ems tall, growing as
@@ -751,6 +784,15 @@ module Canvas : sig
       scroll into view, when what it read changes and not for a new size: a
       canvas that grows or shrinks with its width stays as far down as it was.
       While it is not [enabled], it is not pressed and takes no keys.
+
+      Once [carries] is a part of the canvas while the pointer is pressed, a
+      picture of that part, on a card with round corners, goes with the pointer,
+      over every window, until it lets go, and [on_pointer] hears no more
+      [Dragged]. Each canvas of the program given [on_carried], this one too,
+      hears it while the pointer is over it, whichever canvas it is from. Let go
+      over none of them, [on_put_down] is given the place on the screen of the
+      part's top left corner. [Released] comes before [Taken], and after
+      [on_put_down].
 
       @raise Invalid_argument outside {!App.run}. *)
 
@@ -1066,6 +1108,26 @@ module Backdrop : sig
       [valign]. It hears the pointer, the keyboard and its size as
       {!Canvas.make} says; pressed without [on_press] or [on_pointer], it passes
       the press on.
+
+      @raise Invalid_argument outside {!App.run}. *)
+end
+
+(** A column in colours of the program's own, as a private window's toolbar. *)
+module Tinted : sig
+  val make :
+    panel:Color.t Reactive.fixed ->
+    panel_text:Color.t Reactive.fixed ->
+    document:Color.t Reactive.fixed ->
+    document_text:Color.t Reactive.fixed ->
+    children:children ->
+    unit ->
+    View.t
+  (** The children, one under another with no room between, on [panel]. In them
+      {!Drawing.color}'s [Panel], [Panel_text], [Document] and [Document_text]
+      are these and not the system's, for what is drawn, the tabs and buttons
+      among it, and for {!Navigator}'s buttons. The system shades them for a
+      light [panel]: on a dark one they shine. The system's own controls, and
+      what opens in another window, as a menu does, keep the system's.
 
       @raise Invalid_argument outside {!App.run}. *)
 end
@@ -1467,9 +1529,9 @@ module Navigator : sig
 
   module Menu : sig
     val make : unit -> View.t
-    (** The button that opens the main window's program menu under it. The
-        window has no menu bar then, unless it has [menus]; the menu's shortcuts
-        work as they do in the bar. It is shown as long as its window is.
+    (** The button that opens its window's program menu under it. The window has
+        no menu bar then, unless it has [menus]; the menu's shortcuts work as
+        they do in the bar. It is shown as long as its window is.
 
         @raise Invalid_argument outside {!App.run}. *)
   end

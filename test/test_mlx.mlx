@@ -54,6 +54,20 @@ let an_expression_follows_its_signals () =
   R.set set_count 2;
   Alcotest.check texts "the text follows the count" [ "Clicked 2 times" ] !shown
 
+module Placed = struct
+  let places = ref []
+
+  let make ?(at : int R.fixed option) () =
+    places := Option.map R.fixed at :: !places
+end
+
+let an_optional_property_is_passed_on () =
+  in_root @@ fun _ ->
+  let placed at = <Placed ?at /> in
+  placed None;
+  placed (Some 1);
+  Alcotest.(check (list (option int))) "both" [ Some 1; None ] !Placed.places
+
 let a_property_follows_its_signals () =
   reset ();
   in_root @@ fun _ ->
@@ -99,6 +113,8 @@ let () =
             an_expression_follows_its_signals;
           Alcotest.test_case "a property follows its signals" `Quick
             a_property_follows_its_signals;
+          Alcotest.test_case "an optional property is passed on" `Quick
+            an_optional_property_is_passed_on;
           Alcotest.test_case "a name is read as its value" `Quick
             a_name_is_its_value;
           Alcotest.test_case "a handler is passed as it is" `Quick
