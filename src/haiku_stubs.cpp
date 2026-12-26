@@ -1113,9 +1113,29 @@ void report(BMessage* message) {
   }
 }
 
-class RoundedPanel : public BGroupView {
+template <typename L>
+class Unbound : public L {
  public:
-  explicit RoundedPanel(float radius) : BGroupView(B_VERTICAL, 0), radius_(roundf(radius)) {
+  using L::L;
+
+  BSize BaseMaxSize() override {
+    for (int32 i = 0; i < this->CountItems(); i++)
+      if (this->BLayout::ItemAt(i)->IsVisible()) return L::BaseMaxSize();
+    return BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED);
+  }
+};
+
+class GroupView : public BGroupView {
+ public:
+  explicit GroupView(orientation axis, float spacing = B_USE_DEFAULT_SPACING)
+      : BGroupView(axis, spacing) {
+    SetLayout(new Unbound<BGroupLayout>(axis, spacing));
+  }
+};
+
+class RoundedPanel : public GroupView {
+ public:
+  explicit RoundedPanel(float radius) : GroupView(B_VERTICAL, 0), radius_(roundf(radius)) {
     if (Rounded()) SetFlags(Flags() | B_WILL_DRAW | B_DRAW_ON_CHILDREN | B_FULL_UPDATE_ON_RESIZE);
   }
 
@@ -1625,10 +1645,10 @@ class Window : public BWindow {
     bool keyboard;
   };
 
-  class Body : public BGroupView {
+  class Body : public GroupView {
    public:
     explicit Body(std::function<void()> changed)
-        : BGroupView(B_VERTICAL), changed_(std::move(changed)) {}
+        : GroupView(B_VERTICAL), changed_(std::move(changed)) {}
 
     void LayoutInvalidated(bool descendants) override {
       BGroupView::LayoutInvalidated(descendants);
@@ -3310,7 +3330,7 @@ class Held : public L, public Placed {
 class Group : public BGroupView {
  public:
   Group(orientation axis, float spacing) : BGroupView(axis, spacing) {
-    SetLayout(new Held<BGroupLayout>(axis, spacing));
+    SetLayout(new Held<Unbound<BGroupLayout>>(axis, spacing));
   }
 
   void Fit() {
@@ -3512,7 +3532,7 @@ class WrapLayout : public BGroupLayout {
 class Wrap : public Group {
  public:
   explicit Wrap(float spacing) : Group(B_HORIZONTAL, spacing) {
-    SetLayout(new Held<WrapLayout>(spacing));
+    SetLayout(new Held<Unbound<WrapLayout>>(spacing));
   }
 };
 
@@ -3791,9 +3811,9 @@ bool is_canvas(BView* view);
 bool is_paragraph(BView* view);
 void light_paragraph(BView* view, bool on);
 
-class Item : public BGroupView {
+class Item : public GroupView {
  public:
-  Item(int32 id, bool card) : BGroupView(B_VERTICAL, 0), id_(id), card_(card) {
+  Item(int32 id, bool card) : GroupView(B_VERTICAL, 0), id_(id), card_(card) {
     GroupLayout()->SetInsets(card ? B_USE_ITEM_INSETS : B_USE_HALF_ITEM_INSETS);
     if (card) SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
   }
@@ -4935,7 +4955,7 @@ class Popover : public BWindow {
                                        &Popover::FilterKey));
     BGroupLayout* layout = new BGroupLayout(B_VERTICAL, 0);
     SetLayout(layout);
-    content_ = new BGroupView(B_VERTICAL);
+    content_ = new GroupView(B_VERTICAL);
     content_->GroupLayout()->SetInsets(margin);
     layout->AddView(content_);
     AddShortcut(',', B_COMMAND_KEY, new BMessage(kSettingsMessage));
@@ -6100,7 +6120,7 @@ class BackdropLayout : public BGroupLayout {
 class Backdrop : public Canvas {
  public:
   Backdrop(int32 id, const bool (&traits)[7]) : Canvas(id, traits), points_(traits[5]) {
-    SetLayout(layout_ = new Held<BackdropLayout>());
+    SetLayout(layout_ = new Held<Unbound<BackdropLayout>>());
   }
 
   BGroupLayout* Content() const { return layout_; }
@@ -6436,9 +6456,9 @@ const uint8 kArrowUp[] = {
     0x00, 0x00, 0x40, 0xa3, 0x2d, 0x42, 0xfd, 0x72, 0x42, 0xfa, 0x12,
 };
 
-class Toolbar : public BGroupView {
+class Toolbar : public GroupView {
  public:
-  Toolbar() : BGroupView(B_HORIZONTAL, roundf(be_plain_font->Size() * 0.5f)) {
+  Toolbar() : GroupView(B_HORIZONTAL, roundf(be_plain_font->Size() * 0.5f)) {
     GroupLayout()->SetInsets(0, 0, B_USE_HALF_ITEM_INSETS, 1);
     SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
   }
@@ -6487,7 +6507,7 @@ class FittedChoice : public BMenuField {
 class Form : public BGridView {
  public:
   Form() {
-    SetLayout(new Held<BGridLayout>(be_control_look->DefaultLabelSpacing(),
+    SetLayout(new Held<Unbound<BGridLayout>>(be_control_look->DefaultLabelSpacing(),
                                     be_control_look->DefaultItemSpacing() / 2));
   }
 
@@ -6641,7 +6661,7 @@ class Details : public BGridView {
  public:
   Details(float width, float least_names) : least_names_(least_names) {
     float em = be_plain_font->Size();
-    SetLayout(new Held<BGridLayout>(em, roundf(em * 0.5f)));
+    SetLayout(new Held<Unbound<BGridLayout>>(em, roundf(em * 0.5f)));
     BSize size(width * em, B_SIZE_UNSET);
     own_size(this, size, kUnset, size);
     own_align(this, B_ALIGN_RIGHT, B_ALIGN_TOP);
@@ -8055,7 +8075,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       BView* child = view_of(op.child);
       if (tabs == nullptr || child == nullptr) break;
       if (child->Parent() != nullptr) child->RemoveSelf();
-      BGroupView* page = new BGroupView(B_VERTICAL, 0);
+      BGroupView* page = new GroupView(B_VERTICAL, 0);
       page->GroupLayout()->SetInsets(op.spacing);
       page->AddChild(child);
       BTab* tab = new BTab();

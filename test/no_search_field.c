@@ -134,3 +134,8 @@ value test_front_windows_shown(value unit) {
   (void)unit;
   return Val_int(-1);
 }
+
+value test_front_most_width(value title) {
+  (void)title;
+  return Val_int(-1);
+}
