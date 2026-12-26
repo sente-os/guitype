@@ -120,6 +120,7 @@ let find_folder folder =
        | System_data -> "system data"
        | Home -> "home"))
 
+let find_installation () = absent
 let move_to_trash _path = absent
 let reveal _path = absent
 let notify _id _title _text _opens = absent

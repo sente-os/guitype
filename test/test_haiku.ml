@@ -890,10 +890,9 @@ let fail () =
 
 type ending = Ended of Unix.process_status | Hung
 
-let ending_of arguments =
+let ending_of ?(program = Sys.executable_name) arguments =
   Eio_main.run @@ fun env ->
   let clock = Eio.Stdenv.mono_clock env in
-  let program = Sys.executable_name in
   let pid =
     Unix.create_process program
       (Array.of_list (program :: arguments))
@@ -929,6 +928,33 @@ let ending =
 let a_failure_ends_the_program () =
   Alcotest.check ending "by its own exception" (Ended (WEXITED 7))
     (ending_of [ "--fail" ])
+
+let says_where_it_is_installed expected =
+  match Files.installation () with
+  | Ok folder when String.equal folder expected -> exit 0
+  | Ok folder ->
+      prerr_endline folder;
+      exit 1
+  | Error e ->
+      prerr_endline (Files.error_to_string e);
+      exit 2
+
+let installation () =
+  Alcotest.(check bool)
+    "none where it was built" true
+    (Result.is_error (Files.installation ()));
+  let data = folder Data in
+  let program = Filename.concat data "guitype-installation-test" in
+  Fun.protect
+    ~finally:(fun () -> Sys.remove program)
+    (fun () ->
+      Out_channel.with_open_gen
+        [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o755 program
+        (fun out ->
+          In_channel.with_open_bin Sys.executable_name (fun from ->
+              Out_channel.output_string out (In_channel.input_all from)));
+      Alcotest.check ending "the person's own" (Ended (WEXITED 0))
+        (ending_of ~program [ "--installed-in"; Filename.dirname data ]))
 
 external no_debugger : unit -> unit = "test_front_no_debugger"
 external press_box : string -> int = "test_front_press_box"
@@ -1475,6 +1501,8 @@ let tests () =
       ( "places",
         [
           Alcotest.test_case "the system's folders" `Quick folders;
+          Alcotest.test_case "where the program is installed" `Quick
+            installation;
           Alcotest.test_case "the Trash, restorable" `Quick trash;
         ] );
       ( "locale",
@@ -1568,4 +1596,6 @@ let () =
   else if Array.mem "--cover" Sys.argv then cover ()
   else if Array.mem "--fail" Sys.argv then fail ()
   else if Array.mem "--alone" Sys.argv then alone Sys.argv.(2)
+  else if Array.mem "--installed-in" Sys.argv then
+    says_where_it_is_installed Sys.argv.(2)
   else tests ()

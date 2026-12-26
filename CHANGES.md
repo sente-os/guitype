@@ -22,6 +22,8 @@
   `Headless.put_down` are a test's.
 - `Window.make ~at` opens a window at a place on the screen.
 - `Headless.use` makes a window the one in use.
+- `Files.installation` is the folder the program is installed in, the system's or
+  the person's own, so that it finds the files its package brought in either.
 - ppx_guitype: a tag passes on an optional argument that is fixed, as `?at`. It
   was refused as an accessor.
 - `Dropdown.make ~background` is the colour its corners are filled with.

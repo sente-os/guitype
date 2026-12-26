@@ -18,6 +18,12 @@ val folder : folder -> (string, [> error ]) result
 (** The folder's path. Settings, Cache and Data are made if they are missing,
     which fails where the person's home cannot be written. *)
 
+val installation : unit -> (string, [> error ]) result
+(** The folder the program is installed in, which its own files are found from,
+    as [data/Ditty/Visuals] on Haiku: the system's or the person's own,
+    whichever its package went to. An error if the program is not installed, as
+    when it runs from where it was built. *)
+
 val trash : string -> (unit, [> error ]) result
 (** Moves the file or folder to the Trash. *)
 

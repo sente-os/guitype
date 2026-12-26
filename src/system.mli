@@ -118,6 +118,10 @@ val find_folder : folder -> (string, string) result
 (** The folder's path. Settings, Cache and Data are made if they are missing;
     the error says why the system has none. *)
 
+val find_installation : unit -> (string, string) result
+(** The folder the running program is installed in, with its package's files;
+    the error says that it is not installed. *)
+
 val move_to_trash : string -> (unit, string) result
 (** Moves the file or folder to the Trash, where the file manager can put it
     back. *)

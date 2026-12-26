@@ -178,6 +178,9 @@ let what_needs_haiku_fails () =
         "no Trash" true
         (Result.is_error (Files.trash "/none"));
       Alcotest.(check bool)
+        "installed nowhere" true
+        (Result.is_error (Files.installation ()));
+      Alcotest.(check bool)
         "a folder" true
         (Result.is_ok (Files.folder Settings)))
 

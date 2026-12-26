@@ -121,6 +121,7 @@ What guitype offers of Haiku's API. **Partial**: the common cases. **Not planned
 | `BResources` | | not yet |
 | `BEntry`, `BPath`, `BDirectory`, `BFile` | | not planned |
 | `find_directory` | `Files.folder`, `Files.error_to_string` | partial |
+| `find_path` | `Files.installation` | partial |
 | `fs_stat_dev` | `Files.free_space` | done |
 | Trash | `Files.trash` | done |
 | Show in Tracker | `Files.reveal` | done |
