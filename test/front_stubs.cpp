@@ -317,3 +317,49 @@ extern "C" value test_front_most_width(value title) {
   });
   CAMLreturn(Val_int(static_cast<int>(std::min(most, 100000.f))));
 }
+
+static BView* canvas_in(BView* view) {
+  if (view->Name() != nullptr && strcmp(view->Name(), "canvas") == 0) return view;
+  for (int32 i = 0; i < view->CountChildren(); i++)
+    if (BView* found = canvas_in(view->ChildAt(i))) return found;
+  return nullptr;
+}
+
+// Of a canvas as wide as what is drawn in it, and alike all along: the rows of
+// pixels that a part near its end, drawn again by itself, has unlike the part before
+// it. -1 if there is no such canvas, or nothing is drawn there yet.
+extern "C" value test_front_unlike_in_a_part(value title) {
+  CAMLparam1(title);
+  BRect frame;
+  bool found = with_window(String_val(title), [&](BWindow* window) {
+    BView* canvas = nullptr;
+    for (int32 i = 0; canvas == nullptr && i < window->CountChildren(); i++)
+      canvas = canvas_in(window->ChildAt(i));
+    if (canvas == nullptr) return false;
+    BRect part = canvas->Bounds();
+    frame = canvas->ConvertToScreen(part);
+    part.left = floorf(part.Width() * 3 / 4);
+    part.right = part.left + 20;
+    canvas->Invalidate(part);
+    window->UpdateIfNeeded();
+    canvas->Sync();
+    return true;
+  });
+  if (!found) CAMLreturn(Val_int(-1));
+  snooze(100000);
+  BBitmap* shot = nullptr;
+  if (BScreen().GetBitmap(&shot, false, &frame) != B_OK || shot == nullptr)
+    CAMLreturn(Val_int(-1));
+  int32 width = shot->Bounds().IntegerWidth();
+  int32 before = width / 2 * 4, within = (width * 3 / 4 + 10) * 4;
+  int unlike = 0;
+  bool drawn = false;
+  const uint8* first = static_cast<const uint8*>(shot->Bits()) + before;
+  for (int32 y = 0; y <= shot->Bounds().IntegerHeight(); y++) {
+    const uint8* row = static_cast<const uint8*>(shot->Bits()) + y * shot->BytesPerRow();
+    unlike += memcmp(row + before, row + within, 3) != 0;
+    drawn = drawn || memcmp(row + before, first, 3) != 0;
+  }
+  delete shot;
+  CAMLreturn(Val_int(drawn ? unlike : -1));
+}

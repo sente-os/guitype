@@ -622,6 +622,36 @@ let a_search_field_keeps_its_frame () =
           "its frame shows above and below it" true
           (until ~clock (fun () -> uncovered_edges "Search field" = 0)))
 
+external unlike_in_a_part : string -> int = "test_front_unlike_in_a_part"
+
+(* As when a window that covered a part of it goes. Where the system's sizes are
+   doubled, a canvas is drawn another way, which this does not try. *)
+let a_part_uncovered_is_drawn draw () =
+  let title = "Uncovered" in
+  while_running (fun ~clock ->
+      let whole (size : Drawing.size) : unit Drawing.t list =
+        [
+          draw
+            ({ left = 0.; top = 0.; right = size.width; bottom = size.height }
+              : Drawing.rect);
+        ]
+      in
+      Window.make ~title:(Const title) ~on_close:ignore
+        ~children:
+          [
+            Const
+              (Canvas.make ~width:(Const 40.)
+                 ~height:(Const (fun _ -> 3.))
+                 ~draw:(Const whole) ());
+          ]
+        ();
+      fun () ->
+        Alcotest.(check bool)
+          "it is drawn" true
+          (until ~clock (fun () -> unlike_in_a_part title >= 0));
+        Alcotest.(check int)
+          "the part is as the rest" 0 (unlike_in_a_part title))
+
 let details_leave_no_row_for_nothing () =
   while_running (fun ~clock ->
       let full = ref None and with_empty = ref None in
@@ -1538,6 +1568,12 @@ let tests () =
             details_leave_no_row_for_nothing;
           Alcotest.test_case "a search field keeps its frame" `Quick
             a_search_field_keeps_its_frame;
+          Alcotest.test_case "a part of a row of tabs uncovered" `Quick
+            (a_part_uncovered_is_drawn (fun row -> Drawing.tab_row row []));
+          Alcotest.test_case "a part of a field uncovered" `Quick
+            (a_part_uncovered_is_drawn (fun frame ->
+                 let left = frame.right *. 0.45 in
+                 Drawing.field Document { frame with left }));
         ] );
       ( "opened while it runs",
         [

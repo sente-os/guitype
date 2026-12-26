@@ -5736,13 +5736,21 @@ class Canvas : public BView, public Shows_icons {
            shape.text;
   }
 
+  // The system's look draws only what meets the part asked for, and compares the
+  // two in the view's coordinates, moved to them here as it moves the frame.
+  BRect Asked(BRect update) const {
+    BPoint corners[] = {update.LeftTop(), update.RightBottom()};
+    TransformTo(B_VIEW_COORDINATES).Apply(corners, 2);
+    return BRect(corners[0], corners[1]);
+  }
+
   void Field_frame(const Shape& shape) {
     BRect rect = shape.frame;
     uint32 flags = (shape.focused ? BControlLook::B_FOCUSED : 0) |
                    (shape.enabled ? 0 : BControlLook::B_DISABLED);
     SetDrawingMode(B_OP_COPY);
     SetPenSize(1);
-    be_control_look->DrawTextControlBorder(this, rect, shape.frame, behind(this), flags);
+    be_control_look->DrawTextControlBorder(this, rect, Asked(shape.frame), behind(this), flags);
     SetHighColor(shape.color(this));
     FillRect(rect);
     SetDrawingMode(B_OP_ALPHA);
@@ -5760,6 +5768,7 @@ class Canvas : public BView, public Shows_icons {
   }
 
   void Tab_frames(const Shape& shape, BRect update) {
+    update = Asked(update);
     BRect rect = shape.frame;
     rgb_color base = shade(this, B_PANEL_BACKGROUND_COLOR);
     uint32 borders = BControlLook::B_TOP_BORDER | BControlLook::B_BOTTOM_BORDER;

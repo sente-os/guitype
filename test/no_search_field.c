@@ -139,3 +139,8 @@ value test_front_most_width(value title) {
   (void)title;
   return Val_int(-1);
 }
+
+value test_front_unlike_in_a_part(value title) {
+  (void)title;
+  return Val_int(-1);
+}
