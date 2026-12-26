@@ -165,18 +165,55 @@ let signs_fit () =
        [
          Arrow_up;
          Bin;
+         Bold;
+         Bookmark;
+         Bookmark_full;
+         Bulleted_list;
+         Cast;
+         Chevron_down;
+         Chevron_left;
+         Chevron_right;
+         Code;
+         Copy;
          Cross;
          Dots;
          Download;
+         Enter;
+         Fast_forward;
+         Full_screen;
+         Full_screen_leave;
+         Globe;
+         Italic;
+         Link;
+         Lock;
          Magnifier;
+         Minus;
+         Next;
+         Numbered_list;
+         Page;
+         Pause;
+         Pencil;
+         Picture;
          Play;
+         Plus;
+         Previous;
+         Quote;
          Refresh;
+         Repeat;
+         Reply;
+         Rewind;
          Star;
          Star_full;
          Stop;
+         Strikethrough;
+         Subtitles;
+         Table;
+         Task_list;
+         Tick;
          Volume;
          Volume_low;
          Volume_off;
+         Warning;
        ])
 
 let loudspeakers () =

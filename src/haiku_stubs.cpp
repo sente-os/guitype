@@ -384,6 +384,7 @@ struct Op {
   std::vector<std::pair<std::string, float>> pictures;
   std::string label;
   std::shared_ptr<BShape> sign;
+  std::vector<std::shared_ptr<BShape>> signs;
   Shortcut shortcut;
   struct Column {
     std::string title;
@@ -2660,18 +2661,17 @@ rgb_color color_of_packed(int32 color) {
   return make_color((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
 }
 
-// The media buttons are MediaPlayer's SymbolButton and PlayPauseButton, and
-// its symbols, from Haiku: Copyright 2010, Stephan Aßmus
-// <superstippi@gmx.de>, distributed under the terms of the MIT License.
+// The media buttons are MediaPlayer's SymbolButton and PlayPauseButton, from
+// Haiku: Copyright 2010, Stephan Aßmus <superstippi@gmx.de>, distributed under
+// the terms of the MIT License.
 class MediaButton : public BButton {
  public:
   enum Symbol { kSkipBack, kPlayPause, kStop, kSkipForward };
   enum State { kPlaying, kPaused, kStopped };
 
-  MediaButton(int32 symbol, uint32 borders, rgb_color lit, BMessage* message)
-      : BButton(nullptr, nullptr, message), symbol_(symbol), borders_(borders), lit_(lit) {
-    Shape();
-  }
+  MediaButton(std::vector<std::shared_ptr<BShape>> signs, uint32 borders, rgb_color lit,
+              BMessage* message)
+      : BButton(nullptr, nullptr, message), signs_(std::move(signs)), borders_(borders), lit_(lit) {}
 
   void SetState(int32 state) {
     if (state == state_) return;
@@ -2686,22 +2686,21 @@ class MediaButton : public BButton {
     be_control_look->DrawButtonFrame(this, bounds, update, base, base,
                                      flags & ~BControlLook::B_DISABLED, borders_);
     be_control_look->DrawButtonBackground(this, bounds, update, base, flags);
-    if (symbol_ == kPlayPause)
-      DrawPlayPause();
-    else
-      DrawSymbol(*first_, Ink(LowColor()));
+    float side = Side(), step = side + Gap(), width = step * signs_.size() - Gap();
+    BRect whole(Bounds());
+    BPoint at(floorf((whole.Width() + 1 - width) / 2), floorf((whole.Height() + 1 - side) / 2));
+    if (Value() == B_CONTROL_ON) at += BPoint(1, 1);
+    for (size_t i = 0; i < signs_.size(); i++) {
+      DrawSign(signs_[i].get(), at, IsLit(i));
+      at.x += step;
+    }
   }
 
   BSize MinSize() override {
-    BSize size;
-    if (symbol_ == kPlayPause) {
-      size.width = ceilf((first_->Bounds().Width() + second_->Bounds().Width()) * 2.5f);
-      size.height = ceilf(second_->Bounds().Height() * 2.5f);
-    } else {
-      size.width = ceilf(first_->Bounds().Width() * 2.5f);
-      size.height = ceilf(first_->Bounds().Height() * 2.5f);
-    }
-    return BLayoutUtils::ComposeSize(ExplicitMinSize(), size);
+    float side = Side();
+    return BLayoutUtils::ComposeSize(
+        ExplicitMinSize(), BSize(ceilf(side * (signs_.size() + 1) + Gap() * (signs_.size() - 1)),
+                                 ceilf(side * 1.9f)));
   }
 
   BSize MaxSize() override { return BLayoutUtils::ComposeSize(ExplicitMaxSize(), MinSize()); }
@@ -2709,73 +2708,20 @@ class MediaButton : public BButton {
   BSize PreferredSize() override { return MinSize(); }
 
  private:
-  void Shape() {
-    float height = int(be_plain_font->Size() / 1.33) | 1;
-    first_.reset(new BShape());
-    second_.reset(new BShape());
-    BShape* shape = first_.get();
-    float stop = ceilf(height / 6);
-    switch (symbol_) {
-      case kSkipBack:
-        shape->MoveTo(BPoint(-stop, height));
-        shape->LineTo(BPoint(0, height));
-        shape->LineTo(BPoint(0, 0));
-        shape->LineTo(BPoint(-stop, 0));
-        shape->Close();
-        shape->MoveTo(BPoint(0, height / 2));
-        shape->LineTo(BPoint(height, height));
-        shape->LineTo(BPoint(height, 0));
-        shape->Close();
-        shape->MoveTo(BPoint(height, height / 2));
-        shape->LineTo(BPoint(height * 2, height));
-        shape->LineTo(BPoint(height * 2, 0));
-        shape->Close();
-        break;
-      case kSkipForward:
-        shape->MoveTo(BPoint(height, height / 2));
-        shape->LineTo(BPoint(0, height));
-        shape->LineTo(BPoint(0, 0));
-        shape->Close();
-        shape->MoveTo(BPoint(height * 2, height / 2));
-        shape->LineTo(BPoint(height, height));
-        shape->LineTo(BPoint(height, 0));
-        shape->Close();
-        shape->MoveTo(BPoint(height * 2, height));
-        shape->LineTo(BPoint(height * 2 + stop, height));
-        shape->LineTo(BPoint(height * 2 + stop, 0));
-        shape->LineTo(BPoint(height * 2, 0));
-        shape->Close();
-        break;
-      case kStop:
-        shape->MoveTo(BPoint(0, height));
-        shape->LineTo(BPoint(height, height));
-        shape->LineTo(BPoint(height, 0));
-        shape->LineTo(BPoint(0, 0));
-        shape->Close();
-        break;
-      default: {
-        float step = floorf(height / 8);
-        shape->MoveTo(BPoint(height + step, height / 2));
-        shape->LineTo(BPoint(-step, height + step));
-        shape->LineTo(BPoint(-step, 0 - step));
-        shape->Close();
-        BShape* pause = second_.get();
-        float stem = floorf(height / 3);
-        pause->MoveTo(BPoint(0, height));
-        pause->LineTo(BPoint(stem, height));
-        pause->LineTo(BPoint(stem, 0));
-        pause->LineTo(BPoint(0, 0));
-        pause->Close();
-        pause->MoveTo(BPoint(height - stem, height));
-        pause->LineTo(BPoint(height, height));
-        pause->LineTo(BPoint(height, 0));
-        pause->LineTo(BPoint(height - stem, 0));
-        pause->Close();
-      }
-    }
+  static constexpr float kGrid = 16;
+
+  static float Side() { return roundf(be_plain_font->Size()); }
+
+  static float Gap() { return roundf(be_plain_font->Size() / 6); }
+
+  bool IsLit(size_t sign) {
+    if (signs_.size() < 2 || !IsEnabled() || state_ == kStopped) return false;
+    bool pressed = Value() == B_CONTROL_ON;
+    return (sign == 0) == ((state_ == kPlaying) != pressed);
   }
 
-  rgb_color Ink(rgb_color base) {
+  rgb_color Ink() {
+    rgb_color base = ui_color(B_PANEL_BACKGROUND_COLOR);
     if (IsEnabled())
       return tint_color(base, Value() == B_CONTROL_ON
                                   ? (B_DARKEN_4_TINT + B_DARKEN_MAX_TINT) / 2
@@ -2783,70 +2729,26 @@ class MediaButton : public BButton {
     return tint_color(base, Value() == B_CONTROL_ON ? B_DARKEN_2_TINT : B_DARKEN_1_TINT);
   }
 
-  void DrawSymbol(BShape& symbol, rgb_color base) {
-    BRect bounds(Bounds());
-    BPoint offset((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
-    offset.x -= symbol.Bounds().Width() / 2;
-    offset.y -= symbol.Bounds().Height() / 2;
-    offset.x = floorf(offset.x - symbol.Bounds().left);
-    offset.y = ceilf(offset.y - symbol.Bounds().top);
-    MovePenTo(offset);
-    BGradientLinear gradient;
-    gradient.AddColor(tint_color(base, B_DARKEN_1_TINT), 0);
-    gradient.AddColor(base, 255);
-    gradient.SetStart(offset);
-    offset.y += symbol.Bounds().Height();
-    gradient.SetEnd(offset);
-    FillShape(&symbol, gradient);
-  }
-
-  void Fill(BShape& symbol, BPoint offset, float height, bool active, rgb_color base) {
-    MovePenTo(offset);
-    BGradientLinear gradient;
-    if (active) {
-      gradient.AddColor(lit_, 0);
-      gradient.AddColor(tint_color(lit_, B_LIGHTEN_1_TINT), 255);
-    } else {
-      gradient.AddColor(tint_color(base, B_DARKEN_1_TINT), 0);
-      gradient.AddColor(base, 255);
-    }
-    gradient.SetStart(offset);
-    gradient.SetEnd(BPoint(offset.x, offset.y + height));
-    FillShape(&symbol, gradient);
-    if (active) {
+  void DrawSign(BShape* sign, BPoint at, bool lit) {
+    PushState();
+    SetOrigin(at);
+    SetScale(Side() / kGrid);
+    MovePenTo(B_ORIGIN);
+    SetHighColor(lit ? lit_ : Ink());
+    Fill_smooth(this, sign);
+    if (lit) {
       SetHighColor(tint_color(lit_, B_DARKEN_3_TINT));
-      MovePenBy(0.5, 0.5);
-      StrokeShape(&symbol);
+      SetPenSize(kGrid / Side());
+      MovePenTo(B_ORIGIN);
+      StrokeShape(sign);
     }
+    PopState();
   }
 
-  void DrawPlayPause() {
-    rgb_color base = Ink(ui_color(B_PANEL_BACKGROUND_COLOR));
-    BRect bounds(Bounds());
-    BRect pause = second_->Bounds(), play = first_->Bounds();
-    float spacing = pause.Height() / 4;
-    BPoint offset((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
-    offset.x -= (pause.Width() + play.Width() + spacing) / 2;
-    offset.y -= pause.Height() / 2;
-    offset.x = floorf(offset.x - play.left + 0.5);
-    offset.y = ceilf(offset.y - pause.top);
-    if (Value() == B_CONTROL_ON) {
-      offset.x += 1;
-      offset.y += 1;
-    }
-    bool on = Value() == B_CONTROL_ON;
-    bool playing = IsEnabled() && ((state_ == kPlaying && !on) || (state_ == kPaused && on));
-    bool paused = IsEnabled() && ((state_ == kPaused && !on) || (state_ == kPlaying && on));
-    Fill(*first_, offset, play.Height(), playing, base);
-    offset.x += ceilf(play.Width() + spacing);
-    Fill(*second_, offset, play.Height(), paused, base);
-  }
-
-  int32 symbol_;
+  std::vector<std::shared_ptr<BShape>> signs_;
   uint32 borders_;
   rgb_color lit_;
   int32 state_ = kStopped;
-  std::unique_ptr<BShape> first_, second_;
 };
 
 class CheckBox : public BCheckBox {
@@ -7627,9 +7529,11 @@ Op decode(value v) {
       break;
     case kMediaButtonCreate:
       op.index = Int_val(Field(v, 1));
-      op.flag = Bool_val(Field(v, 2));
-      op.child = Bool_val(Field(v, 3));
-      op.from = Int_val(Field(v, 4));
+      for (value l = Field(v, 2); l != Val_emptylist; l = Field(l, 1))
+        op.signs.push_back(path_of(Field(l, 0)));
+      op.flag = Bool_val(Field(v, 3));
+      op.child = Bool_val(Field(v, 4));
+      op.from = Int_val(Field(v, 5));
       break;
     case kSetMediaState:
     case kGridColumns:
@@ -8019,7 +7923,7 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
       uint32 borders = BControlLook::B_TOP_BORDER | BControlLook::B_BOTTOM_BORDER;
       if (op.flag) borders |= BControlLook::B_LEFT_BORDER;
       if (op.child) borders |= BControlLook::B_RIGHT_BORDER;
-      keep(op.id, new MediaButton(op.index, borders, color_of_packed(op.from),
+      keep(op.id, new MediaButton(op.signs, borders, color_of_packed(op.from),
                                   event_message(op.id, kClick)));
       break;
     }

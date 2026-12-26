@@ -512,7 +512,7 @@ let media_buttons_are_pressed () =
         shown t
           [
             "column";
-            "  row";
+            "  row [center]";
             "    button \"Previous\" [lit #74e000]";
             "    button \"" ^ playing ^ "\" [lit #74e000]";
             "    button \"Stop\" [lit #74e000]";
@@ -546,7 +546,7 @@ let media_buttons_are_the_apps () =
     (fun t ->
       shown t
         [
-          "row";
+          "row [center]";
           "  button \"Pause\" [lit #74e000]";
           "  button \"Stop\" [lit #74e000]";
         ])

@@ -622,7 +622,8 @@ module Slider : sig
       @raise Invalid_argument outside {!App.run}. *)
 end
 
-(** Previous, play or pause, stop and next, joined, as MediaPlayer's. *)
+(** Previous, play or pause, stop and next, joined, as MediaPlayer's, each with
+    its {!Sign}, and in the middle of what room is left. *)
 module Media_buttons : sig
   type state = Playing | Paused | Stopped
   type button = Previous | Play_pause | Stop | Next
@@ -1238,8 +1239,7 @@ module Search_panel : sig
     under_picture_corner : float;
     cross : Drawing.color;  (** Of the cross that clears the query. *)
     cross_over : Drawing.color;  (** Of the cross while the pointer is on it. *)
-    cross_size : float;
-    cross_width : float;  (** Of its lines. *)
+    cross_size : float;  (** The side of its sign's square. *)
     under_cross : Drawing.color;
         (** Behind the cross while the pointer is on it. *)
     under_cross_size : float;
