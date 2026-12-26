@@ -5,6 +5,11 @@ value test_search_field_uncovered_edges(value title) {
   return Val_int(-1);
 }
 
+value test_search_field_selected(value title) {
+  (void)title;
+  return Val_int(-1);
+}
+
 value test_front_is_active(value title) {
   (void)title;
   return Val_false;

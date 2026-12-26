@@ -8109,8 +8109,11 @@ void apply(Op& op, std::vector<BWindow*>& locked) {
     case kFocus:
       if (TextArea* area = text_area_of(op.id))
         area->MakeFocus(true);
-      else if (auto field = dynamic_cast<SearchField*>(view_of(op.id)))
+      else if (auto field = dynamic_cast<SearchField*>(view_of(op.id))) {
+        // As a BTextControl does, but though it has it already.
         field->Input()->MakeFocus(true);
+        field->Input()->SelectAll();
+      }
       else if (SideList* list = side_list_of(op.id))
         list->MakeFocus(true);
       else if (auto group = dynamic_cast<ScrollableGroup*>(scroll_target(view_of(op.id))))

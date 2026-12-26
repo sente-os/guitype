@@ -9,7 +9,8 @@ module View : sig
   type t
 
   val focus : t -> unit
-  (** Gives the view the keyboard, or the field of one made around a field.
+  (** Gives the view the keyboard, or the field of one made around a field. A
+      {!Search_field}'s text is selected, so that what is typed replaces it.
 
       @raise Invalid_argument outside {!App.run}. *)
 
