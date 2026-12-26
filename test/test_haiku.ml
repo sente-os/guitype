@@ -623,6 +623,34 @@ let a_search_field_keeps_its_frame () =
           "its frame shows above and below it" true
           (until ~clock (fun () -> uncovered_edges "Search field" = 0)))
 
+external selected_in : string -> int = "test_search_field_selected"
+
+let a_search_field_given_the_keyboard_is_typed_over () =
+  let title = "Typed over" in
+  while_running (fun ~clock ->
+      let text, set_text = Reactive.create_signal "first" in
+      let field =
+        Search_field.make ~hint:(Const "Search")
+          ~text:(Derived (fun () -> Reactive.get text))
+          ~on_change:ignore ()
+      in
+      Window.make ~title:(Const title) ~on_close:ignore
+        ~children:[ Const field ] ();
+      fun () ->
+        let is_selected what length =
+          Guitype.View.focus field;
+          Alcotest.(check bool)
+            what true
+            (until ~clock (fun () -> Int.equal length (selected_in title)))
+        in
+        is_selected "all of it" 5;
+        (* It has the keyboard still, and its text is given by the program. *)
+        Reactive.set set_text "another";
+        Alcotest.(check bool)
+          "none of it" true
+          (until ~clock (fun () -> Int.equal 0 (selected_in title)));
+        is_selected "all of it again" 7)
+
 external unlike_in_a_part : string -> int = "test_front_unlike_in_a_part"
 
 (* As when a window that covered a part of it goes. Where the system's sizes are
@@ -1648,6 +1676,8 @@ let tests () =
             details_leave_no_row_for_nothing;
           Alcotest.test_case "a search field keeps its frame" `Quick
             a_search_field_keeps_its_frame;
+          Alcotest.test_case "a search field given the keyboard is typed over"
+            `Quick a_search_field_given_the_keyboard_is_typed_over;
           Alcotest.test_case "a part of a row of tabs uncovered" `Quick
             (a_part_uncovered_is_drawn (fun row -> Drawing.tab_row row []));
           Alcotest.test_case "a part of a field uncovered" `Quick

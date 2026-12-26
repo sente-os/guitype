@@ -25,6 +25,9 @@
   `Headless.fold` folds one in a test.
 - A press outside an open menu closes it and does nothing else in the program's
   windows, and the wheel no longer scrolls what is under it.
+- `View.focus` selects the text of a search field, though it has the keyboard
+  already, so that what is typed replaces it, as in Haiku's own fields. It was
+  added to the text there was.
 
 ## 0.10.0 (2026-12-26)
 
