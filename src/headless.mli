@@ -109,6 +109,12 @@ val resize : t -> width:float -> unit
 
     @raise Invalid_argument if there is none. *)
 
+val fold : t -> unit
+(** Folds the first sidebar to its icons, or unfolds it: its foot and its folded
+    foot take each other's place. It is unfolded at first.
+
+    @raise Invalid_argument if there is none. *)
+
 val slide : t -> float -> unit
 (** Moves the first enabled slider to the value, 0 to 1.
 

@@ -6,6 +6,9 @@ type node = {
   mutable lines : string list;
   mutable selected : int;
   mutable children : Native.id list;
+  mutable aside : Native.id list;
+      (** What a sidebar shows in place of its children once it is folded, or
+          unfolded again. *)
   mutable places : int option list option;
   mutable enabled : bool;
   mutable checked : bool;
@@ -68,6 +71,7 @@ let node ?(text = "") ?(lines = []) ?(shown = true) ?(has_bar = true)
     lines;
     selected = -1;
     children = [];
+    aside = [];
     places = None;
     enabled = true;
     checked = false;
@@ -244,6 +248,11 @@ let apply t (op : Native.op) =
   | Tinted_create (id, _, _, _, _) -> add id (node "tinted")
   | Group_create (id, vertical, _) ->
       add id (node (if vertical then "column" else "row"))
+  | Insert (holder, 1, child)
+    when Option.fold ~none:false
+           ~some:(fun n -> String.equal n.kind "sidebar")
+           (Ids.find_opt holder t.nodes) ->
+      on holder (fun n -> n.aside <- [ child ])
   | Insert (holder, index, child) -> put holder index child
   | Take_out (holder, child) ->
       on holder (fun n ->
@@ -858,6 +867,19 @@ let resize t ~width =
            n.size <- (width, height);
            Some (Native.Canvas (id, Sized (width *. em, height *. em, em))))
          else None))
+
+let fold t =
+  let id =
+    find t "sidebar" (fun (id, n) ->
+        if String.equal n.kind "sidebar" then Some id else None)
+  in
+  Option.iter
+    (fun n ->
+      let children = n.children in
+      n.children <- n.aside;
+      n.aside <- children)
+    (Ids.find_opt id t.nodes);
+  settle t
 
 let slide t value =
   send t

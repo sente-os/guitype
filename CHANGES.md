@@ -20,6 +20,9 @@
   once its thread has ended, whatever signals the program is sent meanwhile, as
   when one that it started ends. The next `App.run` could find the last one
   still running, and a change called off could end the program.
+- `Sidebar` takes a `folded_foot`, a button with a sign on it, shown in place of
+  its `foot` while it is folded. Until now a folded sidebar showed nothing there.
+  `Headless.fold` folds one in a test.
 
 ## 0.10.0 (2026-12-26)
 

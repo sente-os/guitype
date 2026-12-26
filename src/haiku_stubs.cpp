@@ -4419,7 +4419,6 @@ class SidePane : public BView {
     layout->SetInsets(0, 0, kDivider, 0);
     SetLayout(layout);
     AddChild(pane_);
-    foot_->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING);
     AddChild(foot_);
     foot_->Hide();
     SavedSidebar saved = saved_sidebar();
@@ -4432,8 +4431,21 @@ class SidePane : public BView {
 
   BLayout* Foot() const { return foot_->GroupLayout(); }
 
+  // Its first view is for the whole sidebar, and its second for the folded one.
   void ShowFoot() {
-    bool shown = foot_->CountChildren() > 0 && !folded_;
+    BGroupLayout* layout = foot_->GroupLayout();
+    bool shown = false;
+    for (int32 i = 0; i < layout->CountItems(); i++) {
+      bool now = folded_ == (i == 1);
+      layout->ItemAt(i)->SetVisible(now);
+      shown = shown || now;
+    }
+    if (folded_) {
+      float side = be_control_look->DefaultLabelSpacing();
+      layout->SetInsets(side, side, side, B_USE_WINDOW_SPACING);
+    } else {
+      layout->SetInsets(B_USE_WINDOW_SPACING);
+    }
     if (shown == !foot_->IsHidden(this)) return;
     if (shown)
       foot_->Show();

@@ -1407,6 +1407,62 @@ let a_sidebar_has_a_foot () =
       Alcotest.(check bool) "pressed" true (R.get pressed))
     ()
 
+let a_folded_foot_is_a_button () =
+  let times = ref 0 in
+  let app () =
+    window
+      <Sidebar
+        resizable=true
+        lines=[ Sidebar.Text { text = "a"; value = "a" } ]
+        selected=(String.equal "a")
+        on_select=ignore
+        foot=(<Button on_click=ignore>"New"</Button>)
+        folded_foot={
+                      Sidebar.sign = Plus;
+                      tip = "New";
+                      on_click = (fun () -> incr times);
+                    }
+      />
+  in
+  headless app
+    (fun t ->
+      let button = "  button \"New\"" and short = "  canvas (New)" in
+      let is_shown line =
+        List.exists
+          (fun shown -> String.equal (String.trim shown) (String.trim line))
+          (String.split_on_char '\n' (Headless.screen t))
+      in
+      let one_of_them name first second =
+        Alcotest.(check (pair bool bool))
+          name (first, second)
+          (is_shown button, is_shown short)
+      in
+      one_of_them "unfolded" true false;
+      Headless.fold t;
+      one_of_them "folded" false true;
+      Headless.press_at t ~x:0.5 ~y:0.5;
+      Alcotest.(check int) "not until it is let go" 0 !times;
+      Headless.point_at t Released ~x:1. ~y:1.;
+      Alcotest.(check int) "pressed" 1 !times;
+      Headless.fold t;
+      one_of_them "unfolded again" true false)
+    ()
+
+let a_folded_foot_needs_a_foot () =
+  let app () =
+    window
+      <Sidebar
+        resizable=true
+        lines=[ Sidebar.Text { text = "a"; value = "a" } ]
+        selected=(String.equal "a")
+        on_select=ignore
+        folded_foot={ Sidebar.sign = Plus; tip = "New"; on_click = ignore }
+      />
+  in
+  Alcotest.check_raises "refused"
+    (Invalid_argument "Guitype.Sidebar.make: a folded foot without a foot")
+    (headless app ignore)
+
 let a_foot_needs_a_resizable_sidebar () =
   let app () =
     window
@@ -3805,6 +3861,10 @@ let () =
           Alcotest.test_case "a sidebar gives its value" `Quick
             a_sidebar_gives_its_value;
           Alcotest.test_case "a sidebar has a foot" `Quick a_sidebar_has_a_foot;
+          Alcotest.test_case "a folded foot is a button" `Quick
+            a_folded_foot_is_a_button;
+          Alcotest.test_case "a folded foot needs a foot" `Quick
+            a_folded_foot_needs_a_foot;
           Alcotest.test_case "a foot needs a resizable sidebar" `Quick
             a_foot_needs_a_resizable_sidebar;
           Alcotest.test_case "a text is pressed twice" `Quick
