@@ -54,6 +54,10 @@ external reply : string -> string -> Message.t -> (unit, string) result
 type folder = Settings | Cache | Data | System_data | Home
 
 external find_folder : folder -> (string, string) result = "gui_folder_find"
+
+external find_installation : unit -> (string, string) result
+  = "gui_installation_find"
+
 external move_to_trash : string -> (unit, string) result = "gui_trash_move"
 external reveal : string -> (unit, string) result = "gui_tracker_show"
 

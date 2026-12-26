@@ -116,6 +116,15 @@ value gui_folder_find(value kind) {
   CAMLreturn(ok(caml_copy_string(path.Path())));
 }
 
+value gui_installation_find(value unit) {
+  CAMLparam1(unit);
+  char path[B_PATH_NAME_LENGTH];
+  status_t status = find_path(B_APP_IMAGE_SYMBOL, B_FIND_PATH_INSTALLATION_LOCATION_DIRECTORY,
+                              nullptr, path, sizeof(path));
+  if (status != B_OK) CAMLreturn(failure("the folder the program is installed in", status));
+  CAMLreturn(ok(caml_copy_string(path)));
+}
+
 value gui_trash_move(value path) {
   CAMLparam1(path);
   BString original(String_val(path));
