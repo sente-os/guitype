@@ -16,6 +16,10 @@
 - A row of tabs, or a text field, drawn on a `Canvas` is whole again when a
   window or a notification that covered a part of it goes. At a display scale
   of 100%, that part stayed empty.
+- `App.run` returns, and `Package_kit.change` ends when it is called off, only
+  once its thread has ended, whatever signals the program is sent meanwhile, as
+  when one that it started ends. The next `App.run` could find the last one
+  still running, and a change called off could end the program.
 
 ## 0.10.0 (2026-12-26)
 

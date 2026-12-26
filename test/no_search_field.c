@@ -144,3 +144,13 @@ value test_front_unlike_in_a_part(value title) {
   (void)title;
   return Val_int(-1);
 }
+
+value test_front_signal_all_along(value on) {
+  (void)on;
+  return Val_unit;
+}
+
+value test_front_threads_named(value name) {
+  (void)name;
+  return Val_int(-1);
+}
