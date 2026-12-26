@@ -1840,19 +1840,54 @@ module Sidebar = struct
       on_menu;
     view
 
+  type short = { sign : Sign.t; tip : string; on_click : unit -> unit }
+
+  (* As wide as the folded sidebar lets it be, and as tall. *)
+  let short_button { sign; tip; on_click } =
+    let pressed, set_pressed = R.create_signal ~equals:Bool.equal false in
+    let over, set_over = R.create_signal ~equals:Bool.equal false in
+    let draw ({ width; height; _ } as size : Drawing.size) =
+      let whole : Drawing.rect =
+        { left = 0.; top = 0.; right = width; bottom = height }
+      in
+      [
+        Drawing.button ~pressed:(R.get pressed && R.get over) whole;
+        Sign.centred sign Panel_text size;
+        Drawing.area whole ();
+      ]
+    in
+    Canvas.make ~width:(Const 1.6)
+      ~height:
+        (Const
+           (fun ({ em; width; _ } : Drawing.size) ->
+             Float.max 1.6 (width /. em)))
+      ~draw:(Const draw)
+      ~on_press:(fun () ->
+        R.set set_over true;
+        R.set set_pressed true)
+      ~on_hover:(fun area -> R.set set_over (Option.is_some area))
+      ~on_release:(fun () ->
+        let act = R.untrack (fun () -> R.get pressed && R.get over) in
+        R.set set_pressed false;
+        if act then on_click ())
+      ~tip:(fun () -> tip)
+      ()
+
   let make ?(resizable = fixed false) ~lines ~selected ~on_select ?on_menu ?foot
-      () =
+      ?folded_foot () =
     if Option.is_some foot && not (once resizable) then
       invalid_arg "Guitype.Sidebar.make: a foot without resizable";
+    if Option.is_some folded_foot && Option.is_none foot then
+      invalid_arg "Guitype.Sidebar.make: a folded foot without a foot";
     component @@ fun () ->
     let view =
       list ~field:false ~resizable ~lines ~selected ~on_select ?on_menu ()
     in
-    Option.iter
-      (fun foot ->
-        let (foot : View.t) = once foot in
-        Ui.push (Ui.current ()) (Insert (view.id, 0, foot.id)))
-      foot;
+    let hold index (held : View.t) =
+      Ui.push (Ui.current ()) (Insert (view.id, index, held.id))
+    in
+    Option.iter (fun foot -> hold 0 (once foot)) foot;
+    Option.iter (fun short -> hold 1 (short_button (once short))) folded_foot;
     view
 end
 

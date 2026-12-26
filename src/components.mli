@@ -940,6 +940,9 @@ module Sidebar : sig
     | Entry of { icon : Icon.source; text : string; value : 'a }
     | Text of { text : string; value : 'a }  (** An entry with no icon. *)
 
+  type short = { sign : Sign.t; tip : string; on_click : unit -> unit }
+  (** A button with a sign on it, for where there is no room for its text. *)
+
   val make :
     ?resizable:bool Reactive.fixed ->
     lines:'a line list Reactive.accessor ->
@@ -947,6 +950,7 @@ module Sidebar : sig
     on_select:('a -> unit) ->
     ?on_menu:('a -> unit) ->
     ?foot:View.t Reactive.fixed ->
+    ?folded_foot:short Reactive.fixed ->
     unit ->
     View.t
   (** The lines, with no frame, the first entry that is [selected] selected. An
@@ -967,10 +971,12 @@ module Sidebar : sig
       A [resizable] one holds [foot] under its lines, within a window's margin
       and no wider than they are; a {!Frame} of [Fill] makes it as wide. It is
       for what is done from any of the places, as writing a new message is.
-      Folded, the sidebar hides it, so what it does is in a menu too.
+      Folded, the sidebar shows [folded_foot] in its place, or nothing if it is
+      not given, and what [foot] does is then in a menu too.
 
       @raise Invalid_argument
-        outside {!App.run}, or given a [foot] and not [resizable]. *)
+        outside {!App.run}, given a [foot] and not [resizable], or a
+        [folded_foot] and no [foot]. *)
 end
 
 module List_view : sig
