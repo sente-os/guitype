@@ -1237,6 +1237,46 @@ let a_second_run_draws () =
                    Int.equal (color_of title) ((red lsl 16) lor (green lsl 8))))))
     [ ("First run", 0, 160); ("Second run", 220, 0) ]
 
+external signal_all_along : bool -> unit = "test_front_signal_all_along"
+external threads_named : string -> int = "test_front_threads_named"
+
+(* As a program it started sends when it ends. A signal wakes a thread that
+   waits for another, which is then not over. It seldom comes at that moment, so
+   each is ended over and over, for a while. *)
+let signalled_over_and_over thread end_it =
+  let clock = Eio_main.run Eio.Stdenv.mono_clock in
+  let since = Eio.Time.Mono.now clock in
+  let goes_on () =
+    Mtime.Span.is_shorter
+      (Mtime.span since (Eio.Time.Mono.now clock))
+      ~than:Mtime.Span.(3 * s)
+  in
+  signal_all_along true;
+  while goes_on () do
+    end_it ();
+    is "its thread is over" (Int.equal 0 (threads_named thread))
+  done;
+  signal_all_along false
+
+let signals_come_as_it_starts_and_ends () =
+  signalled_over_and_over "gui application" (fun () ->
+      while_running (fun ~clock:_ -> ignore))
+
+let signals_come_as_a_change_is_called_off () =
+  signalled_over_and_over "package change" (fun () ->
+      Eio_main.run @@ fun env ->
+      let soon =
+        Eio.Time.Timeout.v (Eio.Stdenv.mono_clock env) Mtime.Span.(2 * ms)
+      in
+      match
+        Eio.Time.Timeout.run soon (fun () ->
+            Ok
+              (P.change Uninstall [ "haiku" ]
+                 ~confirm:(fun _ -> false)
+                 ~on_progress:ignore))
+      with
+      | Error `Timeout | Ok (Ok () | Error (`Declined | `Package_kit _)) -> ())
+
 let scenarios =
   [
     ("a menu open", quits_with_a_menu_open);
@@ -1247,6 +1287,8 @@ let scenarios =
     ("a choice open", a_choice_goes_while_it_is_open);
     ("a window chosen from", a_window_goes_as_its_choice_is_chosen_from);
     ("a second run", a_second_run_draws);
+    ("signals", signals_come_as_it_starts_and_ends);
+    ("signals as a change is called off", signals_come_as_a_change_is_called_off);
   ]
 
 let alone name =

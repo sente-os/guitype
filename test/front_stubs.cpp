@@ -16,6 +16,9 @@
 #include <TextView.h>
 #include <Window.h>
 
+#include <signal.h>
+#include <unistd.h>
+
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
 
@@ -362,4 +365,50 @@ extern "C" value test_front_unlike_in_a_part(value title) {
   }
   delete shot;
   CAMLreturn(Val_int(drawn ? unlike : -1));
+}
+
+static bool signalling = false;
+static thread_id signaller = -1;
+
+// Signals the program, not one thread of it, as the system does when a program
+// it started ends.
+// Seldom enough that one is handled before the next: Haiku on x86_64
+// may otherwise lose what the thread was at work on.
+static int32 signal_the_program(void*) {
+  sigset_t none_here;
+  sigemptyset(&none_here);
+  sigaddset(&none_here, SIGUSR1);
+  sigprocmask(SIG_BLOCK, &none_here, nullptr);
+  while (signalling) {
+    kill(getpid(), SIGUSR1);
+    snooze(4000);
+  }
+  return 0;
+}
+
+extern "C" value test_front_signal_all_along(value on) {
+  signalling = Bool_val(on);
+  if (signalling) {
+    struct sigaction heard = {};
+    heard.sa_handler = [](int) {};
+    // OCaml's own stacks are too small for a handler.
+    heard.sa_flags = SA_ONSTACK;
+    sigaction(SIGUSR1, &heard, nullptr);
+    signaller = spawn_thread(signal_the_program, "signaller", B_NORMAL_PRIORITY, nullptr);
+    resume_thread(signaller);
+  } else {
+    status_t exit_value;
+    while (wait_for_thread(signaller, &exit_value) == B_INTERRUPTED) {
+    }
+  }
+  return Val_unit;
+}
+
+extern "C" value test_front_threads_named(value name) {
+  int count = 0;
+  int32 cookie = 0;
+  thread_info info;
+  while (get_next_thread_info(B_CURRENT_TEAM, &cookie, &info) == B_OK)
+    count += strcmp(info.name, String_val(name)) == 0;
+  return Val_int(count);
 }

@@ -6867,6 +6867,13 @@ float spacing_of(value v) {
   return kSpacings[Int_val(v)];
 }
 
+// A signal, as of a program it started that has ended, ends a wait early.
+void wait_for_the_end(thread_id thread) {
+  status_t exit_value;
+  while (wait_for_thread(thread, &exit_value) == B_INTERRUPTED) {
+  }
+}
+
 int32 app_main(void*) {
   App* app = new App(app_signature.c_str(), &app_status);
   if (app_status != B_OK) {
@@ -8423,12 +8430,12 @@ value gui_start(value fd, value signature, value about) {
   app_thread = spawn_thread(app_main, "gui application", B_NORMAL_PRIORITY, nullptr);
   resume_thread(app_thread);
   caml_release_runtime_system();
-  acquire_sem(app_ready);
+  while (acquire_sem(app_ready) == B_INTERRUPTED) {
+  }
   caml_acquire_runtime_system();
   delete_sem(app_ready);
   if (app_status != B_OK) {
-    status_t exit_value;
-    wait_for_thread(app_thread, &exit_value);
+    wait_for_the_end(app_thread);
     app_thread = -1;
   }
   if (app_status == B_OK) CAMLreturn(Val_int(0));
@@ -8443,7 +8450,6 @@ value gui_stop(value unit) {
   queries.clear();
   stopping = true;
   thread_id thread = app_thread;
-  status_t exit_value;
   caml_release_runtime_system();
   std::unordered_map<int32, BWindow*> left;
   {
@@ -8457,7 +8463,7 @@ value gui_stop(value unit) {
   PictureReader::Finish();
   drop_composed();
   be_app->PostMessage(B_QUIT_REQUESTED);
-  wait_for_thread(thread, &exit_value);
+  wait_for_the_end(thread);
   caml_acquire_runtime_system();
   app_thread = -1;
   {

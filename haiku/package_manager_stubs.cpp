@@ -303,7 +303,8 @@ value package_kit_change_finish(value id) {
   delete_sem(job->decided);
   status_t exit_value;
   caml_release_runtime_system();
-  wait_for_thread(job->thread, &exit_value);
+  while (wait_for_thread(job->thread, &exit_value) == B_INTERRUPTED) {
+  }
   caml_acquire_runtime_system();
   delete job;
   CAMLreturn(Val_unit);
