@@ -1,5 +1,19 @@
 # Changes
 
+## 0.11.0 (2026-12-26)
+
+- `Sign` has the signs that programs still drew by themselves, 32 more: those of
+  writing, as bold, a list or a link; a copy, a tick, a plus and a minus; a lock,
+  a globe and a warning; reply, repeat and a bookmark; subtitles, full screen and
+  what plays on another screen; and chevrons.
+- `Sign` has pause, previous, next, rewind and fast forward too, and
+  `Media_buttons` draws its buttons with these and Fluent's play and stop, in
+  place of MediaPlayer's shapes. Previous and next are narrower for it, and the
+  buttons are in the middle of a wider place.
+- `Search_panel`'s cross and arrow, and the arrows of `Picture_viewer`, are these
+  signs too. Breaking: a style's `cross_size` is the side of the sign's square,
+  and it has no `cross_width` any more.
+
 ## 0.10.0 (2026-12-26)
 
 - A program may have several main windows, as a browser has: each `Window` given

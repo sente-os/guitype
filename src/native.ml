@@ -162,7 +162,8 @@ type op =
   | Search_field_create of
       id * string * float * bool * bool * id option * id option
   | Backdrop_create of id * canvas
-  | Media_button_create of id * media_symbol * bool * bool * int
+  | Media_button_create of
+      id * media_symbol * Drawing.path list * bool * bool * int
   | Set_media_state of id * media_state
   | Menu_choice_create of id * string
   | Window_front of id
@@ -294,7 +295,7 @@ let describe = function
       Some (Printf.sprintf "%d choices %s" id (String.concat ", " texts))
   | Canvas_create (id, _) -> Some (Printf.sprintf "%d canvas" id)
   | Backdrop_create (id, _) -> Some (Printf.sprintf "%d backdrop" id)
-  | Media_button_create (id, _, _, _, _) ->
+  | Media_button_create (id, _, _, _, _, _) ->
       Some (Printf.sprintf "%d media button" id)
   | Set_media_state _ -> None
   | Menu_choice_create (id, title) ->

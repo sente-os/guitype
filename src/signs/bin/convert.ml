@@ -281,9 +281,17 @@ let rec paths svg =
       | None -> raise (Unreadable "a path with no end")
       | Some (path, rest) -> path :: paths rest)
 
-let written outline =
+(* Some of Fluent's signs are on a larger square alone: all are written on one
+   of 16 by 16. *)
+let scale svg =
+  match cut_at " viewBox=\"0 0 " svg with
+  | None -> raise (Unreadable "no square it is drawn on")
+  | Some (_, rest) ->
+      16. /. Scanf.sscanf rest "%f %f\"" (fun width _height -> width)
+
+let written ~scale outline =
   let point { x; y } =
-    let round n = Float.round (n *. 1000.) /. 1000. in
+    let round n = Float.round (n *. scale *. 1000.) /. 1000. in
     Printf.sprintf "{ x = %F; y = %F }" (round x) (round y)
   in
   Printf.sprintf "Move_to %s" (point outline.from)
@@ -305,7 +313,9 @@ let convert file =
   Printf.printf "let %s : Drawing.path = [\n  %s ]\n"
     Filename.(remove_extension (basename file))
     (String.concat ";\n  "
-       (List.concat_map written (with_holes_reversed outlines)))
+       (List.concat_map
+          (written ~scale:(scale svg))
+          (with_holes_reversed outlines)))
 
 let () =
   print_endline "(* Written by src/signs/bin/convert.ml of src/signs/*.svg. *)";

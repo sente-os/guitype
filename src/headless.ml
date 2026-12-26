@@ -219,7 +219,7 @@ let apply t (op : Native.op) =
         (fun size -> on id (fun n -> n.look <- Printf.sprintf "size %g" size))
         size
   | Button_create (id, text) -> add id (node ~text "button")
-  | Media_button_create (id, symbol, _, _, lit) ->
+  | Media_button_create (id, symbol, _, _, _, lit) ->
       add id
         (node
            ~text:

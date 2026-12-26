@@ -852,21 +852,29 @@ module Media_buttons = struct
     component @@ fun () ->
     let ui = Ui.current () in
     let row = group ui ~vertical:false No_spacing in
+    Ui.push ui
+      (Set_frame (row.id, -1., -1., -1., -1., Native.Middle, Unaligned));
     let color = Color.packed (once color) in
     let buttons = once buttons in
     let last = List.length buttons - 1 in
     List.iteri
       (fun index button ->
-        let symbol : Native.media_symbol =
+        let (symbol : Native.media_symbol), (signs : Sign.t list) =
           match button with
-          | Previous -> Skip_back
-          | Play_pause -> Play_pause
-          | Stop -> Stop_symbol
-          | Next -> Skip_forward
+          | Previous -> (Skip_back, [ Previous ])
+          | Play_pause -> (Play_pause, [ Play; Pause ])
+          | Stop -> (Stop_symbol, [ Stop ])
+          | Next -> (Skip_forward, [ Next ])
         in
         let view =
           control ui (fun id ->
-              Media_button_create (id, symbol, index = 0, index = last, color))
+              Media_button_create
+                ( id,
+                  symbol,
+                  List.map Sign.path signs,
+                  index = 0,
+                  index = last,
+                  color ))
         in
         Ui.handle ui view.id (On_click (fun () -> on_press button));
         bind_enabled ui view (Some (R.Derived (fun () -> R.get enabled button)));
@@ -2124,7 +2132,6 @@ module Search_panel = struct
     cross : Drawing.color;
     cross_over : Drawing.color;
     cross_size : float;
-    cross_width : float;
     under_cross : Drawing.color;
     under_cross_size : float;
     under_cross_corner : float;
@@ -2178,8 +2185,7 @@ module Search_panel = struct
       under_picture_corner = 1. /. 3.;
       cross = Drawing.muted ~on:Document Document_text;
       cross_over = Document_text;
-      cross_size = 0.5;
-      cross_width = 0.125;
+      cross_size = 0.8;
       under_cross = Mixed (Document, Document_text, 0.3);
       under_cross_size = 4. /. 3.;
       under_cross_corner = 0.25;
@@ -2338,20 +2344,14 @@ module Search_panel = struct
     | Picture picture ->
         draw_picture picture (centred size ~x:(right -. (size /. 2.)) ~y:middle)
     | Arrow ->
-        let arm = size /. 3. in
-        let at x y : Drawing.point = { x; y } in
-        let line = Float.round (middle +. (size /. 12.)) in
         [
-          Drawing.stroke color
-            ~width:(Float.max 1. (Float.round (size /. 8.)))
-            [
-              Move_to (at right (line -. (size /. 2.)));
-              Line_to (at right line);
-              Line_to (at left line);
-              Move_to (at (left +. arm) (line -. arm));
-              Line_to (at left line);
-              Line_to (at (left +. arm) (line +. arm));
-            ];
+          Sign.draw Enter color
+            {
+              left;
+              top = middle -. (size *. 2. /. 3.);
+              right;
+              bottom = middle +. (size *. 2. /. 3.);
+            };
         ]
 
   let key_of i = Key.name (Command (Char (Char.chr (Char.code '1' + i))))
@@ -2783,22 +2783,13 @@ module Search_panel = struct
 
   let cross ~sizes ~edge ~height ~y ~query ~on_clear =
     let { em; style; _ } = sizes in
-    let arm = Float.round (style.cross_size *. em /. 2.) in
+    let size = Float.round (style.cross_size *. em) in
     let around = 2. *. Float.round (style.under_cross_size *. em /. 2.) in
     let is_over, set_over = R.create_signal ~equals:Bool.equal false in
-    let width = (2. *. arm) +. sizes.padding +. margin sizes +. edge in
-    let x = width -. edge -. margin sizes -. arm in
+    let width = size +. sizes.padding +. margin sizes +. edge in
+    let x = width -. edge -. margin sizes -. (size /. 2.) in
     let draw () =
       let is_over = R.get is_over in
-      let across dy =
-        Drawing.stroke
-          (if is_over then style.cross_over else style.cross)
-          ~width:(style.cross_width *. em)
-          [
-            Move_to { x = x -. arm; y = y -. dy };
-            Line_to { x = x +. arm; y = y +. dy };
-          ]
-      in
       if String.equal (R.get query) "" then []
       else
         (if is_over then
@@ -2810,8 +2801,9 @@ module Search_panel = struct
            ]
          else [])
         @ [
-            across arm;
-            across (-.arm);
+            Sign.draw Cross
+              (if is_over then style.cross_over else style.cross)
+              (centred size ~x ~y);
             Drawing.area
               { left = 0.; top = 0.; right = width; bottom = height }
               ();
@@ -3707,20 +3699,12 @@ module Picture_viewer = struct
     @ [ sign; Drawing.area (around center (1.65 *. em)) part ]
 
   let arrow ~em ~hovered ~enabled (center : Drawing.point) by =
-    let towards = Float.of_int by in
-    let at (x, y) : Drawing.point =
-      { x = center.x +. (x *. towards *. em); y = center.y +. (y *. em) }
-    in
     button ~em ~hovered:(hovered && enabled) center
       (if enabled then Turn by else Shown)
-      (Drawing.stroke ~ends:Round
+      (Sign.draw
+         (if by < 0 then Chevron_left else Chevron_right)
          (Faded (ink, if enabled then 0.9 else 0.25))
-         ~width:(em /. 6.)
-         [
-           Move_to (at (-0.25, -0.55));
-           Line_to (at (0.3, 0.));
-           Line_to (at (-0.25, 0.55));
-         ])
+         (around center em))
 
   let make ~pictures ~at ~on_turn ~on_dismiss () =
     component @@ fun () ->

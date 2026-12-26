@@ -77,7 +77,7 @@ See [examples](examples/), [components](src/components.mli),
 The signs of `Sign` are from Microsoft's
 [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons),
 © Microsoft Corporation, under the MIT licence. It is installed with guitype
-as `LICENSE.fluent`, for a program that shows them to pass on. The symbols and
+as `LICENSE.fluent`, for a program that shows them to pass on. The
 buttons of `Media_buttons` on Haiku are those of Haiku's MediaPlayer,
 © Stephan Aßmus, under the MIT licence, installed as `LICENSE.haiku`.
 
