@@ -154,3 +154,8 @@ value test_front_threads_named(value name) {
   (void)name;
   return Val_int(-1);
 }
+
+value test_front_click_button(value title) {
+  (void)title;
+  return Val_int(-1);
+}

@@ -23,6 +23,8 @@
 - `Sidebar` takes a `folded_foot`, a button with a sign on it, shown in place of
   its `foot` while it is folded. Until now a folded sidebar showed nothing there.
   `Headless.fold` folds one in a test.
+- A press outside an open menu closes it and does nothing else in the program's
+  windows, and the wheel no longer scrolls what is under it.
 
 ## 0.10.0 (2026-12-26)
 

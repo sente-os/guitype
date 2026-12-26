@@ -992,6 +992,88 @@ std::unordered_map<int32, BMenu*> asked_menus;
 int32 asked_running = 0;
 std::condition_variable asked_ended;
 
+// A menu only watches the pointer: the press that closes it, and the wheel
+// turned while it is open, still go to the window under it.
+std::atomic<int32> menus_open{0};
+std::atomic<bigtime_t> menus_closed{0};
+
+void menu_opens() { menus_open++; }
+
+void menu_closes() {
+  menus_closed = system_time();
+  menus_open--;
+}
+
+class MenuedWindow : public BWindow {
+ public:
+  using BWindow::BWindow;
+
+  ~MenuedWindow() override {
+    if (opener_ != nullptr) menu_closes();
+  }
+
+  void DispatchMessage(BMessage* message, BHandler* handler) override {
+    if (IsMenus(message)) return;
+    heard_ = handler;
+    BWindow::DispatchMessage(message, handler);
+  }
+
+  // Of its menu bars and its pop-up fields.
+  void MenusBeginning() override {
+    BView* opener = dynamic_cast<BView*>(heard_);
+    while (opener != nullptr && !HasMenus(opener)) opener = opener->Parent();
+    if (opener == nullptr) opener = KeyMenuBar();
+    if (opener == nullptr) return;
+    if (opener_ == nullptr) menu_opens();
+    opener_ = opener;
+  }
+
+  void MenusEnded() override {
+    if (opener_ != nullptr) menu_closes();
+    opener_ = nullptr;
+  }
+
+  // The window is not told that a menu ended if what opened it was taken out
+  // of the window first.
+  void SettleMenus() {
+    if (opener_ != nullptr && !Holds(ChildAt(0))) MenusEnded();
+  }
+
+ private:
+  static bool HasMenus(BView* view) {
+    return dynamic_cast<BMenuField*>(view) != nullptr || dynamic_cast<BMenuBar*>(view) != nullptr;
+  }
+
+  // Only compared, as what opened the menu may be deleted by now.
+  bool Holds(BView* view) const {
+    for (; view != nullptr; view = view->NextSibling())
+      if (view == opener_ || Holds(view->ChildAt(0))) return true;
+    return false;
+  }
+
+  // A window that was busy hears of a press once the menu has closed.
+  bool IsMenus(BMessage* message) {
+    switch (message->what) {
+      case B_MOUSE_DOWN:
+        pressed_ = menus_open > 0 || message->GetInt64("when", INT64_MAX) < menus_closed;
+        return pressed_;
+      case B_MOUSE_UP: {
+        bool was = pressed_;
+        pressed_ = false;
+        return was;
+      }
+      case B_MOUSE_WHEEL_CHANGED:
+        return menus_open > 0;
+      default:
+        return false;
+    }
+  }
+
+  BHandler* heard_ = nullptr;  // What the message being dispatched is for.
+  BView* opener_ = nullptr;
+  bool pressed_ = false;
+};
+
 void answer_menu(int32 id, const std::vector<std::string>& items, const std::vector<bool>& ticks) {
   BPopUpMenu menu("asked", false, false);
   for (size_t i = 0; i < items.size(); i++) {
@@ -1029,9 +1111,11 @@ void ask_menu(int32 id, const std::vector<std::string>& items, const std::vector
     std::lock_guard<std::mutex> guard(asked_menus_lock);
     asked_menus[id] = nullptr;
     asked_running++;
+    menu_opens();
   }
   std::thread([id, items, ticks] {
     answer_menu(id, items, ticks);
+    menu_closes();
     std::lock_guard<std::mutex> guard(asked_menus_lock);
     asked_running--;
     asked_ended.notify_all();
@@ -1246,15 +1330,15 @@ class RoundedPanel : public GroupView {
   Behind left_, right_;
 };
 
-class Dropdown : public BWindow {
+class Dropdown : public MenuedWindow {
  public:
   Dropdown(int32 id, int32 under, float radius, bool keyboard)
-      : BWindow(BRect(0, 0, 100, 100), "",
-                radius > 0 ? B_NO_BORDER_WINDOW_LOOK : B_BORDERED_WINDOW_LOOK,
-                B_FLOATING_SUBSET_WINDOW_FEEL,
-                B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
-                    B_NOT_MINIMIZABLE | B_WILL_ACCEPT_FIRST_CLICK | B_ASYNCHRONOUS_CONTROLS |
-                    (keyboard ? 0 : B_AVOID_FOCUS)),
+      : MenuedWindow(BRect(0, 0, 100, 100), "",
+                     radius > 0 ? B_NO_BORDER_WINDOW_LOOK : B_BORDERED_WINDOW_LOOK,
+                     B_FLOATING_SUBSET_WINDOW_FEEL,
+                     B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
+                         B_NOT_MINIMIZABLE | B_WILL_ACCEPT_FIRST_CLICK | B_ASYNCHRONOUS_CONTROLS |
+                         (keyboard ? 0 : B_AVOID_FOCUS)),
         id_(id),
         under_(under),
         joined_(radius > 0),
@@ -1368,16 +1452,16 @@ class Dropdown : public BWindow {
   RoundedPanel* content_;
 };
 
-class Window : public BWindow {
+class Window : public MenuedWindow {
  public:
   Window(int32 id, bool main, float margin, bool resizable,
          window_look look = B_TITLED_WINDOW_LOOK)
-      : BWindow(BRect(0, 0, 320, 200), "", look, B_NORMAL_WINDOW_FEEL,
-                B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS |
-                    (resizable ? 0 : B_NOT_RESIZABLE) |
-                    (resizable && (main || look == B_DOCUMENT_WINDOW_LOOK)
-                         ? 0
-                         : B_NOT_ZOOMABLE)),
+      : MenuedWindow(BRect(0, 0, 320, 200), "", look, B_NORMAL_WINDOW_FEEL,
+                     B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS |
+                         (resizable ? 0 : B_NOT_RESIZABLE) |
+                         (resizable && (main || look == B_DOCUMENT_WINDOW_LOOK)
+                              ? 0
+                              : B_NOT_ZOOMABLE)),
         id_(id),
         main_(main) {
     AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN,
@@ -1915,7 +1999,7 @@ class SkinWindow : public Window {
       event.canvas = kKey;
       if (event.Press(tolower(bytes[0]))) push(std::move(event));
     }
-    BWindow::DispatchMessage(message, handler);
+    MenuedWindow::DispatchMessage(message, handler);
   }
 
  private:
@@ -4857,13 +4941,14 @@ class SearchField : public BGroupView {
   Color back_;
 };
 
-class Popover : public BWindow {
+class Popover : public MenuedWindow {
  public:
   Popover(int32 id, float margin)
-      : BWindow(BRect(0, 0, 100, 100), "", B_BORDERED_WINDOW_LOOK, B_FLOATING_ALL_WINDOW_FEEL,
-                B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
-                    B_NOT_MINIMIZABLE | B_ASYNCHRONOUS_CONTROLS,
-                B_ALL_WORKSPACES),
+      : MenuedWindow(BRect(0, 0, 100, 100), "", B_BORDERED_WINDOW_LOOK,
+                     B_FLOATING_ALL_WINDOW_FEEL,
+                     B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
+                         B_NOT_MINIMIZABLE | B_ASYNCHRONOUS_CONTROLS,
+                     B_ALL_WORKSPACES),
         id_(id) {
     AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN,
                                        &Popover::FilterKey));
@@ -6085,15 +6170,15 @@ bool all_drawn(BView* view) {
 
 bool is_canvas(BView* view) { return dynamic_cast<Canvas*>(view) != nullptr; }
 
-class Palette : public BWindow {
+class Palette : public MenuedWindow {
  public:
   Palette(int32 id, float margin, float top, float radius)
-      : BWindow(BRect(0, 0, 320, 80), "",
-                radius > 0 ? B_NO_BORDER_WINDOW_LOOK : B_BORDERED_WINDOW_LOOK,
-                B_FLOATING_ALL_WINDOW_FEEL,
-                B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
-                    B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS,
-                B_ALL_WORKSPACES),
+      : MenuedWindow(BRect(0, 0, 320, 80), "",
+                     radius > 0 ? B_NO_BORDER_WINDOW_LOOK : B_BORDERED_WINDOW_LOOK,
+                     B_FLOATING_ALL_WINDOW_FEEL,
+                     B_NOT_MOVABLE | B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_CLOSABLE |
+                         B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS,
+                     B_ALL_WORKSPACES),
         id_(id),
         top_(top) {
     AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN,
@@ -8906,6 +8991,8 @@ value gui_apply(value list) {
   for (BWindow* window : locked) window->Lock();
   push({kApplied, -1, {}, false});
   for (Op& op : ops) apply(op, locked);
+  for (BWindow* window : locked)
+    if (auto menued = dynamic_cast<MenuedWindow*>(window)) menued->SettleMenus();
   for (BWindow* window : locked) {
     if (auto popover = dynamic_cast<Popover*>(window)) popover->Fit();
     if (auto ours = dynamic_cast<Window*>(window)) ours->LeadDrops();
