@@ -1,6 +1,7 @@
 #include <AppDefs.h>
 #include <Application.h>
 #include <Bitmap.h>
+#include <Button.h>
 #include <CheckBox.h>
 #include <ListView.h>
 #include <MenuBar.h>
@@ -178,26 +179,34 @@ extern "C" value test_front_choice_width(value title) {
       title, [](BMenuField* field) { return field->Bounds().IntegerWidth() + 1; })));
 }
 
+// As the pointer pressed and let go in its middle.
+static int click(BView* view) {
+  BPoint where = middle(view);
+  BMessage press(B_MOUSE_DOWN);
+  press.AddInt64("when", system_time());
+  press.AddPoint("be:view_where", where);
+  press.AddPoint("screen_where", view->ConvertToScreen(where));
+  press.AddInt32("buttons", B_PRIMARY_MOUSE_BUTTON);
+  press.AddInt32("modifiers", 0);
+  press.AddInt32("clicks", 1);
+  if (view->Window()->PostMessage(&press, view) != B_OK) return -1;
+  BMessage release(B_MOUSE_UP);
+  release.AddInt64("when", system_time());
+  release.AddPoint("be:view_where", where);
+  release.AddPoint("screen_where", view->ConvertToScreen(where));
+  release.AddInt32("buttons", 0);
+  release.AddInt32("modifiers", 0);
+  return view->Window()->PostMessage(&release, view) == B_OK ? 0 : -1;
+}
+
 extern "C" value test_front_open_choice(value title) {
   CAMLparam1(title);
-  CAMLreturn(Val_int(with_view<BMenuField>(title, [](BMenuField* field) {
-    BPoint where = middle(field);
-    BMessage press(B_MOUSE_DOWN);
-    press.AddInt64("when", system_time());
-    press.AddPoint("be:view_where", where);
-    press.AddPoint("screen_where", field->ConvertToScreen(where));
-    press.AddInt32("buttons", B_PRIMARY_MOUSE_BUTTON);
-    press.AddInt32("modifiers", 0);
-    press.AddInt32("clicks", 1);
-    if (field->Window()->PostMessage(&press, field) != B_OK) return -1;
-    BMessage release(B_MOUSE_UP);
-    release.AddInt64("when", system_time());
-    release.AddPoint("be:view_where", where);
-    release.AddPoint("screen_where", field->ConvertToScreen(where));
-    release.AddInt32("buttons", 0);
-    release.AddInt32("modifiers", 0);
-    return field->Window()->PostMessage(&release, field) == B_OK ? 0 : -1;
-  })));
+  CAMLreturn(Val_int(with_view<BMenuField>(title, click)));
+}
+
+extern "C" value test_front_click_button(value title) {
+  CAMLparam1(title);
+  CAMLreturn(Val_int(with_view<BButton>(title, click)));
 }
 
 extern "C" value test_front_choice_is_open(value title) {

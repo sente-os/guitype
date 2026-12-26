@@ -1,5 +1,6 @@
 module App = Guitype.App
 module Backdrop = Guitype.Backdrop
+module Button = Guitype.Button
 module Canvas = Guitype.Canvas
 module Checkbox = Guitype.Checkbox
 module Choice = Guitype.Choice
@@ -993,6 +994,7 @@ external invoke_choice : string -> int -> int = "test_front_invoke_choice"
 external choice : string -> int = "test_front_choice"
 external choice_width : string -> int = "test_front_choice_width"
 external open_choice : string -> int = "test_front_open_choice"
+external click_button : string -> int = "test_front_click_button"
 external choice_is_open : string -> bool = "test_front_choice_is_open"
 external menu_items : string -> int = "test_front_menu_items"
 external is_tracked : unit -> bool = "test_front_is_tracked"
@@ -1182,6 +1184,41 @@ let a_choice_goes_while_it_is_open () =
           is "back" (until ~clock (fun () -> choice title <> -1))
         done)
 
+(* A press outside an open menu is the menu's; one after it has gone, with the
+   field it was opened from too, is what it lands on's. *)
+let a_press_outside_a_menu () =
+  let title = "Outside a menu" in
+  let clicks = ref 0 in
+  while_running (fun ~clock ->
+      let shown, show = Reactive.create_signal true in
+      window title
+        [
+          Const
+            (Button.make
+               ~on_click:(fun () -> incr clicks)
+               ~children:[ Const "Click" ] ());
+          Derived
+            (fun () ->
+              if get shown then
+                pair_choice ~chosen:(Const (Int.equal 1)) ~on_choose:ignore
+              else Label.make ~children:[ Const "gone" ] ());
+        ];
+      fun () ->
+        let click () = Alcotest.(check int) "pressed" 0 (click_button title) in
+        is "shown" (until ~clock (fun () -> is_active title));
+        click ();
+        is "clicked" (until ~clock (fun () -> !clicks = 1));
+        Alcotest.(check int) "opened" 0 (open_choice title);
+        is "open" (until ~clock (fun () -> choice_is_open title));
+        click ();
+        wait clock 300;
+        Alcotest.(check int) "not clicked under the menu" 1 !clicks;
+        Reactive.set show false;
+        is "gone" (until ~clock (fun () -> choice title = -1));
+        is "its menu too" (until ~clock (fun () -> not (is_tracked ())));
+        click ();
+        is "clicked again" (until ~clock (fun () -> !clicks = 2)))
+
 let a_window_goes_as_its_choice_is_chosen_from () =
   while_running (fun ~clock ->
       let shown, show = Reactive.create_signal true in
@@ -1285,6 +1322,7 @@ let scenarios =
     ("a menu button made again", a_menu_button_made_again_has_its_menu);
     ("a choice chosen from", a_choice_goes_as_it_is_chosen_from);
     ("a choice open", a_choice_goes_while_it_is_open);
+    ("outside a menu", a_press_outside_a_menu);
     ("a window chosen from", a_window_goes_as_its_choice_is_chosen_from);
     ("a second run", a_second_run_draws);
     ("signals", signals_come_as_it_starts_and_ends);
