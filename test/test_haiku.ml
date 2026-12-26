@@ -25,9 +25,11 @@ module Reactive = Guitype.Reactive
 module Search_field = Guitype.Search_field
 module Setting = Guitype.Setting
 module Sidebar = Guitype.Sidebar
+module Show = Guitype.Show
 module Tabs = Guitype.Tabs
 module Tile = Guitype.Tile
 module Window = Guitype.Window
+module Wrap = Guitype.Wrap
 
 let with_file f =
   let path = Filename.temp_file "guitype" ".test" in
@@ -1404,6 +1406,37 @@ let a_program_is_signed () =
     "its signature" (Some (String signature))
     (Haiku.Attribute.read ~name:"BEOS:APP_SIG" path)
 
+external most_width : string -> int = "test_front_most_width"
+
+let what_is_hidden_does_not_hold_a_window () =
+  while_running (fun ~clock ->
+      let some, set_some = Reactive.create_signal false in
+      let title = "Hidden" in
+      let shown () =
+        Show.make
+          ~when_:(Derived (fun () -> Reactive.get some))
+          ~children:
+            [ Const (fun () -> Paragraph.make ~children:[ Const long ] ()) ]
+          ()
+      in
+      Window.make ~title:(Const title) ~on_close:ignore
+        ~children:
+          [
+            Const (Paragraph.make ~children:[ Const long ] ());
+            Const (Column.make ~children:[ Const (shown ()) ] ());
+            Const (Wrap.make ~children:[ Const (shown ()) ] ());
+          ]
+        ();
+      fun () ->
+        let as_wide_as_wished () = most_width title > 10_000 in
+        Alcotest.(check bool)
+          "with nothing in them" true
+          (until ~clock as_wide_as_wished);
+        Reactive.set set_some true;
+        Alcotest.(check bool)
+          "with something in them" true
+          (until ~clock as_wide_as_wished))
+
 let deskbar_has_a_place () =
   while_running (fun ~clock:_ () ->
       let { Drawing.left; top; right; bottom } = Haiku.Deskbar.frame () in
@@ -1505,6 +1538,8 @@ let tests () =
             a_choice_of_none_shows_none;
           Alcotest.test_case "a dropdown closes though its view has gone" `Quick
             a_dropdown_closes_though_its_view_has_gone;
+          Alcotest.test_case "what is hidden does not hold a window" `Quick
+            what_is_hidden_does_not_hold_a_window;
           Alcotest.test_case "a fitted choice is as wide as its widest" `Quick
             a_fitted_choice_is_as_wide_as_its_widest;
           Alcotest.test_case "a paragraph in a tile is pressed with it" `Quick

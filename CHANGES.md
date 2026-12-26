@@ -27,6 +27,8 @@
 - `Dropdown.make ~background` is the colour its corners are filled with.
 - `Search_bar` and `Search_panel` draw what they list on their style's `sheet`,
   corners included. It was on the system's document colour.
+- Haiku: a window keeps its width, and can be widened, when all that a column or
+  another group in it holds is hidden. It went to its narrowest, and stayed so.
 - Breaking: a second window given `program_menu`, `menus` or `on_settings` has a
   menu bar, or its menu in `Navigator.Menu`. It had none, and the items were
   lost, though `Headless` showed them.

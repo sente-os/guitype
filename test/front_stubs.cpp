@@ -19,6 +19,7 @@
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -304,4 +305,15 @@ extern "C" value test_front_windows_shown(value unit) {
     window->Unlock();
   }
   return Val_int(shown);
+}
+
+extern "C" value test_front_most_width(value title) {
+  CAMLparam1(title);
+  float least = 0, most = 0, low = 0, high = 0;
+  with_window(String_val(title), [&](BWindow* window) {
+    window->Layout(false);
+    window->GetSizeLimits(&least, &most, &low, &high);
+    return true;
+  });
+  CAMLreturn(Val_int(static_cast<int>(std::min(most, 100000.f))));
 }
